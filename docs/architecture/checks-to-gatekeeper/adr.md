@@ -21,7 +21,7 @@ in which order do two repos and their consumers change so that no repo is checke
 
 | Gate | Drover verb it calls | The code in drover | Lines that move |
 |---|---|---|---|
-| `core/cap` | `cap-check` | part of `overlap.rs` | about 150 |
+| `core/cap` (removed by #133) | `cap-check` | part of `overlap.rs` | about 150 |
 | `core/rules` | `lesson-check` | part of `lesson.rs` | about 75 |
 | `core/arch` | `arch-check` | `arch.rs` | about 690 of 703 |
 | `core/hygiene` | `hygiene check` | part of `hygiene.rs` | about 95 of 527 |
@@ -36,7 +36,7 @@ in which order do two repos and their consumers change so that no repo is checke
 - The PR body rule is written three times: `turn done`'s own check (refusal `PR_BODY`), the `pr-body` verb, and
   the shell script behind the `evidence` workflow.
 - Drover's adoption PR (#1634 for #1587) builds drover before it can check itself: a `[tools]` line, a wrapper
-  script, a 600 s budget for `core/arch`, and a local gate for the `Cap:` trailer, which `core/cap` does not check
+  script, a 600 s budget for `core/arch`, and a local gate for the `Cap:` trailer, which `core/cap` (since removed, #133) did not check
   because the gate passes no base.
 - `arch-check`'s `[docs] cli = true` checks docs against drover's own command tree. Only drover's repo sets it.
 - Only part of `hygiene.rs` is the gate. The rest is the pre-send guard (`PUBLIC_LEAK`), `hygiene scan` and
@@ -125,7 +125,7 @@ in which order do two repos and their consumers change so that no repo is checke
    on stdin. Its own PR body check goes; a bad body is a `DONE_CHECK` whose text names `core/pr-body` and its fix.
    The fallbacks go too: a repo with no wrapper and no `done_checks` is refused, and `done_checks = []` says "none"
    on purpose.
-8. **The merge check** runs the wrapper for `core/cap` on the merged tree in place of drover's verb.
+8. **The merge check** runs the wrapper for the fleet's premerge checks on the merged tree in place of drover's verb.
 9. **Lessons** (option 5A). The `rules` check runs shadow and active checks and writes `checks.json`. Drover's
    merge reads it for the `lesson-shadow` event; `lesson apply` reads it for the lines to rewrite. Drover knows the
    two marks it writes, `shadow since` and `active since`, and no more of the line format.
@@ -178,7 +178,7 @@ Gatekeeper (six issues to file there). G2, G3 and G4 can run side by side: each 
 |---|---|---|---|
 | G0 | cap: raise gatekeeper to 9,500 (filed by the orchestrator, as every raise is) | the owner's answer below | the raise file with its reason; nothing else |
 | G1 | core checks, the frame: the names, the head, the PR body and the integration branch reach a built-in check as typed values; the boundaries rule reversed; this ADR copied in | G0 | selftest feeds a case's `env` file into the typed values; the names type cannot be printed; docs say the checks are gatekeeper's |
-| G2 | `core/pr-body`, `core/cap`, `core/rules` as built-in checks | G1 | each gate file has `check`, no tool; no `expect` file edited; drover's cases added; `core/cap` fails a cap edit without its trailer; `rules` writes `checks.json` |
+| G2 | `core/pr-body`, `core/rules` as built-in checks | G1 | each gate file has `check`, no tool; no `expect` file edited; drover's cases added; `rules` writes `checks.json` |
 | G3 | `core/hygiene` as a built-in check, with the shared names set | G1, D1 | names only from the typed value; `list-missing` as today; `[off]` for it refused in a public repo's CI run; the shared names set is case `core/hygiene/shared-names`, the same bytes as drover's from D1, and selftest passes it; `fixture <pack>/<gate>/<case> --to <dir>` writes a case's files |
 | G4 | `core/arch` as a built-in check, with `baseline core/arch` | G1 | no `expect` file edited; drover's 24 arch tests added as cases; old and new print the same findings on every consumer's integration head (table in the PR body) |
 | G5 | the drover tool leaves the core pack; release 1.4.0 | G2, G3, G4 | `git grep` finds no drover verb in `packs/`; the two bans in "arch.toml lines" are in; the skill is regenerated |
@@ -193,7 +193,7 @@ Drover:
 |---|---|---|---|
 | D1 | #1615: `session-id` hits only a known session id; the shared names set | nothing | #1615's own AC, and: the shared names set is in drover, written from today's matcher, and one test runs the guard over it and gets its `expect` file |
 | D2 | #1587, amended: adopt at 1.4.0 | G5 | #1587's AC, and: no `[tools]` line, no script that builds drover, no local `Cap:` trailer gate; `[docs] cli` is a test; the `evidence` workflow and its script are deleted; the shared names set is a generated file, written from the pin |
-| D3 | the done gate and the merge check run the wrapper, through one module (to file) | nothing | a test: a lane on a remote host with no fleet config passes `turn done`, the names on stdin and in no argument, file or log; the merge check runs `core/cap` through the wrapper; drover's own PR body check still runs |
+| D3 | the done gate and the merge check run the wrapper, through one module (to file) | nothing | a test: a lane on a remote host with no fleet config passes `turn done`, the names on stdin and in no argument, file or log; the merge check runs the premerge checks through the wrapper; drover's own PR body check still runs |
 | D4 | the lesson lane reads gatekeeper's report (to file) | every bump | the merge's `lesson-shadow` event and `lesson apply` come from `checks.json`; drover runs no lesson check itself |
 | D5 | #1643's own PR: the five verbs and their code are deleted | D1 to D4, every bump, the four adoptions | `git grep` finds none of the five verbs in drover's code, workflows or roles; drover's own PR body check is gone and a bad body is `DONE_CHECK` naming `core/pr-body`; the remote-host test of D3 still passes; setup's baseline step calls the wrapper; the PR body names #1587 and #1615 with their commits |
 

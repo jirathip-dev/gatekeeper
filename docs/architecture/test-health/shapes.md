@@ -29,8 +29,8 @@ as neither. Each counted line is test or src:
 | TypeScript | every line of `*.test.*`, `*.spec.*`, and of a file with a `__tests__`, `tests` or `e2e` path segment | the rest; `*.d.ts` is neither |
 | Swift | every line of a file under a folder named `Tests` or ending in `Tests` (SwiftPM's `Tests/`, an Xcode `AppTests`, `AppUITests` target folder) | the rest |
 
-Order: `exclude`, then `src`, then `test`, then the table. The Rust tail rule is the one `core/cap` uses
-(`stop_at_cfg_test`), so both checks cut a file at the same line.
+Order: `exclude`, then `src`, then `test`, then the table. The Rust tail rule cuts a file at its
+`#[cfg(test)]` line (`stop_at_cfg_test`).
 
 ```rust
 enum Side { Test, Src }
