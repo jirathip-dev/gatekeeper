@@ -20,7 +20,7 @@ gatekeeper
 drover
   crates/core/src/gatekeeper.rs                new: the wrapper's command line, the rules report (D3, D4)
   crates/core/src/done.rs                      the done gate: head pushed, then gatekeeper::check
-  crates/core/src/gate.rs                      the merge check: gatekeeper::check with gate core/cap
+  crates/core/src/gate.rs                      the merge check: the fleet's premerge checks
   crates/core/src/lesson.rs                    record, review, apply: read gatekeeper::rules
   crates/core/src/hygiene.rs                   the pre-send guard with its name matcher, scan, push (no gate verb)
   crates/cli/tests/golden/private-names/       the shared names set: written by D1, generated from the pin by D2

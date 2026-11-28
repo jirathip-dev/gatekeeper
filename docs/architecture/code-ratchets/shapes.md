@@ -178,7 +178,7 @@ fn find(commit_bodies: &str, word: &str) -> Vec<Trailer>;
 | edits or deletes a file under `ci/ratchet/<count>.d/`, or adds one that is not under the base's ceiling | a commit carries `Ratchet: <count> <old> → <new> (#issue, q<N>)` |
 
 A local gate's list is the repo's own and is not held. #99's `ci/tests/ratio.d` keeps its own rule and has no
-trailer. `core/cap` reads its `Cap:` trailer through the same `trailer.rs`.
+trailer.
 
 ## The gate files
 
