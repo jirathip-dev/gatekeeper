@@ -11,8 +11,6 @@ Nothing changes for the lane, and nothing of drover's is needed on the host: the
 $ ./.gatekeeper/run check
 gatekeeper 1.4.0 · legs core rust · base 7c0a28c1c1a2 · 6 files changed · host lane · cache on
 ok    core/pin              0.0s /    1s
-ok    core/cap              0.1s /    5s
-      src lines (formatted): 64012 / cap 65000
 ok    core/rules            0.4s /    5s
       1 shadow check would fail: no-todo
 ok    core/arch             7.9s /   45s
@@ -66,7 +64,7 @@ let line = "cd \"$0\" && DROVER_PRIVATE_NAMES=\"$(cat)\" GATEKEEPER_HEAD=\"$1\" 
 let out = on.run_for("sh", &argv(&["-c", line, wt, pr.head]), &run.names.join("\n"), run.limit)?;
 ```
 
-With `gate: Some("core/cap")` the line ends `check --gate core/cap` and carries no body and no head.
+With `gate: Some("core/rules")` the line ends `check --gate core/rules` and carries no body and no head.
 
 ## The merge check (gate.rs)
 
@@ -74,14 +72,9 @@ With `gate: Some("core/cap")` the line ends `check --gate core/cap` and carries 
 pub(crate) fn premerge_checks(f: &Fleet) -> Vec<Check> {
     f.premerge.clone().map_or_else(Vec::new, named)
 }
-
-let cap = gatekeeper::present(&here, &wt).then(|| {
-    gatekeeper::check(&here, &wt, &gatekeeper::Run { gate: Some("core/cap"), pr: None, names: &[], limit })
-});
 ```
 
-A fleet's own `premerge` commands run as today. A cap failure is `STAGING_WOULD_BREAK` with gatekeeper's tail.
-The merge commit copies every `Cap: ` line of the PR's commits; gatekeeper has checked their form already.
+A fleet's own `premerge` commands run as today.
 
 ## The lesson lane (lesson.rs)
 
