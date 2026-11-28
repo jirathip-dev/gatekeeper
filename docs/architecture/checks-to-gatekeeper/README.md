@@ -25,7 +25,6 @@ owner's note (q3300), against gatekeeper staging 5b69691 (1.3.0, #71): the relea
  today                                            after
  ─────                                            ─────
  gatekeeper core pack                             gatekeeper core pack
-   core/cap      ─▶ pinned drover binary            core/cap      check = "cap"
    core/rules    ─▶ pinned drover binary            core/rules    check = "rules"    ─▶ checks.json
    core/arch     ─▶ pinned drover binary            core/arch     check = "arch"
    core/hygiene  ─▶ pinned drover ─▶ fleet.toml     core/hygiene  check = "hygiene"  ◀─ names: one env var

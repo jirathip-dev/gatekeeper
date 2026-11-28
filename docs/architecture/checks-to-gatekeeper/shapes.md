@@ -146,7 +146,7 @@ The arch schema is today's, less one key (`[docs] cli`).
 ```rust
 // crates/core/src/gatekeeper.rs: the only file that names the wrapper or a file gatekeeper writes
 pub struct Run<'a> {
-    pub gate: Option<&'a str>,   // None: every gate; Some("core/cap"): one
+    pub gate: Option<&'a str>,   // None: every gate; Some("core/rules"): one
     pub pr: Option<Pr<'a>>,      // the done gate has one; the merge check does not
     pub names: &'a [String],     // sent on stdin; empty for a private fleet
     pub limit: Duration,         // [limits] gate_check_minutes
