@@ -43,7 +43,7 @@ versions = ["node --version", "pnpm --version"]   # each command's output is par
 
 ```
 $ ./.gatekeeper/run list
-core/cap          5s   key 4c1e9a02…   412 files
+core/actionlint   5s   key 4c1e9a02…    12 files
 core/arch        45s   not cached: reads the base
 rust/clippy      90s   key 9b07d3aa…    38 files · rustc 1.91.0
 rust/deny        20s   not cached: cache = false
@@ -56,9 +56,8 @@ local/ui        120s   not cached: keeps files
 ```
 $ ./.gatekeeper/run check
 gatekeeper 1.3.0 · packs core rust · base 3f9c2ab8e1d0 · 3 files changed · host lane · cache host folder
-cached core/cap           (0.4s) /    5s   lane run 11-20 14:02 at 7a1b3c9
+cached core/actionlint    (0.4s) /    5s   lane run 11-20 14:02 at 7a1b3c9
 ok     core/arch            2.1s /   45s
-ok     core/actionlint      0.6s /    5s
 ok     rust/fmt             0.8s /   10s
 FAIL   rust/clippy          6.2s /   90s
        src/pack.rs:41:17: used `unwrap()` on an `Option` value (clippy::unwrap_used)
@@ -101,11 +100,11 @@ after, as it does the pinned tools today. Which runs read and write:
 The summary `gates / done` writes:
 
 ```
-| job   | host          | setup | gate         | took    | budget |        | proved by                     |
-| core  | github-hosted |  21 s | core/cap     | (0.4 s) |    5 s | cached | run 9113 · staging · 3f9c2ab  |
-| rust  | github-hosted |  38 s | rust/clippy  | 12.0 s  |   90 s | ok     |                               |
-| local | github-hosted |  40 s | local/unit   | (41 s)  |  120 s | cached | run 9120 · this PR · 88e01d4  |
-| local | github-hosted |  40 s | local/e2e    | 95.0 s  |  300 s | ok     | rechecked: run 9120           |
+| job   | host          | setup | gate            | took    | budget |        | proved by                     |
+| core  | github-hosted |  21 s | core/actionlint | (0.4 s) |    5 s | cached | run 9113 · staging · 3f9c2ab  |
+| rust  | github-hosted |  38 s | rust/clippy     | 12.0 s  |   90 s | ok     |                               |
+| local | github-hosted |  40 s | local/unit      | (41 s)  |  120 s | cached | run 9120 · this PR · 88e01d4  |
+| local | github-hosted |  40 s | local/e2e       | 95.0 s  |  300 s | ok     | rechecked: run 9120           |
 
 cache: 2 of 4 gates cached · ran 107.0 s · saved 41.4 s (28 %) · 1 rechecked, 0 differed · 0 records refused
 ```
