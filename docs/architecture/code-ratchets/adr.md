@@ -201,7 +201,7 @@ get one line each.
 | # | Issue | Blocked on | AC |
 |---|---|---|---|
 | R0 | cap: raise gatekeeper to 12,700 (filed by the orchestrator) | open question 3, #99 G0 | the raise file with its reason; nothing else |
-| R1 | dead code: `ratchet/` with `reports`, `pubs` and `trailer`; `rust/dead-code` with cargo-machete pinned and `[rust.exported]`; `core/ratchet` with the list rule; the `<n> listed` note; this ADR's `arch.toml` lines | R0, #99 G1 | the dead-code and ratchet fixture cases of `boundaries.md`; the pure cases read real machete output; `core/cap`'s cases pass with no `expect` file edited; `ts/knip`'s cases untouched |
+| R1 | dead code: `ratchet/` with `reports`, `pubs` and `trailer`; `rust/dead-code` with cargo-machete pinned and `[rust.exported]`; `core/ratchet` with the list rule; the `<n> listed` note; this ADR's `arch.toml` lines | R0, #99 G1 | the dead-code and ratchet fixture cases of `boundaries.md`; the pure cases read real machete output; `ts/knip`'s cases untouched |
 | R2 | duplication: `folder` and `judge`, moved out of #99's `health/ratchet.rs`; `core/duplication` with jscpd 5 pinned and the pack's settings; `[duplication.ignore]`; the folder rule in `core/ratchet`; the `baseline` arm | R1 | the duplication cases; #99's ratio cases pass unedited; a second `baseline core/duplication` writes nothing; the same count on Linux and macOS |
 | R3 | complexity: `rust/complexity`, `ts/complexity`, the thresholds in the pack files | R1 | the complexity cases, with a function under an `allow` counted and a second unnamed TS function told apart |
 | R4 | surface: `core/surface`, `[surface]`, the names reader that returns every set | R2 | the surface cases; a raise passes only with its trailer; no `[surface]` passes with its note |

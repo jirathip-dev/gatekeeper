@@ -19,8 +19,8 @@ suite more than it runs today except for the tests a change touches?
 
 ## Where it stands
 
-- `core/cap` counts src lines by globs in `ci/cap.toml`, with a `stop_at_cfg_test` cut for Rust. Raises are one
-  file each in `ci/cap.d/`; a commit that edits the cap carries a `Cap:` trailer.
+- `core/cap` counted src lines by globs in `ci/cap.toml`, with a `stop_at_cfg_test` cut for Rust (removed by #133).
+  Raises were one file each in `ci/cap.d/`; a commit that edited the cap carried a `Cap:` trailer.
 - `baseline.rs` keeps a list of a gate's known findings in `.gatekeeper/baseline/<gate>.txt`. It only shrinks,
   and a listed finding that is gone fails the gate until the list shrinks.
 - No pack runs tests. Each repo has its own test gate with a `run` line. A gate has one wall-time budget.
@@ -165,7 +165,7 @@ Gatekeeper. G2 to G6 add files to collected folders; `run/gate.rs` and `ci.rs` g
 | # | Issue | Blocked on | AC |
 |---|---|---|---|
 | G0 | cap: raise gatekeeper to 11,700 (filed by the orchestrator) | none (approved) | the raise file with its reason; nothing else |
-| G1 | `core/test-health`: counting, the ceiling folder, `baseline core/test-health`; `[tests]` and the date as typed values; leg times in `ci done` | G0 | the selftest cases of `boundaries.md` for the ratio pass; `core/cap` prints what it printed (no `expect` file of it edited); a second `baseline` run writes nothing; `ci done` prints a `legs:` line |
+| G1 | `core/test-health`: counting, the ceiling folder, `baseline core/test-health`; `[tests]` and the date as typed values; leg times in `ci done` | G0 | the selftest cases of `boundaries.md` for the ratio pass; a second `baseline` run writes nothing; `ci done` prints a `legs:` line |
 | G2 | `core/test-sleeps` with its pattern file | G1 | a failing case per language; a soak file's sleep passes; `baseline core/test-sleeps` lists and then only shrinks |
 | G3 | timed gates: `[timed]`, the JUnit reader, the budget and the slow list, changed tests, three runs; cargo-nextest pinned | G1 | the pure cases pass on real nextest and vitest JUnit files; the stand-in runner case shows three runs and the `{only}` text; `baseline <timed gate>` writes the slow list; a `[timed]` gate without `{only}` is refused |
 | G4 | flaky: entries and the quarantine in `core/test-health` and the verdict; the integration rerun; `flaky.json` and the entry file from `ci done` | G3 | cases: in quarantine passes with a warning; day 8 fails `core/test-health`; no issue fails; failed-then-passed on integration passes and is written; failed three times fails |
