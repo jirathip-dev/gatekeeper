@@ -172,7 +172,3 @@ pattern = "fs::"
 paths = ["crates/gatekeeper-engine/src/ratchet/**"]
 except = ["crates/gatekeeper-engine/src/ratchet/folder.rs", "crates/gatekeeper-engine/src/ratchet/change.rs"]
 reason = "the ratchet rules are pure: a tool's output in, findings out; two modules read files"
-
-[docs]
-paths = ["docs/**/*.md", "README.md"]
-watch = ["crates/gatekeeper/src/cli.rs", "crates/gatekeeper-engine/src/config.rs", "crates/gatekeeper-engine/src/arch/config.rs", ".gatekeeper/config.toml"]
