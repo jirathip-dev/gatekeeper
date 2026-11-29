@@ -13,7 +13,7 @@ Answered: (1) cargo-nextest is approved as a pinned tool of the rust pack; (2) o
 | `usage.md` | how it reads: a repo's config, its test, coverage and nightly gates, a lane's run, the CI summary, a flaky entry, the engine's one call |
 | `adr.md` | the question, where the code stands, six options tables, the eleven decisions against the owner's six, who writes which file, consequences, the slices, the answered questions, the `arch.toml` lines |
 | `shapes.md` | config keys, which lines count per language, the ceiling, the gate tables, a test and its runs, the verdict table, the slow list, the flaky list, coverage, the integration entry, the pinned tools |
-| `boundaries.md` | where the code goes beside `check/cap.rs` and `baseline.rs`, who may call whom, three statecharts, how each part is tested |
+| `boundaries.md` | where the code goes beside `check/cap.rs` (removed, #133) and `baseline.rs`, who may call whom, three statecharts, how each part is tested |
 
 Read on gatekeeper staging 06e8d38 (1.5.0), drover staging 4cf52e4bf and shed 7a794152, 2026-11-25.
 

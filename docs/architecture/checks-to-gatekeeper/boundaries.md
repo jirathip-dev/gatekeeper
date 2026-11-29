@@ -6,7 +6,7 @@
 gatekeeper
   crates/gatekeeper-model/src/names.rs       PrivateNames, the rules report's types
   crates/gatekeeper-engine/src/check/
-    cap.rs  rules.rs  hygiene.rs  pr_body.rs   one file a check (collected; mod.rs is generated)
+    cap.rs  rules.rs  hygiene.rs  pr_body.rs   one file a check (collected; mod.rs is generated; cap.rs removed, #133)
     arch.rs                                    the entry: reads arch.toml, calls the parts, joins the findings
   crates/gatekeeper-engine/src/arch/           arch's parts, each under 400 lines (collected)
     config.rs  layers.rs  bans.rs  sizes.rs  frozen.rs  generated.rs  comments.rs  docs.rs  baseline.rs

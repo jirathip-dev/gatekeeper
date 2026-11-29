@@ -8,7 +8,7 @@ crates/gatekeeper-model/src/
 
 crates/gatekeeper-engine/src/
   check/
-    cap.rs              unchanged rules; its file walk and `#[cfg(test)]` cut move to health/count.rs
+    cap.rs              removed (#133); was: unchanged rules; its file walk and `#[cfg(test)]` cut move to health/count.rs
     test_health.rs      core/test-health: the ratio against the ceiling, the ratchet folder, the flaky entries, the soak globs
     test_sleeps.rs      core/test-sleeps: sleeps and wall-clock waits in test code
   baseline.rs           two more arms beside arch's: core/test-health → health::ratchet::write; a [timed] gate → its slow list
@@ -37,7 +37,7 @@ crates/gatekeeper-engine/src/
                                    │    └──▶ junit · spans · judge · rerun · flaky · count      (pure, or files only)
                                    └▶ coverage ──▶ entry (read)
  check/test_health.rs ──▶ count · ratchet · flaky          check/test_sleeps.rs ──▶ count
- check/cap.rs ──▶ count
+ check/cap.rs ──▶ count                     (check/cap.rs removed, #133)
  ci.rs ──▶ health::entry (done: write on an integration push, compare on a PR)
 ```
 

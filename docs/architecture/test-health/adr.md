@@ -20,7 +20,7 @@ suite more than it runs today except for the tests a change touches?
 ## Where it stands
 
 - `core/cap` counted src lines by globs in `ci/cap.toml`, with a `stop_at_cfg_test` cut for Rust (removed by #133).
-  Raises were one file each in `ci/cap.d/`; a commit that edited the cap carried a `Cap:` trailer.
+  Raises were one file each in `ci/cap.d/` (removed); a commit that edited the cap carried a `Cap:` trailer.
 - `baseline.rs` keeps a list of a gate's known findings in `.gatekeeper/baseline/<gate>.txt`. It only shrinks,
   and a listed finding that is gone fails the gate until the list shrinks.
 - No pack runs tests. Each repo has its own test gate with a `run` line. A gate has one wall-time budget.
@@ -41,7 +41,7 @@ suite more than it runs today except for the tests a change touches?
 |---|---|
 | A. No stored ceiling: a PR may not raise the ratio above its base's, floored at 1x | No. Zero headroom: in drover and shed a regression test with a small fix fails until the same PR deletes tests. Nothing to check with no base (a push, the merged tree). |
 | B. One number in a config file, lowered by hand | No. Nothing turns the ratchet, and one line every lowering PR edits. |
-| C. One file per lowering in a folder, the lowest wins, on a 0.05 grid; a ratio a whole step under the ceiling fails until a lower file is added | **Yes.** `ci/cap.d` mirrored. Two PRs that lower it never conflict. Headroom is under 5 % of src. |
+| C. One file per lowering in a folder, the lowest wins, on a 0.05 grid; a ratio a whole step under the ceiling fails until a lower file is added | **Yes.** `ci/cap.d` (removed, #133) mirrored. Two PRs that lower it never conflict. Headroom is under 5 % of src. |
 
 ### 2. Per-test times in Rust
 
