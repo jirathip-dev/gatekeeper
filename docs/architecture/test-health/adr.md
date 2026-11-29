@@ -1,6 +1,6 @@
 # ADR: test health checks: ratio, coverage, per-test budget, flaky quarantine (#99)
 
-Note: the line cap this ADR names (`core/cap`, ci/cap.toml, ci/cap.d/, the `Cap:` trailer) was removed on 2026-11-27 (#133).
+Note: the line cap this ADR names (`core/cap`, `ci/cap.toml`, `ci/cap.d/`, the `Cap:` trailer) was removed on 2026-11-27 (#133).
 
 ## Summary
 
@@ -19,15 +19,15 @@ suite more than it runs today except for the tests a change touches?
 
 ## Where it stands
 
-- `core/cap` counted src lines by globs in ci/cap.toml, with a `stop_at_cfg_test` cut for Rust (removed by #133).
-  Raises were one file each in ci/cap.d/; a commit that edited the cap carried a `Cap:` trailer.
+- `core/cap` counted src lines by globs in `ci/cap.toml`, with a `stop_at_cfg_test` cut for Rust (removed by #133).
+  Raises were one file each in `ci/cap.d/`; a commit that edited the cap carried a `Cap:` trailer.
 - `baseline.rs` keeps a list of a gate's known findings in `.gatekeeper/baseline/<gate>.txt`. It only shrinks,
   and a listed finding that is gone fails the gate until the list shrinks.
 - No pack runs tests. Each repo has its own test gate with a `run` line. A gate has one wall-time budget.
 - A `[select]` gate already reads vitest's JSON report for per-file times, and a push to the integration branch
   already saves one entry (an Actions cache folder) that every later run restores to cut shards by time.
 - Stable libtest prints no per-test time and has no machine format. drover's CI already runs cargo-nextest;
-  shed runs `cargo test` with its own per-crate time script (scripts/budget.py).
+  shed runs `cargo test` with its own per-crate time script (`scripts/budget.py`).
 - drover's CI runs its perf and soak tests in every PR (`--test perf`, `--test soak -- --ignored`). drover's
   `soak` verb (#1648) is something else: it measures lane spawns on hosts.
 - drover is not on gatekeeper yet (drover#1587). shed pins 1.1.1.
@@ -41,7 +41,7 @@ suite more than it runs today except for the tests a change touches?
 |---|---|
 | A. No stored ceiling: a PR may not raise the ratio above its base's, floored at 1x | No. Zero headroom: in drover and shed a regression test with a small fix fails until the same PR deletes tests. Nothing to check with no base (a push, the merged tree). |
 | B. One number in a config file, lowered by hand | No. Nothing turns the ratchet, and one line every lowering PR edits. |
-| C. One file per lowering in a folder, the lowest wins, on a 0.05 grid; a ratio a whole step under the ceiling fails until a lower file is added | **Yes.** ci/cap.d mirrored. Two PRs that lower it never conflict. Headroom is under 5 % of src. |
+| C. One file per lowering in a folder, the lowest wins, on a 0.05 grid; a ratio a whole step under the ceiling fails until a lower file is added | **Yes.** `ci/cap.d` mirrored. Two PRs that lower it never conflict. Headroom is under 5 % of src. |
 
 ### 2. Per-test times in Rust
 
@@ -113,7 +113,7 @@ The owner's six decisions, each with what this ADR settles.
    every PR until the test is fixed or deleted and the file with it. An entry with no issue is a finding.
 8. **Coverage** (owner 3, option 5C). A gate with a `[coverage]` table leaves a summary from cargo-llvm-cov or
    vitest. CI only, in its own leg. A PR more than 0.1 point under the integration branch's number fails. A
-   deliberate drop is a file in ci/tests/coverage.d/ with its reason, counted only in the PR that adds it,
+   deliberate drop is a file in `ci/tests/coverage.d/` with its reason, counted only in the PR that adds it,
    its commit carrying a `Coverage:` trailer with the owner's decision, as a cap raise does.
 9. **The sleep lint** (owner 4). `core/test-sleeps` flags sleeps and wall-clock reads in test lines, per
    language, from a pattern file in the pack. Existing hits go to its baseline; soak files are exempt.
@@ -141,7 +141,7 @@ Who writes what:
 - A repo over 1x cannot add tests faster than src. With the grid there is at most 5 % of src in headroom, and
   the ratchet takes it back as the ratio falls.
 - A PR that lowers the ratio past a grid line must commit one generated file. So must the adoption PR.
-- Rust repos run their tests through cargo-nextest. shed's scripts/budget.py goes at its adoption. nextest
+- Rust repos run their tests through cargo-nextest. shed's `scripts/budget.py` goes at its adoption. nextest
   runs no doctests; a repo that has them keeps a gate for them.
 - Changing a helper in a test file reruns every test of that file. Changing a helper in another file reruns
   none: the rule reads the test's own file only.
@@ -178,7 +178,7 @@ Adoption, one issue per repo after G7. drover and shed first.
 | # | Issue | Blocked on | AC |
 |---|---|---|---|
 | A1 | drover adopts test health | G7, drover#1587 | pin 1.6.0; the start ceiling by the `baseline` verb; the test gates `[timed]` on nextest, one per shard layout as today; slow list and sleeps baseline written; `perf.rs`, `soak.rs` and the timing tests in `[tests] soak` and a nightly gate; a coverage gate; drover#1760's cap slice is closed as done by this |
-| A2 | shed adopts test health | G7 | the same; its test gates move to nextest; scripts/budget.py and its fixture are deleted; `timing.toml` and the bench gates become nightly or stay, said in the PR |
+| A2 | shed adopts test health | G7 | the same; its test gates move to nextest; `scripts/budget.py` and its fixture are deleted; `timing.toml` and the bench gates become nightly or stay, said in the PR |
 | A3… | each other fleet repo, one each | G7 | pin 1.6.0; the start ceiling (1.00); sleeps baseline; `[timed]` and coverage on its vitest gates where it has them |
 | D1 | drover: file `flaky: <test>` from an integration run's `flaky.json` with the entry file in the brief, queue it on top and spawn its lane; file `soak: <gate>` for a red nightly gate | G4, G6 | one issue per test, never twice; the lane's first commit is the entry file with the issue's number |
 

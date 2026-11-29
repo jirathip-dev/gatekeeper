@@ -77,7 +77,7 @@ The last six pull requests on each file (#32, #36, #38, #60, #62, #63, #64 betwe
    `select.md`: today's two paragraphs, word for word, one sentence a line.
 2. **Collected by the build.** `build.rs` lists the folder into `OUT_DIR/topics.rs`, as it does `packs/`.
 3. **`skill.rs` is frozen.** It keeps `SkillFile`, `files`, `write`, the two path helpers and `SKILL.md`'s frame.
-   The renderers move beside it: skill/pack.rs, skill/example.rs, skill/tools.rs.
+   The renderers move beside it: `skill/pack.rs`, `skill/example.rs`, `skill/tools.rs`.
 4. **`run.rs` by job.** `run/cx.rs` (the contexts and where a run happens), `run/gate.rs` (one gate's run),
    `run/line.rs` (a run line's places). `run.rs` keeps the loop over the jobs and `one()`, the layers round a gate.
 5. **A run's inputs have one owner.** `RunCtx` is `#[non_exhaustive]` with `RunCtx::lane(root, cache)`. The six

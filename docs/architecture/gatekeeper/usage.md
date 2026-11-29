@@ -93,8 +93,8 @@ budget_secs = 60
 paths = ["src/**", "tests/**", "Cargo.*", "schemes/**", "packs/**"]
 ```
 
-Deleted from swag in the same PR: `clippy.toml`, ci/lint-fixtures/, scripts/lint-fixtures.sh,
-scripts/line-cap.sh, scripts/line-cap.test.sh, and every justfile recipe but one:
+Deleted from swag in the same PR: `clippy.toml`, `ci/lint-fixtures/`, `scripts/lint-fixtures.sh`,
+`scripts/line-cap.sh`, `scripts/line-cap.test.sh`, and every justfile recipe but one:
 
 ```just
 check:

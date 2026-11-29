@@ -133,10 +133,10 @@ rule line (no `since` mark) is not in the list: the lesson lane never runs or ch
 
 | File | Its format is owned by | Who else reads it |
 |---|---|---|
-| ci/cap.toml, `ci/cap.d/*.toml` | gatekeeper's `cap` check | drover: `line_cap` and `warn_within`, by git, for `drover cap` and `cap-near` |
-| .drover/rules.md | gatekeeper's `rules` check | drover: whole, into every brief; the lesson lane rewrites lines by number |
+| `ci/cap.toml`, `ci/cap.d/*.toml` | gatekeeper's `cap` check | drover: `line_cap` and `warn_within`, by git, for `drover cap` and `cap-near` |
+| `.drover/rules.md` | gatekeeper's `rules` check | drover: whole, into every brief; the lesson lane rewrites lines by number |
 | `.drover/arch.toml` | gatekeeper's `arch` check | drover: `frozen`, `generated`, `shared`, for hotspots |
-| .drover/arch-baseline.txt | gatekeeper's `arch` check | nobody |
+| `.drover/arch-baseline.txt` | gatekeeper's `arch` check | nobody |
 | the names list | drover's fleet config (`private_names`) | gatekeeper, only as `DROVER_PRIVATE_NAMES` |
 
 The arch schema is today's, less one key (`[docs] cli`).
@@ -213,7 +213,7 @@ Where it lives, and who checks it:
 | | Path | Checked by |
 |---|---|---|
 | gatekeeper (the home, from G3) | `packs/core/fixtures/hygiene/shared-names/` | selftest: the gate fails on the case and prints `expect` |
-| drover | crates/cli/tests/golden/private-names/ | one test in `tests/hygiene.rs`: the guard over each line gives `expect` |
+| drover | `crates/cli/tests/golden/private-names/` | one test in `tests/hygiene.rs`: the guard over each line gives `expect` |
 
 Drover's copy is written by hand once, in D1, from today's matcher. G3 copies it. From D2 on it is a generated
 file, and `just gen` writes it from the pinned release with the new verb:
