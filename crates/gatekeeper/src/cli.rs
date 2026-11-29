@@ -118,6 +118,11 @@ pub fn head() -> Option<String> {
     Some(var("GATEKEEPER_HEAD").trim().to_owned()).filter(|h| !h.is_empty())
 }
 
+/// `GITHUB_HEAD_REF`: the PR's head branch; `None` when unset or empty.
+pub fn head_ref() -> Option<String> {
+    Some(var("GITHUB_HEAD_REF").trim().to_owned()).filter(|h| !h.is_empty())
+}
+
 /// `GATEKEEPER_TODAY` when set, else the clock: the day in UTC.
 pub fn today() -> Result<Date, Error> {
     match var("GATEKEEPER_TODAY").trim() {

@@ -119,6 +119,7 @@ fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, Cac
     cx.pr_body = args.value("--pr-body").map(PathBuf::from);
     cx.names = cli::private_names();
     cx.head = cli::head();
+    cx.head_ref = cli::head_ref();
     cx.integration.clone_from(&config.integration);
     cx.host = host;
     cx.job_start = cli::job_start();

@@ -152,6 +152,7 @@ pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> R
     let given = |key: &str| Some(typed(&env, key)).filter(|v| !v.is_empty());
     cx.names = PrivateNames::parse(names.unwrap_or(typed(&env, "DROVER_PRIVATE_NAMES")));
     cx.head = Some(given("GATEKEEPER_HEAD").map_or(head, str::to_owned));
+    cx.head_ref = given("GITHUB_HEAD_REF").map(str::to_owned);
     if let Some(today) = given("GATEKEEPER_TODAY") {
         cx.today = today.parse().map_err(Error)?;
     }

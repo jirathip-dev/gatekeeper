@@ -137,6 +137,7 @@ edit above one changes nothing. No key removes a default path; the way out is `[
 | `also` | more docs, beside the defaults |
 | `skip` | backticked spans that are not read |
 | `watch` | source files whose added or removed keys need a changed doc line (or `no doc: <why>` in the PR body) |
+| `watch_skip_heads` | PR head branches (`GITHUB_HEAD_REF`) whose PRs skip only the `watch` check, as `["release/*"]` for release PRs whose changes passed it on the way in; the run note says so |
 | `generated` | more agent text that must be listed as generated |
 | `[docs.records]` | `glob = "reason"`: more records, links only |
 | `[docs.written]` | `glob = "reason"`: agent text written by hand |
@@ -212,7 +213,7 @@ signature `SHA256SUMS.minisig`, checked against `release.pub`. `[pin]` holds the
 the wrapper refuses a binary that differs. To bump:
 
 ```
-$ ./.gatekeeper/run pin 1.8.0
+$ ./.gatekeeper/run pin 1.9.0
 ```
 
 It checks the signature, rewrites `[pin]`, the `uses: …gates.yml@<sha> # v<version>` lines and the wrapper. Then

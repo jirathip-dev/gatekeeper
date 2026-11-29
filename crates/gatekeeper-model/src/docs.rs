@@ -21,6 +21,7 @@ pub struct DocsConfig {
     pub also: Vec<Glob>,
     pub skip: Vec<Glob>,
     pub watch: Vec<Glob>,
+    pub watch_skip_heads: Vec<Glob>,
     pub generated: Vec<Glob>,
     pub records: Excuses,
     pub written: Excuses,
