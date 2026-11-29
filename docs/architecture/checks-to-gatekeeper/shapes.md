@@ -69,7 +69,7 @@ to the gate's note and log, never to the findings.
 
 ```toml
 # packs/core/gates/cap.toml: removed (#133)
-about = "the counted lines under the cap in ci/cap.toml; a commit that edits the cap carries its Cap: trailer"  # ci/cap.toml: removed (#133)
+about = "the counted lines under the cap in ci/cap.toml; a commit that edits the cap carries its Cap: trailer"
 fix = "delete code; a raise of the cap is its own issue"
 budget_secs = 5
 
