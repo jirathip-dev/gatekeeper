@@ -102,6 +102,7 @@ fn with_cx<R>(
         pushed: None,
         names: None,
         head: None,
+        head_ref: None,
         pr_body: None,
         integration: &config.integration,
         note: &OnceCell::new(),

@@ -22,16 +22,26 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     }
     let body = cx.pr_body.map(fs::read_to_string).transpose();
     let body = body.map_err(|e| Error(format!("the PR body: {e}")))?;
-    if let (Some(base), true) = (cx.base, body.is_some_and(|b| !b.contains("no doc:"))) {
+    let watched = cx
+        .base
+        .filter(|_| body.is_some_and(|b| !b.contains("no doc:")));
+    let skip = cx.head_ref.and_then(|head| {
+        let glob = cx.docs.watch_skip_heads.iter().find(|g| g.matches(head));
+        glob.map(|g| {
+            format!("; watched-key check skipped: head `{head}` matches watch_skip_heads `{g}`")
+        })
+    });
+    if let (Some(base), None) = (watched, &skip) {
         bad.extend(watch::undocumented(
             cx.docs,
             &docs,
             &frozen::diff(cx.root, base)?,
         ));
     }
+    let skipped = skip.filter(|_| watched.is_some()).unwrap_or_default();
     cx.note
         .set(format!(
-            "docs: {} files, {} findings",
+            "docs: {} files, {} findings{skipped}",
             docs.len(),
             bad.len()
         ))

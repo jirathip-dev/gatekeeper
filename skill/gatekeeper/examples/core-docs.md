@@ -937,6 +937,126 @@ struct Args {
 
 The gate passes.
 
+## watched-key-other-head
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[docs]
+watch = ["lib/cli.rs"]
+watch_skip_heads = ["release/*"]
+```
+
+With the PR body (`{head}` is the case's commit, `{base}` its parent):
+
+```
+Closes #1
+```
+
+With the environment:
+
+```
+GITHUB_HEAD_REF=feature/release/x
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    new_flag: bool,
+}
+```
+
+The gate fails and its log prints `lib/cli.rs: `old_flag` removed, but no changed doc line names it (or `no doc: <why>` in the PR body)
+lib/cli.rs: `new_flag` added, but no changed doc line names it (or `no doc: <why>` in the PR body)`.
+
+Fix: make the doc true: correct the path, link or name, or rerun the generator; a listed hit you fixed leaves with ./.gatekeeper/run baseline core/docs. Rerun: `./.gatekeeper/run check --gate core/docs`
+
+## watched-key-skip-head
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[docs]
+watch = ["lib/cli.rs"]
+watch_skip_heads = ["release/*"]
+```
+
+With the PR body (`{head}` is the case's commit, `{base}` its parent):
+
+```
+Closes #1
+```
+
+With the environment:
+
+```
+GITHUB_HEAD_REF=release/abc123
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    new_flag: bool,
+}
+```
+
+The gate passes.
+
+## watched-key-skip-head-stale-path
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[docs]
+watch = ["lib/cli.rs"]
+watch_skip_heads = ["release/*"]
+```
+
+With the PR body (`{head}` is the case's commit, `{base}` its parent):
+
+```
+Closes #1
+```
+
+Writes `docs/b.md`:
+
+```
+`lib/gone.rs`
+```
+
+With the environment:
+
+```
+GITHUB_HEAD_REF=release/abc123
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    new_flag: bool,
+}
+```
+
+The gate fails and its log prints `docs: 3 files, 1 findings; watched-key check skipped: head `release/abc123` matches watch_skip_heads `release/*`
+docs/b.md: `lib/gone.rs`: no such path`.
+
+Fix: make the doc true: correct the path, link or name, or rerun the generator; a listed hit you fixed leaves with ./.gatekeeper/run baseline core/docs. Rerun: `./.gatekeeper/run check --gate core/docs`
+
 ## watched-key-undocumented
 
 Writes `.gatekeeper/config.toml`:

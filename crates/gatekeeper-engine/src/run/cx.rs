@@ -22,6 +22,7 @@ pub struct CheckCx<'a> {
     pub pushed: Option<&'a str>,
     pub names: Option<&'a PrivateNames>,
     pub head: Option<&'a str>,
+    pub head_ref: Option<&'a str>,
     pub pr_body: Option<&'a Path>,
     pub integration: &'a str,
     pub note: &'a OnceCell<String>,
@@ -64,6 +65,8 @@ pub struct RunCtx {
     pub names: Option<PrivateNames>,
     /// `GATEKEEPER_HEAD`, read once by the cli; a fixture case's commit.
     pub head: Option<String>,
+    /// `GITHUB_HEAD_REF`, read once by the cli; a fixture case's from its `env`.
+    pub head_ref: Option<String>,
     pub integration: String,
     pub host: Host,
     pub job_start: Option<SystemTime>,
@@ -105,6 +108,7 @@ impl RunCtx {
             pushed: self.pushed.as_deref(),
             names: self.names.as_ref(),
             head: self.head.as_deref(),
+            head_ref: self.head_ref.as_deref(),
             pr_body: self.pr_body.as_deref(),
             integration: &self.integration,
             note,
@@ -138,6 +142,7 @@ impl RunCtx {
             pr_body: None,
             names: None,
             head: None,
+            head_ref: None,
             integration: String::new(),
             host: Host::Lane,
             job_start: None,
