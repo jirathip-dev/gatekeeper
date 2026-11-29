@@ -38,7 +38,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
             &frozen::diff(cx.root, base)?,
         ));
     }
-    let skipped = skip.filter(|_| watched.is_some()).unwrap_or_default();
+    let skipped = skip.filter(|_| cx.base.is_some()).unwrap_or_default();
     cx.note
         .set(format!(
             "docs: {} files, {} findings{skipped}",
