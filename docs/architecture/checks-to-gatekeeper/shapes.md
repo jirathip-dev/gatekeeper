@@ -1,5 +1,7 @@
 # The 5 checks in gatekeeper: data shapes (#1643)
 
+Note: the line cap these shapes name (`ci/cap.toml`, `ci/cap.d/`, `drover cap`, `cap-near`) was removed on 2026-11-27 (#133).
+
 ## What a check is given (gatekeeper)
 
 A built-in check keeps today's signature: typed values in, finding lines out. Three values are new.
