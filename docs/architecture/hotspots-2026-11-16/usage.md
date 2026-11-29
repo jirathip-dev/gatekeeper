@@ -27,7 +27,7 @@ $ git add crates/gatekeeper-engine/src/skill/topics/baseline.md skill/gatekeeper
 
 ## A pull request changes what a pack page or an example page says
 
-It edits skill/pack.rs (a gate's entry: fix, budget, cached, rerun) or skill/example.rs (a fixture case told
+It edits `skill/pack.rs` (a gate's entry: fix, budget, cached, rerun) or `skill/example.rs` (a fixture case told
 in words). `skill.rs` itself is frozen: a line in it may be reworded or removed, none added.
 
 ## A test builds a run
