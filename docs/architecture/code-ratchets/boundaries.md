@@ -13,7 +13,7 @@ crates/gatekeeper-engine/src/
     reports.rs    pure  a tool's output -> units: machete, clippy, oxlint, jscpd
     pubs.rs       pure  files' text -> `pub` items and mentions -> findings
     judge.rs      pure  a count, its step, the lowest file -> findings; `fits`
-    trailer.rs    pure  `Cap:` and `Ratchet:` lines of commit bodies (cap.rs's parser moves here)
+    trailer.rs    pure  `Cap:` and `Ratchet:` lines of commit bodies (cap.rs's parser moves here; cap.rs removed by #133)
     folder.rs           a ceiling folder in the tree: read, the lowest, write (from #99's health/ratchet.rs)
     change.rs           against the base: a list that grew, a ceiling file touched; the one module that reads git
   check/
@@ -25,7 +25,7 @@ crates/gatekeeper-engine/src/
     surface.rs          names through docs::names, lines through globs; measure, then judge
     ratchet.rs          core/ratchet: change.rs's findings less the trailers and a moved pin
     knip.rs             unchanged
-    cap.rs              its trailer parser is ratchet::trailer; nothing else changes
+    cap.rs              removed (#133); was: its trailer parser is ratchet::trailer
   baseline.rs           one more arm beside arch's and #99's: a ceiling check's `measure` -> folder::write
   run/gate.rs           the note gains `<n> listed` when the gate's list is not empty; nothing else
   health/ratchet.rs     (#99) keeps the ratio's rounding and calls ratchet::folder
@@ -43,7 +43,7 @@ crates/gatekeeper-engine/src/
  check/duplication.rs ──▶ runner (jscpd) · arch::config::generated · ratchet::{reports, judge, folder}
  check/surface.rs ──▶ docs::names · ratchet::{judge, folder}
  check/ratchet.rs ──▶ ratchet::{change, trailer}
- check/cap.rs ──▶ ratchet::trailer
+ check/cap.rs ──▶ ratchet::trailer          (check/cap.rs removed, #133)
  health/ratchet.rs ──▶ ratchet::folder
 ```
 
