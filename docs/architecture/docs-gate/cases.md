@@ -3,14 +3,14 @@
 A case is a folder, `packs/core/fixtures/docs/<case>/`: the files it lays over the pack's base repo, and either
 `expect` (the gate must fail and print that text) or `passes`. `selftest` runs every case and the base repo alone,
 which must pass on the defaults. A case that needs a `[docs]` table carries its own `.gatekeeper/config.toml`; a
-`body` file is the PR body; `.gatekeeper/baseline/core-docs.txt` in a case is its list of old hits.
+`body` file is the PR body; .gatekeeper/baseline/core-docs.txt in a case is its list of old hits.
 
 ## S1: the gate, its defaults and its list
 
 | Decision | Case | Result |
 |---|---|---|
 | on with no `[docs]` table: a stale path in a skill page | `default-skill-page` | fails: `skill/tool/SKILL.md: ` and the span |
-| the other default paths: `CLAUDE.md`, `AGENTS.md`, `.drover/rules.md` | `default-agent-files` | fails: one line per file |
+| the other default paths: `CLAUDE.md`, `AGENTS.md`, .drover/rules.md | `default-agent-files` | fails: one line per file |
 | real paths, a line in range, a relative path, a link | `real-paths` (was arch's `docs-name-real-paths`) | passes |
 | a missing path, a line past the end, a broken link | `stale-path-line-and-link` (moved) | fails: the three lines, no line number |
 | a span and a path inside a code block | `in-a-code-block` | passes |
@@ -55,7 +55,7 @@ In `core/arch`'s fixtures, one new case: `docs-table-moved` has `[docs]` in `.dr
 | a skill page outside every `generated` glob | `skill-page-unlisted` | fails: `agent text is not listed as generated` |
 | the same with no `.drover/arch.toml` at all | `skill-page-no-arch-file` | fails: the same line |
 | a page named in `[docs.written]` | `skill-page-written` | passes |
-| `generated` adds a folder | `generated-adds-a-folder` | fails: a file under `docs/commands/` |
+| `generated` adds a folder | `generated-adds-a-folder` | fails: a file under docs/commands/ |
 | two names with one description (blocks#393's two lines) | `two-names-one-description` | fails: ``kind `sheet` has the description of `modal` `` |
 | a described set with a name that has none | `name-without-description` | fails: `has no description` |
 | a set with no descriptions at all | `set-not-described` | passes |
