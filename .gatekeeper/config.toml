@@ -23,6 +23,9 @@ soak = ["crates/*/tests/perf.rs"]
 [cache]
 recheck = 1
 
+[docs]
+watch = ["crates/gatekeeper/src/cli.rs", "crates/gatekeeper-engine/src/config.rs", "crates/gatekeeper-engine/src/arch/config.rs", ".gatekeeper/config.toml"]
+
 [docs.records]
 "skill/gatekeeper/examples/**" = "each page quotes fixture cases: the paths it names are the fixture repo's, not this repo's"
 

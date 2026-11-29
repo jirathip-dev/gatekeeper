@@ -1,6 +1,6 @@
 # ADR: the docs gate is on by default, with name sets and generated agent text (#83)
 
-Note: the line cap this ADR names (`core/cap`, `ci/cap.toml`, `ci/cap.d/`, the `Cap:` trailer) was removed on 2026-11-27 (#133).
+Note: the line cap this ADR names (`core/cap`, ci/cap.toml, ci/cap.d/, the `Cap:` trailer) was removed on 2026-11-27 (#133).
 
 ## Summary
 
@@ -18,7 +18,7 @@ does its config live, and in which order do gatekeeper and its consumers change?
 
 ## Where it stands (gatekeeper staging 9b6517b, version 1.3.0)
 
-- The check is 87 lines, `crates/gatekeeper-engine/src/arch/docs.rs`: a backticked path must exist, a markdown
+- The check is 87 lines, crates/gatekeeper-engine/src/arch/docs.rs: a backticked path must exist, a markdown
   link must resolve, and (`watch`) a config key added or removed needs a changed doc line that names it.
 - `check/arch.rs` calls it only when `.drover/arch.toml` has `[docs]`. Three repos have the table: blocks, drover
   and farrier. blocks' `paths` leaves out its 48 skill pages and its design records.
@@ -56,7 +56,7 @@ does its config live, and in which order do gatekeeper and its consumers change?
 | A. `[docs]` stays in `.drover/arch.toml` | No. The gate's switch (`[off]`) and its list of old hits would be in gatekeeper's folder and its keys in another. |
 | B. All of `.drover/arch.toml` moves into `.gatekeeper/config.toml` | No. drover's hotspots, its role prompts and the architect role read that path. A move in two repos with no change in behaviour is its own issue. |
 | C. `[docs]` alone moves to `.gatekeeper/config.toml`; the rest stays | **Yes.** One typed table beside `[rust]`, `[ts]` and `[swift]`, parsed once, an unknown key refused. |
-| D. A new file, `.gatekeeper/docs.toml` | No. A third config file for seven keys. |
+| D. A new file, .gatekeeper/docs.toml | No. A third config file for seven keys. |
 
 ### 3. How a repo narrows the default paths
 
@@ -78,7 +78,7 @@ does its config live, and in which order do gatekeeper and its consumers change?
 | Option | Verdict |
 |---|---|
 | A. A section in the arch baseline | No. Another format and another writer, for a gate that left `core/arch`. |
-| B. The gate's own baseline, with findings that carry no line number | **Yes.** `.gatekeeper/baseline/core-docs.txt`, written by the `baseline` verb, as for any gate. |
+| B. The gate's own baseline, with findings that carry no line number | **Yes.** .gatekeeper/baseline/core-docs.txt, written by the `baseline` verb, as for any gate. |
 | C. The same with line numbers kept | No. An edit above a listed hit would turn it into a new finding and a stale line. |
 
 ### 6. Where the real names come from
@@ -120,7 +120,7 @@ does its config live, and in which order do gatekeeper and its consumers change?
    (`docs/architecture/**`, `docs/design/**`, and what `[docs.records]` adds with a reason) gets the link check
    only. Agent text (`skill/**/*.md` and what `generated` adds) gets every check and must be listed as generated.
 5. **A finding has no line number**: the file, the span and what is wrong. The gate's baseline is the generic one,
-   `.gatekeeper/baseline/core-docs.txt`. A listed hit passes, a new one fails, a fixed one must leave the list.
+   .gatekeeper/baseline/core-docs.txt. A listed hit passes, a new one fails, a fixed one must leave the list.
 6. **One result on every host.** A missing path under a folder git ignores is no finding, so a doc that names
    build output reads the same on a lane's host and in a fresh CI clone.
 7. **Name sets** (option 6B). `[docs.names]` gives one source, `run` (a command) or `file` (a path), and for each

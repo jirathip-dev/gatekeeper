@@ -45,7 +45,7 @@ Read on gatekeeper staging 06e8d38 (1.5.0), drover staging 4cf52e4bf and shed 7a
 | 2. start at the current ratio, or 1x | the first file `baseline core/test-health` writes |
 | 3. coverage may not drop | a `[coverage]` gate against the integration entry |
 | 4. 2 s per test; perf to nightly; a sleep lint | `[tests] budget_secs`, a `[timed]` gate; `[tests] soak` with `when = "nightly"`; `core/test-sleeps` |
-| 5. three runs; flaky list, 7 days | `{only}` reruns; `ci/tests/flaky.d/` |
+| 5. three runs; flaky list, 7 days | `{only}` reruns; ci/tests/flaky.d/ |
 | 6. on with the release | both core gates run from the bump to 1.6.0 |
 
 ## What it never does

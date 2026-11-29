@@ -28,7 +28,7 @@ files, write}`, and `crate::run::gate` for `selftest`. The twelve check files an
 | A pull request that | Opens | No longer opens |
 |---|---|---|
 | documents a feature for lanes | its own `skill/topics/<topic>.md` | `skill.rs` |
-| changes a pack page or an example page | `skill/pack.rs` or `skill/example.rs` | `skill.rs` |
+| changes a pack page or an example page | skill/pack.rs or skill/example.rs | `skill.rs` |
 | gives a run a new input | `run/cx.rs`, and the one caller that sets it | `selftest.rs`, four test files |
 | reports something new for a gate | the model's `report.rs`, and its own module | `run.rs`, twice |
 | gives a run line a new place | its own module, which hands the place over | `run.rs` |
