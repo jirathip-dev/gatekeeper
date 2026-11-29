@@ -29,11 +29,11 @@ packs/core/fixtures/docs/<case>/             new: the cases of cases.md; five mo
 | Module | May use | Never |
 |---|---|---|
 | `check/docs.rs` | `docs/*`, `CheckCx`, `arch::config::generated`, `arch::frozen::diff` | reading a file or the config itself |
-| docs/scope.rs | the model, `arch::{walk, any}` | the names list |
-| docs/text.rs | nothing but the text it is given | the file system beyond the one doc |
-| docs/paths.rs, docs/watch.rs | the model, `text`, files under the repo root, the runner for `git check-ignore` | the names list |
-| docs/names.rs | the model, `text`, the runner for the repo's `run` command | the network; the environment |
-| docs/generated.rs | the model, the globs it is given | running `generate`: freshness is `core/arch`'s |
+| `docs/scope.rs` | the model, `arch::{walk, any}` | the names list |
+| `docs/text.rs` | nothing but the text it is given | the file system beyond the one doc |
+| `docs/paths.rs`, `docs/watch.rs` | the model, `text`, files under the repo root, the runner for `git check-ignore` | the names list |
+| `docs/names.rs` | the model, `text`, the runner for the repo's `run` command | the network; the environment |
+| `docs/generated.rs` | the model, the globs it is given | running `generate`: freshness is `core/arch`'s |
 | `arch/*.rs` | as today | `docs/*` |
 | the model's `docs.rs` | serde, `Glob` | the engine |
 

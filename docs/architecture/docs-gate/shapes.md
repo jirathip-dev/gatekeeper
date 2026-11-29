@@ -119,13 +119,13 @@ One line per finding, no line number, at most once per file and span. These line
 |---|---|
 | paths | ``docs/b.md: `src/gone.rs`: no such path`` |
 | paths | ``docs/b.md: `src/lib.rs:3`: src/lib.rs has fewer than 3 lines`` |
-| links | ``docs/b.md: link docs/none.md does not exist`` |
+| links | ``docs/b.md: link `docs/none.md` does not exist`` |
 | watch | ``lib/cli.rs: `new_flag` added, but no changed doc line names it (or `no doc: <why>` in the PR body)`` |
 | names | ``README.md: `tool spwan`: no verb `spwan` `` |
 | the names list | ``names: `sh scripts/names.sh` exited 1: <the end of its stderr>`` |
 | the names list | ``names: line 4 is not <set> TAB <name> [TAB <description>]`` |
 | the names list | ``names: set `verb` has no name`` |
-| the names list | ``names: docs/names.tsv is not listed as generated`` |
+| the names list | ``names: `docs/names.tsv` is not listed as generated`` |
 | descriptions | ``names: kind `sheet` has the description of `modal` `` |
 | descriptions | ``names: kind `sheet` has no description`` |
 | agent text | ``skill/tool/pages/ask.md: agent text is not listed as generated`` |
@@ -134,7 +134,7 @@ One line per finding, no line number, at most once per file and span. These line
 A path finding follows today's rules for what a span must look like to be read as a path, with one more: a
 missing path that git ignores (`git check-ignore`) is no finding.
 
-## The baseline: .gatekeeper/baseline/core-docs.txt
+## The baseline: `.gatekeeper/baseline/core-docs.txt`
 
 The generic file of any gate: the finding lines above, sorted, one per line. `baseline core/docs` writes it once
 and after that only drops lines. No new code and no new format.
