@@ -51,7 +51,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
             .set(format!("published, so exempt: {}", exempt.join(", ")))
             .ok();
     }
-    let exported = &cx.rust.exported.0;
+    let exported = &cx.config.rust.exported.0;
     let stray = exported
         .iter()
         .filter(|g| !files.iter().any(|(p, _)| g.matches(p)))

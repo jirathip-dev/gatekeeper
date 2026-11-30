@@ -1,4 +1,5 @@
 use crate::cli::{self, say};
+use gatekeeper_engine::run::RunCtx;
 use gatekeeper_engine::{Error, baseline, config, packs};
 use gatekeeper_model::GateId;
 use std::process::ExitCode;
@@ -17,7 +18,11 @@ fn write(args: &[String]) -> Result<baseline::Written, Error> {
         .iter()
         .find(|g| g.id == id)
         .ok_or_else(|| Error(format!("{id}: no such gate")))?;
-    baseline::write(gate, &root, &cli::cache(), (&config, cli::today()?))
+    let mut cx = RunCtx::lane(&root, &cli::cache());
+    cx.facts = cli::facts()?;
+    cx.tools = config::tools(&config, &root);
+    cx.config = config;
+    baseline::write(gate, &cx)
 }
 
 /// `baseline <gate>`: list the gate's findings once; after that only drop the fixed ones.

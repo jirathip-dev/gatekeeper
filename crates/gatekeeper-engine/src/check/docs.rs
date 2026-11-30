@@ -8,15 +8,15 @@ use std::fs;
 /// Docs name real paths, links and names, agent text is listed as generated, and a watched key changes with a doc line.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let listed = config::generated(cx.root)?;
-    let docs = scope::docs(cx.root, cx.docs);
-    let (sets, mut bad) = names::read(cx.root, cx.docs.names.as_ref(), &listed)?;
-    bad.extend(scope::unmatched(cx.docs, &docs));
+    let docs = scope::docs(cx.root, &cx.config.docs);
+    let (sets, mut bad) = names::read(cx.root, cx.config.docs.names.as_ref(), &listed)?;
+    bad.extend(scope::unmatched(&cx.config.docs, &docs));
     bad.extend(generated::unlisted(&docs, &listed));
     for doc in &docs {
         let text = text::read(cx.root, doc)?;
         if doc.class != Class::Record {
-            bad.extend(paths::stale(cx.root, &cx.docs.skip, doc, &text));
-            bad.extend(names::unknown(&sets, &cx.docs.skip, doc, &text));
+            bad.extend(paths::stale(cx.root, &cx.config.docs.skip, doc, &text));
+            bad.extend(names::unknown(&sets, &cx.config.docs.skip, doc, &text));
         }
         bad.extend(paths::broken_links(cx.root, doc, &text));
     }
@@ -25,15 +25,20 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let watched = cx
         .base
         .filter(|_| body.is_some_and(|b| !b.contains("no doc:")));
-    let skip = cx.head_ref.and_then(|head| {
-        let glob = cx.docs.watch_skip_heads.iter().find(|g| g.matches(head));
+    let skip = cx.facts.head_ref.as_deref().and_then(|head| {
+        let glob = cx
+            .config
+            .docs
+            .watch_skip_heads
+            .iter()
+            .find(|g| g.matches(head));
         glob.map(|g| {
             format!("; watched-key check skipped: head `{head}` matches watch_skip_heads `{g}`")
         })
     });
     if let (Some(base), None) = (watched, &skip) {
         bad.extend(watch::undocumented(
-            cx.docs,
+            &cx.config.docs,
             &docs,
             &frozen::diff(cx.root, base)?,
         ));

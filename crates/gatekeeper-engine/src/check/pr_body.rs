@@ -37,7 +37,7 @@ fn named_head(cx: &Cx, body: &str, head: &str) -> Option<String> {
     while !names(&low, &c) {
         let subject = git(&["log", "-1", "--format=%s", &c]);
         let parent = subject
-            .filter(|s| merge_of(s, cx.integration))
+            .filter(|s| merge_of(s, &cx.config.integration))
             .and_then(|_| git(&["rev-parse", &format!("{c}^1")]));
         let Some(p) = parent else {
             return Some(format!(
@@ -76,7 +76,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         return Ok(Vec::new());
     };
     let body = fs::read_to_string(file).map_err(|e| Error::at(file, e))?;
-    let head = match cx.head.filter(|h| !h.is_empty()) {
+    let head = match cx.facts.head.as_deref().filter(|h| !h.is_empty()) {
         Some(h) => h.to_owned(),
         None => runner::ok("git", &["rev-parse", "HEAD"], cx.root)?
             .trim()

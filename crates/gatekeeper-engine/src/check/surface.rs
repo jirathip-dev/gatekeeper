@@ -1,7 +1,8 @@
+use crate::baseline::Written;
 use crate::docs::names;
 use crate::ratchet::{folder, judge};
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, arch, config, runner};
+use crate::{Error, Result, arch, runner};
 use gatekeeper_model::{CountName, Counted, SURFACE_STEP, SetName};
 use std::fs;
 
@@ -16,7 +17,7 @@ fn counted(set: &SetName, n: usize, unit: &'static str) -> Counted {
 }
 
 pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
-    let config = config::load(cx.root)?;
+    let config = cx.config;
     let surface = &config.surface;
     let (mut counts, mut out) = (Vec::new(), Vec::new());
     if let (false, Some(list)) = (surface.names.is_empty(), &config.docs.names) {
@@ -62,4 +63,15 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     }
     cx.note.set(notes.join(", ")).ok();
     Ok(out)
+}
+
+/// # Errors
+pub fn baseline(cx: &Cx) -> Result<Written> {
+    let (counts, _) = measure(cx)?;
+    folder::ceilings(
+        cx.root,
+        cx.facts.today,
+        counts,
+        "no [surface]: nothing is counted",
+    )
 }

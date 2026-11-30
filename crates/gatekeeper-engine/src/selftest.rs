@@ -1,9 +1,10 @@
 use crate::run::{self, RunCtx};
 use crate::{Error, Result, config, packs, plan, runner};
-use gatekeeper_model::{Config, Gate, GateId, Host, PackId, Platform, PrivateNames, Shard, Skip};
+use gatekeeper_model::{Facts, Gate, GateId, Host, PackId, Platform, Shard, Skip};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// One gate's fixture run: how many cases it has and what went wrong.
 pub struct GateResult {
@@ -98,14 +99,6 @@ fn typed<'a>(env: &'a [(String, String)], key: &str) -> &'a str {
     last.map_or("", |(_, v)| v.as_str())
 }
 
-fn configured(cx: &mut RunCtx, c: &Config) {
-    cx.integration.clone_from(&c.integration);
-    cx.rust.clone_from(&c.rust);
-    cx.ts.clone_from(&c.ts);
-    cx.docs.clone_from(&c.docs);
-    cx.tests.clone_from(&c.tests);
-}
-
 /// # Errors
 pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> Result<RunCtx> {
     let pack = gate.id.pack;
@@ -145,22 +138,19 @@ pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> R
         let branch = format!("refs/remotes/origin/{}", c.integration);
         runner::ok("git", &["update-ref", &branch, &head], &dir)?;
     }
+    let case_env = env(&prefixes);
+    let set = |name: &str| Some(typed(&case_env, name).to_owned()).filter(|v| !v.is_empty());
+    let given = |name: &str| match name {
+        "DROVER_PRIVATE_NAMES" => names.map(str::to_owned).or_else(|| set(name)),
+        "GATEKEEPER_HEAD" => set(name).or_else(|| Some(head.clone())),
+        _ => set(name),
+    };
     let mut cx = RunCtx::lane(&dir, &bench.cache);
+    cx.facts = Facts::read(&given, SystemTime::now()).map_err(Error)?;
+    cx.config = config.unwrap_or_default();
     cx.base = Some(base);
     cx.pr_body = pr_body;
-    let env = env(&prefixes);
-    let given = |key: &str| Some(typed(&env, key)).filter(|v| !v.is_empty());
-    cx.names = PrivateNames::parse(names.unwrap_or(typed(&env, "DROVER_PRIVATE_NAMES")));
-    cx.head = Some(given("GATEKEEPER_HEAD").map_or(head, str::to_owned));
-    cx.head_ref = given("GITHUB_HEAD_REF").map(str::to_owned);
-    if let Some(today) = given("GATEKEEPER_TODAY") {
-        cx.today = today.parse().map_err(Error)?;
-    }
-    cx.env = env;
-    if let Some(c) = &config {
-        configured(&mut cx, c);
-    }
-    cx.swift = config.and_then(|c| c.swift);
+    cx.env = case_env;
     cx.tools = bench.tools.clone();
     cx.platform = bench.platform;
     fs::create_dir_all(&cx.out).map_err(|e| Error::at(&cx.out, e))?;

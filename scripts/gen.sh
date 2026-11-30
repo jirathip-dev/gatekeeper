@@ -26,11 +26,38 @@ module() {
     rustfmt --edition 2024 "$dir/mod.rs"
 }
 
+index() {
+    dir=$1
+    {
+        for n in $(names "$dir"); do [ "$n" = lib ] || echo "mod $n;"; done
+        echo
+        for n in $(names "$dir"); do [ "$n" = lib ] || echo "pub use $n::*;"; done
+    } > "$dir/lib.rs"
+}
+
+baselines() {
+    dir=$1
+    {
+        printf '\npub fn baseline(name: &str, cx: &CheckCx) -> Option<Result<Written>> {\n    match name {\n'
+        for n in $(names "$dir"); do
+            if grep -q '^pub fn baseline(' "$dir/$n.rs"; then
+                printf '        "%s" => Some(%s::baseline(cx)),\n' "$(echo "$n" | tr _ -)" "$n"
+            fi
+        done
+        printf '        _ => None,\n    }\n}\n'
+    } >> "$dir/mod.rs"
+    rustfmt --edition 2024 "$dir/mod.rs"
+}
+
+index crates/gatekeeper-model/src
+
 module crates/gatekeeper-engine/src/check \
-    'use crate::run::CheckCx;
+    'use crate::baseline::Written;
+use crate::run::CheckCx;
 use crate::{Error, Result};' \
     'pub fn run(name: &str, cx: &CheckCx) -> Result<Vec<String>>' NAMES '%s::run(cx)' \
     'Err(Error(format!("no built-in check `{name}`")))'
+baselines crates/gatekeeper-engine/src/check
 
 module crates/gatekeeper/src/cmd \
     'use std::process::ExitCode;' \

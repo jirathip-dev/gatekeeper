@@ -277,21 +277,22 @@ fn a_timed_gate_runs_through_a_stand_in_runner_as_its_folder_expects() {
         let cache = root.join("cache");
         if let Some(want) = &case.baseline {
             let gate = &plan.jobs[0].gates[0].gate;
-            let today: Date = "2026-11-25".parse().expect("date");
-            baseline::write(gate, &root, &cache, (&config, today)).expect("baseline");
+            let mut cx = RunCtx::lane(&root, &cache);
+            cx.facts.today = "2026-11-25".parse().expect("date");
+            baseline::write(gate, &cx).expect("baseline");
             let got = fs::read_to_string(baseline::path(&root, &gate.id)).expect("slow list");
             assert_eq!(&got, want, "{name}");
             continue;
         }
         let mut cx = RunCtx::lane(&root, &cache);
-        cx.today = today().parse().expect("today");
-        cx.tests.soak.clone_from(&case.soak);
+        cx.facts.today = today().parse().expect("today");
+        cx.config.tests.soak.clone_from(&case.soak);
         match case.trigger {
             RunKind::Integration => cx.host = Host::SelfHosted,
             _ => cx.base = Some(sha.clone()),
         }
         let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
-        let written = written_by_done(&plan, &root, &report, (&sha, cx.today));
+        let written = written_by_done(&plan, &root, &report, (&sha, cx.facts.today));
         assert_eq!(written, case.written, "{name}: written entries");
         let gate = &report.jobs[0].gates[0];
         assert_eq!(

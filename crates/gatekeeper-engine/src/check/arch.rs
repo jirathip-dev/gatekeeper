@@ -1,5 +1,6 @@
 use crate::Result;
 use crate::arch::{baseline, comments, config, frozen, generated, scan};
+use crate::baseline::Written;
 use crate::run::CheckCx as Cx;
 
 /// `.drover/arch.toml`'s layers, bans, sizes, frozen, generated and shared files and comments; sizes and crossings in its baseline pass.
@@ -26,4 +27,9 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         .set(format!("arch: {files} files, {} findings", bad.len()))
         .ok();
     Ok(bad)
+}
+
+/// # Errors
+pub fn baseline(cx: &Cx) -> Result<Written> {
+    baseline::write(cx.root)
 }

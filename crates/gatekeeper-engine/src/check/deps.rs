@@ -333,7 +333,7 @@ fn change(was: usize, now: usize) -> String {
 }
 
 fn growth(cx: &Cx, list: &List) -> Result<Vec<String>> {
-    let integration = format!("origin/{}", cx.integration);
+    let integration = format!("origin/{}", cx.config.integration);
     let base = match cx.base {
         Some(b) => Some(
             runner::ok("git", &["merge-base", "HEAD", b, &integration], cx.root)

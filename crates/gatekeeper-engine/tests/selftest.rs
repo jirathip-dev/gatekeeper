@@ -1,31 +1,23 @@
 use gatekeeper_engine::selftest::{self, Bench};
-use gatekeeper_model::{Gate, GateId, Host, PackId, Platform, Secs, Shards, Step, When};
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use gatekeeper_model::{Gate, GateId, Host, PackId, Platform};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 fn always_passing(name: &str) -> Gate {
-    Gate {
-        id: GateId::new(PackId::Core, name).expect("id"),
-        about: "passes".into(),
-        fix: "none".into(),
-        budget: Secs(5),
-        platform: Platform::Linux,
-        setup: BTreeSet::new(),
-        needs: BTreeSet::new(),
-        steps: vec![Step::Run { run: "true".into() }],
-        paths: Vec::new(),
-        projects: Vec::new(),
-        leg: "core".into(),
-        shards: Shards::default(),
-        uploads: Vec::new(),
-        rule: Vec::new(),
-        versions: Vec::new(),
-        cache: true,
-        select: None,
-        coverage: None,
-        timed: None,
-        when: When::Always,
-    }
+    let file =
+        toml::from_str("about = \"passes\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"true\"\n");
+    let pack = toml::from_str("about = \"core\"\nplatform = \"linux\"\n");
+    let id = GateId::new(PackId::Core, name).expect("id");
+    Gate::from_file(id, file.expect("gate file"), &pack.expect("pack file")).expect("gate")
+}
+
+fn fixture_cases(gate: &str) -> (usize, usize) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/core/fixtures");
+    let entries = fs::read_dir(dir.join(gate)).expect("fixtures").flatten();
+    let cases: Vec<PathBuf> = entries.map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let passing = cases.iter().filter(|c| c.join("passes").exists()).count();
+    (cases.len(), passing)
 }
 
 fn out(name: &str) -> (PathBuf, Bench) {
@@ -58,8 +50,14 @@ fn a_gate_with_no_failing_case_fails_selftest() {
 fn a_gate_that_passes_a_case_meant_to_fail_fails_selftest() {
     let (out, bench) = out("selftest-lenient");
     let result = selftest::gate(&always_passing("pr-body"), &out, &bench).expect("selftest");
-    assert_eq!(result.cases, 7);
-    assert_eq!(result.problems.len(), 5, "{:?}", result.problems);
+    let (cases, passing) = fixture_cases("pr-body");
+    assert_eq!(result.cases, cases);
+    assert_eq!(
+        result.problems.len(),
+        cases - passing,
+        "{:?}",
+        result.problems
+    );
     assert!(
         result
             .problems
@@ -109,16 +107,22 @@ fn a_case_env_file_fills_the_typed_names_and_head() {
     let gate = always_passing("hygiene");
     let cx = selftest::case_ctx(&gate, Some("name-in-tree"), &out, &bench).expect("case");
     assert_eq!(
-        cx.names.as_ref().map(gatekeeper_model::PrivateNames::len),
+        cx.facts
+            .names
+            .as_ref()
+            .map(gatekeeper_model::PrivateNames::len),
         Some(1)
     );
-    assert_eq!(cx.head.as_deref(), Some(head_of(&cx).as_str()));
-    assert_eq!(cx.integration, "main");
+    assert_eq!(cx.facts.head.as_deref(), Some(head_of(&cx).as_str()));
+    assert_eq!(cx.config.integration, "main");
     let none = selftest::case_ctx(&gate, Some("list-missing"), &out, &bench).expect("case");
-    assert!(none.names.is_none());
+    assert!(none.facts.names.is_none());
     let file = selftest::case_ctx(&gate, Some("shared-names"), &out, &bench).expect("case");
     assert_eq!(
-        file.names.as_ref().map(gatekeeper_model::PrivateNames::len),
+        file.facts
+            .names
+            .as_ref()
+            .map(gatekeeper_model::PrivateNames::len),
         Some(4)
     );
     assert!(!file.root.join("names").exists());
@@ -129,7 +133,7 @@ fn an_empty_head_in_the_env_file_is_the_case_commit() {
     let (out, bench) = out("selftest-head");
     let gate = always_passing("pr-body");
     let cx = selftest::case_ctx(&gate, Some("names-the-head"), &out, &bench).expect("case");
-    assert_eq!(cx.head.as_deref(), Some(head_of(&cx).as_str()));
-    assert!(cx.names.is_none());
+    assert_eq!(cx.facts.head.as_deref(), Some(head_of(&cx).as_str()));
+    assert!(cx.facts.names.is_none());
     assert!(cx.pr_body.is_some());
 }

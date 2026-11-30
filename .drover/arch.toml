@@ -1,4 +1,4 @@
-generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**"]
+generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs"]
 generate = "sh scripts/gen.sh"
 frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**"]
 shared = ["crates/gatekeeper-engine/src/run.rs"]
@@ -70,6 +70,10 @@ glob = "*.md"
 [[collect]]
 dir = "docs/upgrading"
 glob = "*.md"
+
+[[collect]]
+dir = "crates/gatekeeper-model/src"
+glob = "*.rs"
 
 [[layer]]
 name = "model"
@@ -180,3 +184,20 @@ pattern = "fs::"
 paths = ["crates/gatekeeper-engine/src/ratchet/**"]
 except = ["crates/gatekeeper-engine/src/ratchet/folder.rs", "crates/gatekeeper-engine/src/ratchet/change.rs"]
 reason = "the ratchet rules are pure: a tool's output in, findings out; two modules read files"
+
+[[ban]]
+pattern = "config::load"
+paths = ["crates/gatekeeper-engine/src/check/**"]
+except = ["crates/gatekeeper-engine/src/check/arch.rs", "crates/gatekeeper-engine/src/check/pin.rs"]
+reason = "a check reads the run's config from its context: the file is parsed once, at the edge"
+
+[[ban]]
+pattern = "env::var"
+paths = ["crates/gatekeeper/src/cmd/**"]
+reason = "cli.rs reads the environment once; a value a check needs is a field of Facts"
+
+[[ban]]
+pattern = "CheckCx {"
+paths = ["crates/gatekeeper-engine/src/**"]
+except = ["crates/gatekeeper-engine/src/run/cx.rs"]
+reason = "RunCtx::check builds a check's context; a second place repeats every field"

@@ -72,7 +72,7 @@ fn changed(cx: &RunCtx) -> Result<BTreeSet<Changed>> {
                 .filter(|_| path.rsplit_once('.').is_some_and(|(_, x)| x == "rs")),
         );
     }
-    Ok(spans::changed(&touched, &texts, &krates, &cx.tests))
+    Ok(spans::changed(&touched, &texts, &krates, &cx.config.tests))
 }
 
 fn soak(cx: &RunCtx, log: &mut File) -> BTreeMap<String, String> {
@@ -83,7 +83,7 @@ fn soak(cx: &RunCtx, log: &mut File) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let soaked = files
         .split('\0')
-        .filter(|p| cx.tests.soak.iter().any(|g| g.matches(p)));
+        .filter(|p| cx.config.tests.soak.iter().any(|g| g.matches(p)));
     for path in soaked {
         let krates: BTreeMap<String, String> = package(&cx.root, path).into_iter().collect();
         let key = if path.rsplit_once('.').is_some_and(|(_, x)| x == "rs") {
@@ -136,13 +136,13 @@ fn listed(listed: &Baseline) -> BTreeSet<TestId> {
 }
 
 fn sightings(seen: Vec<(TestId, u8)>, at: &Run) -> Vec<Sighting> {
-    let head = at.cx.head.clone();
+    let head = at.cx.facts.head.clone();
     let sha = head.or_else(|| runner::ok("git", &["rev-parse", "HEAD"], &at.cx.root).ok());
     let sha = sha.unwrap_or_default().trim().to_owned();
     let each = seen.into_iter().map(|(test, passed_on_rerun)| Sighting {
         test,
         sha: sha.clone(),
-        on: at.cx.today,
+        on: at.cx.facts.today,
         gate: at.gate.id.clone(),
         passed_on_rerun,
     });
@@ -181,10 +181,10 @@ pub(crate) fn run(
         slow: &listed,
         flaky: &entries,
         soak: &soak,
-        budget: at.cx.tests.budget_secs,
+        budget: at.cx.config.tests.budget_secs,
         kind: kind(at.cx),
         root: &timed.root,
-        today: at.cx.today,
+        today: at.cx.facts.today,
     };
     let tests = judge::rerun_set(&first, &e);
     let mut runs = vec![first.clone()];
@@ -223,6 +223,6 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
     let cases = fresh(cx, timed, since)
         .map_err(|e| Error(format!("{}: {e}, see {}", gate.id, path.display())))?;
     let slow = cases.iter().filter(|c| c.ended != Ended::Skipped);
-    let slow = slow.filter(|c| judge::over(c.took, cx.tests.budget_secs));
+    let slow = slow.filter(|c| judge::over(c.took, cx.config.tests.budget_secs));
     Ok(slow.map(|c| format!("{SLOW}{}", c.id())).collect())
 }

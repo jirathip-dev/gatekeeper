@@ -1,6 +1,7 @@
+use crate::baseline::Written;
 use crate::ratchet::{folder, judge, reports};
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, arch, config, packs, runner};
+use crate::{Error, Result, arch, packs, runner};
 use gatekeeper_model::{CountName, Counted, DUPLICATION_IGNORED, DUPLICATION_STEP, Glob, PackId};
 use std::fs;
 use std::path::Path;
@@ -27,7 +28,7 @@ struct Scan {
 }
 
 fn scan(cx: &Cx) -> Result<Scan> {
-    let config = config::load(cx.root)?;
+    let config = cx.config;
     let mut out = Scan::default();
     for (_, format, exts) in FORMATS.iter().filter(|(p, _, _)| config.packs.contains(p)) {
         out.formats.push(format);
@@ -56,7 +57,8 @@ fn scan(cx: &Cx) -> Result<Scan> {
             ));
         }
     }
-    out.ignored.extend(config.duplication.ignore.0);
+    out.ignored
+        .extend(config.duplication.ignore.0.iter().cloned());
     let read = files.iter().filter(|f| {
         let ext = Path::new(f).extension().and_then(|x| x.to_str());
         ext.is_some_and(|x| out.exts.contains(&x)) && !out.ignored.iter().any(|g| g.matches(f))
@@ -133,4 +135,10 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     );
     cx.note.set(note).ok();
     Ok(out)
+}
+
+/// # Errors
+pub fn baseline(cx: &Cx) -> Result<Written> {
+    let (counted, _, _) = measure(cx)?;
+    folder::ceilings(cx.root, cx.facts.today, vec![counted], "")
 }

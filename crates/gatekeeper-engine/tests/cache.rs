@@ -307,7 +307,7 @@ fn run_step(at: &str, step: &Run, config: &Config, dir: &Path, i: u64) {
     let mut cx = RunCtx::lane(&root, &tools);
     cx.base = step.changed.as_ref().map(|_| "HEAD".to_owned());
     cx.host = host;
-    cx.ts.clone_from(&config.ts);
+    cx.config.ts.clone_from(&config.ts);
     cx.results = results(config, step, &root, &store, i);
     let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
     let gate = &report.jobs[0].gates[0];
