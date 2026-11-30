@@ -1,6 +1,6 @@
 generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**"]
 generate = "sh scripts/gen.sh"
-frozen = ["crates/gatekeeper-engine/src/skill.rs"]
+frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**"]
 shared = ["crates/gatekeeper-engine/src/run.rs"]
 
 [[collect]]
@@ -62,6 +62,14 @@ glob = "*/case.toml"
 [[collect]]
 dir = "ci/ratchet"
 glob = "*.d/*.toml"
+
+[[collect]]
+dir = "docs"
+glob = "*.md"
+
+[[collect]]
+dir = "docs/upgrading"
+glob = "*.md"
 
 [[layer]]
 name = "model"
