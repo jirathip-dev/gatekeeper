@@ -1,0 +1,1 @@
+Cargo.toml: [profile.dev] lto = "thin": dev and test builds link without LTO; drop the key

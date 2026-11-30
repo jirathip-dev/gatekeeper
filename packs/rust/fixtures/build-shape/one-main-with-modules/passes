@@ -1,0 +1,1 @@
+one tests/main.rs with a mod per area is one binary; folders without a main.rs are no target

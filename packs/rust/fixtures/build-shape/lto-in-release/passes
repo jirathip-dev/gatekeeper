@@ -1,0 +1,1 @@
+LTO in the release profile is fine; lto = "off" in dev is no LTO

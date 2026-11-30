@@ -1,0 +1,6 @@
+about = "each crate builds at most one integration-test binary (tests/*.rs, tests/*/main.rs and [[test]] targets, autotests = false respected), or no more than its ceiling, and no dev or test profile enables LTO"
+fix = "fold the crate's tests into one tests/main.rs with a mod per area and a shared tests/support module; a target that needs its own process (harness = false, global env or signal state) goes under [rust.own_process] with its reason; once the count falls, lower the ceiling: ./.gatekeeper/run baseline rust/build-shape; drop lto from [profile.dev] and [profile.test]"
+budget_secs = 10
+
+[[step]]
+check = "build-shape"

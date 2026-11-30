@@ -1,0 +1,1 @@
+build-shape-fixture: 2 integration-test binaries, a step under the ceiling 3: ./.gatekeeper/run baseline rust/build-shape
