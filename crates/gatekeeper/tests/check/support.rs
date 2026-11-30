@@ -54,3 +54,14 @@ pub const OK: &str = "about = \"passes\"\nfix = \"none\"\nbudget_secs = 5\nrun =
 pub fn three(name: &str) -> PathBuf {
     repo(name, CONFIG, &[("a-bad", BAD), ("b-db", DB), ("c-ok", OK)])
 }
+
+pub fn report(root: &Path) -> serde_json::Value {
+    let text = fs::read_to_string(root.join("target/gatekeeper/report.json")).expect("report");
+    serde_json::from_str(&text).expect("json")
+}
+
+pub fn binary_now_secs(root: &Path) -> u64 {
+    let epoch = [("GATEKEEPER_JOB_START", "0")];
+    assert_eq!(gk(root, &["check", "--gate", "local/c-ok"], &epoch).0, 0);
+    report(root)["jobs"][0]["setup"].as_u64().expect("setup") / 1000
+}

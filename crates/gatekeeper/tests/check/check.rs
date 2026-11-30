@@ -1,7 +1,6 @@
 use crate::ci;
-use crate::support::{CONFIG, DB, OK, TS, gk, repo, three};
+use crate::support::{CONFIG, DB, OK, TS, binary_now_secs, gk, repo, three};
 use std::fs;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn every_gate_runs_after_one_fails_and_the_failure_prints_its_fix_and_log() {
@@ -75,11 +74,7 @@ fn a_quiet_host_gate_is_ci_only_and_a_run_reading_ci_is_refused() {
 #[test]
 fn a_passing_run_exits_0_and_reports_the_setup_time() {
     let root = three("check-setup");
-    let start = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock")
-        .as_secs()
-        - 7;
+    let start = binary_now_secs(&root) - 7;
     let (code, out) = gk(
         &root,
         &["check", "--gate", "local/c-ok"],
@@ -216,11 +211,7 @@ fn ci_plan_emits_one_leg_per_pack_and_done_fails_a_missing_or_failed_report() {
     let (code, out) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
     assert_eq!(code, 1);
     assert!(out.contains("job local: no report"), "{out}");
-    let start = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock")
-        .as_secs()
-        - 3;
+    let start = binary_now_secs(&root) - 3;
     let ci = [
         ("GITHUB_ACTIONS", "true"),
         ("GATEKEEPER_JOB_START", &start.to_string()),

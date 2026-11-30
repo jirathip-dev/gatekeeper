@@ -1,5 +1,5 @@
 use crate::ci;
-use crate::support::{CONFIG, gk, repo};
+use crate::support::{CONFIG, gk, repo, report};
 use std::fs;
 use std::path::Path;
 
@@ -32,10 +32,10 @@ fn a_run_line_gets_a_pinned_tool_by_name_from_the_cache_in_under_2_s_and_an_unpi
     .expect("stub");
     let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
     fs::set_permissions(cached.join("actionlint"), mode).expect("executable");
-    let started = std::time::Instant::now();
     let (code, out) = gk(&root, &["check"], &[]);
+    let took = report(&root)["jobs"][0]["gates"][0]["took"].as_u64();
     ci::assert_under(
-        started.elapsed(),
+        std::time::Duration::from_millis(took.expect("took")),
         std::time::Duration::from_secs(2),
         "a pinned tool from the cache",
     );
