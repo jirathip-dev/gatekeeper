@@ -153,7 +153,7 @@ fn each_pure_case_reruns_and_judges_as_its_folder_expects() {
         assert_eq!(stale, case.stale, "{name}: stale");
         seen += 1;
     }
-    assert_eq!(seen, 12);
+    assert_eq!(seen, 15);
 }
 
 #[test]

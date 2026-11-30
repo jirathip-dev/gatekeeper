@@ -1,0 +1,24 @@
+about = "a line outside test fns of a test main.rs that is no module wiring marks every test of the binary changed"
+runner = "nextest"
+trigger = "pull-request"
+runs = ["nextest-main.xml", "nextest-main-rerun.xml", "nextest-main-rerun.xml"]
+slow = ["demo-app::main pipeline::replays_slowly"]
+rerun = ["demo-app::main pipeline::replays_slowly", "demo-app::main wire::connects"]
+only = "-E '(binary_id(=demo-app::main) & test(=pipeline::replays_slowly)) | (binary_id(=demo-app::main) & test(=wire::connects))'"
+findings = ["over 2 s: demo-app::main pipeline::replays_slowly took 2.5 s at its fastest of 3 (changed in this change)"]
+diff = '''
+diff --git a/tests/main.rs b/tests/main.rs
+--- a/tests/main.rs
++++ b/tests/main.rs
+@@ -2,0 +3 @@ mod wire;
++const LIMIT: u32 = 3;
+'''
+
+[krates]
+"" = "demo-app"
+
+[head]
+"tests/main.rs" = '''mod pipeline;
+mod wire;
+const LIMIT: u32 = 3;
+'''
