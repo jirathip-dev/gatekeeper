@@ -53,6 +53,11 @@ impl CountName {
     }
 
     #[must_use]
+    pub fn build_shape(krate: &str) -> CountName {
+        CountName(format!("build-shape-{krate}"))
+    }
+
+    #[must_use]
     pub fn dir(&self) -> String {
         format!("ci/ratchet/{}.d", self.0)
     }

@@ -212,6 +212,7 @@ pub struct RustPack {
     pub manifest: String,
     pub unsafe_crates: Vec<String>,
     pub exported: Excuses,
+    pub own_process: Excuses,
 }
 
 impl Default for RustPack {
@@ -220,6 +221,7 @@ impl Default for RustPack {
             manifest: "Cargo.toml".into(),
             unsafe_crates: Vec::new(),
             exported: Excuses::default(),
+            own_process: Excuses::default(),
         }
     }
 }

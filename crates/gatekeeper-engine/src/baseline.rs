@@ -120,6 +120,7 @@ fn now(checks: Vec<&String>, at: (&Path, &Path), config: (&Config, Date)) -> BTr
 fn ceilings(name: &str, root: &Path, cache: &Path, at: (&Config, Date)) -> Result<Written> {
     let measured = with_cx(name, (root, cache), at, |cx| match name {
         "surface" => check::surface::measure(cx).map(|(c, _)| c),
+        "build-shape" => check::build_shape::measure(cx).map(|(c, _)| c),
         _ => check::duplication::measure(cx).map(|(c, _, _)| vec![c]),
     });
     let mut each = Vec::new();
@@ -149,7 +150,9 @@ fn ceilings(name: &str, root: &Path, cache: &Path, at: (&Config, Date)) -> Resul
         path: root.join("ci/ratchet"),
         lines: each.iter().map(|w| w.lines).sum(),
         unlisted: Vec::new(),
-        note: Some(if said.is_empty() {
+        note: Some(if said.is_empty() && name == "build-shape" {
+            "no crate has more than one integration-test binary: nothing is counted".to_owned()
+        } else if said.is_empty() {
             "no [surface]: nothing is counted".to_owned()
         } else {
             said.join("; ")
@@ -173,7 +176,7 @@ pub fn write(
         return crate::health::ratchet::write(root, today, lines);
     }
     if let [name] = checks[..]
-        && (name == "duplication" || name == "surface")
+        && ["duplication", "surface", "build-shape"].contains(&name.as_str())
     {
         return ceilings(name, root, cache, (config, today));
     }
