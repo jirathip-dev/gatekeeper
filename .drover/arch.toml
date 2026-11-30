@@ -1,7 +1,7 @@
 generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs", "crates/gatekeeper/tests/check/main.rs"]
 generate = "sh scripts/gen.sh"
 frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**", "crates/gatekeeper/tests/check/check.rs"]
-shared = ["crates/gatekeeper-engine/src/run.rs"]
+shared = ["crates/gatekeeper-engine/src/run.rs", "Cargo.toml", ".drover/arch.toml", ".gatekeeper/config.toml", ".github/workflows/gates.yml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/src/run/gate.rs", "crates/gatekeeper-model/src/config.rs", "crates/gatekeeper-model/src/gate.rs", "crates/gatekeeper-model/src/report.rs"]
 
 [[collect]]
 dir = "crates/gatekeeper/src/cmd"
@@ -172,6 +172,30 @@ max_fn_lines = 60
 [[size]]
 paths = ["crates/gatekeeper-engine/src/run.rs"]
 max_file_lines = 150
+
+[[size]]
+paths = ["Cargo.toml"]
+max_file_lines = 40
+
+[[size]]
+paths = [".gatekeeper/config.toml", "crates/gatekeeper-model/src/config.rs"]
+max_file_lines = 110
+
+[[size]]
+paths = ["crates/gatekeeper-engine/src/run/gate.rs"]
+max_file_lines = 180
+
+[[size]]
+paths = [".drover/arch.toml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-model/src/report.rs"]
+max_file_lines = 300
+
+[[size]]
+paths = ["crates/gatekeeper-model/src/gate.rs"]
+max_file_lines = 320
+
+[[size]]
+paths = [".github/workflows/gates.yml"]
+max_file_lines = 350
 
 [comments]
 policy = "strict"
