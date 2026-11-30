@@ -1,0 +1,1 @@
+autotests = false: only the [[test]] target counts, tests/old.rs builds nothing

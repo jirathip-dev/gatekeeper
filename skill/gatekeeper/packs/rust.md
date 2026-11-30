@@ -17,6 +17,16 @@ the 12 clippy denies, unsafe_code forbid and pedantic warn are in [workspace.lin
 - rerun: `./.gatekeeper/run check --gate rust/bans`
 - what a failure looks like: [rust-bans](../examples/rust-bans.md)
 
+## rust/build-shape
+
+each crate builds at most one integration-test binary (tests/*.rs, tests/*/main.rs and [[test]] targets, autotests = false respected), or no more than its ceiling, and no dev or test profile enables LTO
+
+- fix: fold the crate's tests into one tests/main.rs with a mod per area and a shared tests/support module; a target that needs its own process (harness = false, global env or signal state) goes under [rust.own_process] with its reason; once the count falls, lower the ceiling: ./.gatekeeper/run baseline rust/build-shape; drop lto from [profile.dev] and [profile.test]
+- budget: 10s
+- cached: yes
+- rerun: `./.gatekeeper/run check --gate rust/build-shape`
+- what a failure looks like: [rust-build-shape](../examples/rust-build-shape.md)
+
 ## rust/clippy
 
 clippy with the repo's lints (pedantic and the bans), -D warnings, the pack's clippy.toml by reference; tests may unwrap, panic, index and print
