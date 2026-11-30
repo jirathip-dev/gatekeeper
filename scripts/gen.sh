@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+cargo update --workspace --offline --quiet
+
 names() {
     for f in "$1"/*.rs; do
         n=$(basename "$f" .rs)
