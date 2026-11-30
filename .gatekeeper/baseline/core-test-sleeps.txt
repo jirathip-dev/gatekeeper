@@ -1,6 +1,6 @@
-crates/gatekeeper/tests/check.rs: Instant::now( #1
-crates/gatekeeper/tests/check.rs: SystemTime::now( #1
-crates/gatekeeper/tests/check.rs: SystemTime::now( #2
+crates/gatekeeper/tests/check/check.rs: SystemTime::now( #1
+crates/gatekeeper/tests/check/check.rs: SystemTime::now( #2
+crates/gatekeeper/tests/check/check_tools.rs: Instant::now( #1
 packs/core/fixtures/test-sleeps/listed-passes/crates/low/tests/wait.rs: thread::sleep( #1
 packs/core/fixtures/test-sleeps/one-more-than-listed/crates/low/tests/wait.rs: thread::sleep( #1
 packs/core/fixtures/test-sleeps/one-more-than-listed/crates/low/tests/wait.rs: thread::sleep( #2
