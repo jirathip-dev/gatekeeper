@@ -1,0 +1,2 @@
+docs: 3 files, 1 findings; watched-key check skipped: head `release/abc123` matches watch_skip_heads `release/*`
+docs/b.md: `lib/gone.rs`: no such path
