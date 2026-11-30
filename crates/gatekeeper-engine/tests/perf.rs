@@ -86,7 +86,7 @@ fn results(root: &Path) -> Results {
     }
 }
 
-fn check(root: &Path, cached: bool) -> (Duration, Report) {
+fn check(root: &Path, cached: bool) -> (Duration, Report, usize) {
     let config: Config = toml::from_str(
         "packs = [\"core\", \"rust\"]\nintegration = \"staging\"\npin = \"checkout\"\n",
     )
@@ -111,16 +111,18 @@ fn check(root: &Path, cached: bool) -> (Duration, Report) {
     let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
     let took = start.elapsed();
     assert!(cx.out.join("report.json").is_file());
-    (took, report)
+    let planned = plan.jobs.iter().map(|j| j.gates.len()).sum();
+    assert_ne!(planned, 0);
+    (took, report, planned)
 }
 
 #[test]
 fn check_on_the_base_fixture_with_every_gate_stubbed_takes_under_200_ms() {
     let root = fixture("perf");
     for cached in [false, true] {
-        let (took, report) = check(&root, cached);
+        let (took, report, planned) = check(&root, cached);
         let gates: Vec<_> = report.jobs.iter().flat_map(|j| &j.gates).collect();
-        assert_eq!(gates.len(), 19);
+        assert_eq!(gates.len(), planned);
         assert!(
             gates
                 .iter()
@@ -135,9 +137,9 @@ fn check_on_the_base_fixture_with_every_gate_stubbed_takes_under_200_ms() {
 fn a_check_whose_every_gate_hits_takes_under_200_ms() {
     let root = fixture("perf-hit");
     check(&root, true);
-    let (took, report) = check(&root, true);
+    let (took, report, planned) = check(&root, true);
     let gates: Vec<_> = report.jobs.iter().flat_map(|j| &j.gates).collect();
-    assert_eq!(gates.len(), 19);
+    assert_eq!(gates.len(), planned);
     assert!(
         gates
             .iter()

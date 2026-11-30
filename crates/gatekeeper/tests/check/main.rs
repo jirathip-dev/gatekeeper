@@ -1,0 +1,16 @@
+#[path = "../common/mod.rs"]
+mod common;
+
+#[path = "../../../gatekeeper-engine/tests/support/ci.rs"]
+mod ci;
+
+mod check;
+mod check_baseline;
+mod check_build_shape;
+mod check_deps;
+mod check_kept;
+mod check_off;
+mod check_scope;
+mod check_surface;
+mod check_tools;
+mod support;

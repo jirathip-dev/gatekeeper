@@ -49,7 +49,23 @@ baselines() {
     rustfmt --edition 2024 "$dir/mod.rs"
 }
 
+tests() {
+    dir=$1 shared=$2
+    {
+        printf '%s\n\n' "$shared"
+        for n in $(names "$dir"); do [ "$n" = main ] || echo "mod $n;"; done
+    } > "$dir/main.rs"
+    rustfmt --edition 2024 "$dir/main.rs"
+}
+
 index crates/gatekeeper-model/src
+
+tests crates/gatekeeper/tests/check \
+    '#[path = "../common/mod.rs"]
+mod common;
+
+#[path = "../../../gatekeeper-engine/tests/support/ci.rs"]
+mod ci;'
 
 module crates/gatekeeper-engine/src/check \
     'use crate::baseline::Written;

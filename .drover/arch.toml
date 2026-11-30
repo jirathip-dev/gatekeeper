@@ -1,6 +1,6 @@
-generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs"]
+generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs", "crates/gatekeeper/tests/check/main.rs"]
 generate = "sh scripts/gen.sh"
-frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**"]
+frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**", "crates/gatekeeper/tests/check/check.rs"]
 shared = ["crates/gatekeeper-engine/src/run.rs"]
 
 [[collect]]
@@ -74,6 +74,10 @@ glob = "*.md"
 [[collect]]
 dir = "crates/gatekeeper-model/src"
 glob = "*.rs"
+
+[[collect]]
+dir = "crates/gatekeeper/tests/check"
+glob = "check_*.rs"
 
 [[layer]]
 name = "model"
