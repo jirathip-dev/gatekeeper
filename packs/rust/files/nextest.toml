@@ -1,0 +1,5 @@
+[profile.gatekeeper]
+fail-fast = false
+
+[profile.gatekeeper.junit]
+path = "junit.xml"

@@ -1,0 +1,4 @@
+about = "the repo's own test"
+fix = "none"
+budget_secs = 60
+run = "cargo nextest run --workspace"

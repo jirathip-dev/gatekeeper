@@ -67,6 +67,16 @@ deny.toml holds the floor (yanked, duplicates, wildcards, unknown sources denied
 - rerun: `./.gatekeeper/run check --gate rust/deny`
 - what a failure looks like: [rust-deny](../examples/rust-deny.md)
 
+## rust/doctest
+
+cargo test --doc runs the doc comments' code blocks, which nextest skips; a repo's own doctest gate replaces it
+
+- fix: fix the doc example the log names, or fence a block that is no Rust as text
+- budget: 120s
+- cached: yes
+- rerun: `./.gatekeeper/run check --gate rust/doctest`
+- what a failure looks like: [rust-doctest](../examples/rust-doctest.md)
+
 ## rust/fmt
 
 cargo fmt --check under the repo's rustfmt.toml
@@ -76,3 +86,23 @@ cargo fmt --check under the repo's rustfmt.toml
 - cached: yes
 - rerun: `./.gatekeeper/run check --gate rust/fmt`
 - what a failure looks like: [rust-fmt](../examples/rust-fmt.md)
+
+## rust/test-runner
+
+the tests run on cargo nextest run, never plain cargo test, and a crate whose doc comments hold a Rust code block has a gate running cargo test --doc
+
+- fix: run the tests with {tool:cargo-nextest} nextest run (the pack's rust/test) and the doctests with cargo test --doc --workspace (the pack's rust/doctest), or drop the repo's own gate of that name; a repo that cannot move yet lists today's findings: ./.gatekeeper/run baseline rust/test-runner, and drops each once fixed
+- budget: 5s
+- cached: yes
+- rerun: `./.gatekeeper/run check --gate rust/test-runner`
+- what a failure looks like: [rust-test-runner](../examples/rust-test-runner.md)
+
+## rust/test
+
+cargo nextest runs the workspace's tests, a process per test, under the pack's gatekeeper profile; a repo's own test gate replaces it
+
+- fix: fix the failing or slow test the log names
+- budget: 300s
+- cached: yes
+- rerun: `./.gatekeeper/run check --gate rust/test`
+- what a failure looks like: [rust-test](../examples/rust-test.md)

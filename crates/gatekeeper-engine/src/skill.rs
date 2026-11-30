@@ -38,7 +38,7 @@ fn skill_md(packs: &[(PackId, String)]) -> String {
          2. Fix the cause, never the gate: no pack file is copied into the repo or edited there.\n\
          3. Rerun the one gate: `./.gatekeeper/run check --gate <pack>/<gate>`, then `./.gatekeeper/run check`.\n\n\
          `./.gatekeeper/run list` prints the planned gates with their budgets and why one is skipped. \
-         A repo's own gates live in `.gatekeeper/gates/<gate>.toml` as `local/<gate>` and print their `fix` the same way.\n\n"
+         A repo's own gates live in `.gatekeeper/gates/<gate>.toml` as `local/<gate>`, replace a pack's gate of the same name, and print their `fix` the same way.\n\n"
     );
     let topics = embedded::TOPICS
         .iter()

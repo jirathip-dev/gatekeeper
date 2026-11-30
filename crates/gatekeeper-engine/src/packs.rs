@@ -137,15 +137,24 @@ pub(crate) fn local_gates(root: &Path) -> Result<Vec<Gate>> {
 
 /// # Errors
 pub fn configured(config: &Config, root: &Path) -> Result<Vec<Gate>> {
-    let mut gates = Vec::new();
-    for pack in &config.packs {
-        if *pack == PackId::Local {
-            return Err(Error(
-                "`local` is not a pack to list: .gatekeeper/gates/ is always read".into(),
-            ));
-        }
-        gates.extend(pack_gates(*pack)?);
+    if config.packs.contains(&PackId::Local) {
+        return Err(Error(
+            "`local` is not a pack to list: .gatekeeper/gates/ is always read".into(),
+        ));
     }
-    gates.extend(local_gates(root)?);
+    configured_packs(config.packs.iter().copied(), root)
+}
+
+pub(crate) fn configured_packs(
+    packs: impl IntoIterator<Item = PackId>,
+    root: &Path,
+) -> Result<Vec<Gate>> {
+    let local = local_gates(root)?;
+    let mut gates = Vec::new();
+    for pack in packs {
+        let own = pack_gates(pack)?.into_iter();
+        gates.extend(own.filter(|g| !local.iter().any(|l| l.id.name() == g.id.name())));
+    }
+    gates.extend(local);
     Ok(gates)
 }

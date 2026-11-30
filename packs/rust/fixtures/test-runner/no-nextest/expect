@@ -1,0 +1,1 @@
+the workspace has tests and no gate runs cargo nextest run
