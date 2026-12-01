@@ -60,7 +60,14 @@ fn changed(cx: &RunCtx) -> Result<BTreeSet<Changed>> {
     let Some(base) = &cx.base else {
         return Ok(BTreeSet::new());
     };
-    let args = ["diff", "-U0", "--no-ext-diff", "--no-color", base.as_str()];
+    let args = [
+        "diff",
+        "-U0",
+        "-M",
+        "--no-ext-diff",
+        "--no-color",
+        base.as_str(),
+    ];
     let touched = spans::hunks(&runner::ok("git", &args, &cx.root)?);
     let (mut texts, mut krates) = (BTreeMap::new(), BTreeMap::new());
     for path in touched.keys() {
