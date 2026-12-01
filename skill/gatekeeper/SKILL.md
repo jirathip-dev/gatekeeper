@@ -11,7 +11,7 @@ description: Read, fix and rerun a failing gatekeeper gate (gatekeeper 1.9.0).
 2. Fix the cause, never the gate: no pack file is copied into the repo or edited there.
 3. Rerun the one gate: `./.gatekeeper/run check --gate <pack>/<gate>`, then `./.gatekeeper/run check`.
 
-`./.gatekeeper/run list` prints the planned gates with their budgets and why one is skipped. A repo's own gates live in `.gatekeeper/gates/<gate>.toml` as `local/<gate>` and print their `fix` the same way.
+`./.gatekeeper/run list` prints the planned gates with their budgets and why one is skipped. A repo's own gates live in `.gatekeeper/gates/<gate>.toml` as `local/<gate>`, replace a pack's gate of the same name, and print their `fix` the same way.
 
 With `[cache]` in `.gatekeeper/config.toml` a gate whose inputs already passed prints `cached` with the run that proved it.
 A rerun of a cached pass that fails now prints `cached pass does not hold`: the gate reads a file it does not declare; add it to the gate's `paths` or set `cache = false`.
@@ -21,7 +21,7 @@ A sharded CI job keeps one record for its whole set of projects and is cached on
 
 Pin bump (drover files it when `./.gatekeeper/run pin --outdated` exits 1): run `./.gatekeeper/run pin latest`, then `./.gatekeeper/run check`; fix each new finding where the fix is in reach, else run `./.gatekeeper/run baseline <pack>/<gate>` for it (a PR that moves `[pin]` may grow a baseline, see `core/ratchet`); never add an `[off]` line without its reason.
 
-The code ratchets only fall: `rust/dead-code`, `rust/complexity`, `ts/complexity` and `ts/knip` keep a list in `.gatekeeper/baseline/<pack>-<gate>.txt`; `core/duplication`, `core/surface` and `rust/build-shape` (one count per crate, `build-shape-<crate>`) keep a ceiling, one file per lowering in `ci/ratchet/<count>.d/<date>-<n>.toml`, the lowest wins.
+The code ratchets only fall: `rust/dead-code`, `rust/complexity`, `rust/test-runner`, `ts/complexity` and `ts/knip` keep a list in `.gatekeeper/baseline/<pack>-<gate>.txt`; `core/duplication`, `core/surface` and `rust/build-shape` (one count per crate, `build-shape-<crate>`) keep a ceiling, one file per lowering in `ci/ratchet/<count>.d/<date>-<n>.toml`, the lowest wins.
 `./.gatekeeper/run baseline <pack>/<gate>` drops a list's gone lines, or adds a lower ceiling file; a second run writes nothing.
 `core/ratchet` fails a change that adds a list line, or edits, deletes or adds a ceiling file that is not lower, unless a commit carries `Ratchet: <pack/gate or count> <old> → <new> (#issue, q<N>)` with the owner's decision; a change that moves `[pin]` may add list lines.
 `[rust.exported]` in `.gatekeeper/config.toml` names files whose `pub` items are used from outside the workspace, each `glob = "reason"`: `rust/dead-code` skips them.

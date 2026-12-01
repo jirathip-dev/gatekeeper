@@ -1,0 +1,4 @@
+about = "the repo's own doctest"
+fix = "none"
+budget_secs = 60
+run = "true"

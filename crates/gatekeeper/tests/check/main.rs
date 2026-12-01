@@ -12,5 +12,6 @@ mod check_kept;
 mod check_off;
 mod check_scope;
 mod check_surface;
+mod check_test_runner;
 mod check_tools;
 mod support;

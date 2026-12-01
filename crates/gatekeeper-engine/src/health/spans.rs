@@ -71,6 +71,43 @@ pub fn test_fns(text: &str) -> Vec<(String, RangeInclusive<u32>)> {
     out
 }
 
+enum Wiring {
+    Inert,
+    Mod(String),
+}
+
+fn item(line: &str) -> &str {
+    let mut s = line.trim();
+    if s.starts_with("#[path") {
+        s = s.split_once(']').map_or("", |(_, r)| r).trim_start();
+    }
+    if let Some(r) = s.strip_prefix("pub") {
+        if let Some(r) = r.strip_prefix('(') {
+            s = r.split_once(')').map_or(r, |(_, r)| r).trim_start();
+        } else if r.starts_with(' ') {
+            s = r.trim_start();
+        }
+    }
+    s
+}
+
+fn wiring(text: &str) -> BTreeMap<u32, Wiring> {
+    let mut out = BTreeMap::new();
+    let mut in_use = false;
+    for (at, line) in (1u32..).zip(text.lines()) {
+        let item = item(line);
+        if in_use || item.starts_with("use ") {
+            in_use = !line.trim_end().ends_with(';');
+            out.insert(at, Wiring::Inert);
+        } else if item.is_empty() {
+            out.insert(at, Wiring::Inert);
+        } else if let Some(name) = item.strip_prefix("mod ").and_then(|r| r.strip_suffix(';')) {
+            out.insert(at, Wiring::Mod(name.trim().to_owned()));
+        }
+    }
+    out
+}
+
 fn owner(rel: &str, krate: &str) -> Option<(String, String)> {
     let module = |path: &str| {
         let path = path.trim_end_matches(".rs");
@@ -148,18 +185,21 @@ fn rust(
     let Some((binary, module)) = crate_of(path, krates).and_then(|(rel, k)| owner(rel, k)) else {
         return Vec::new();
     };
-    let fns = test_fns(text);
-    let each = touched.iter().filter(|l| **l >= from).map(|l| {
-        match fns.iter().find(|(_, span)| span.contains(l)) {
-            Some((name, _)) => Changed::RustFn {
+    let (fns, wiring) = (test_fns(text), wiring(text));
+    let each = touched.iter().filter(|l| **l >= from).filter_map(|l| {
+        let file = |module: String| Changed::RustFile {
+            binary: binary.clone(),
+            module,
+        };
+        match (fns.iter().find(|(_, span)| span.contains(l)), wiring.get(l)) {
+            (Some((name, _)), _) => Some(Changed::RustFn {
                 binary: binary.clone(),
                 module: module.clone(),
                 name: name.clone(),
-            },
-            None => Changed::RustFile {
-                binary: binary.clone(),
-                module: module.clone(),
-            },
+            }),
+            (None, Some(Wiring::Inert)) => None,
+            (None, Some(Wiring::Mod(name))) => Some(file(format!("{module}{name}::"))),
+            (None, None) => Some(file(module.clone())),
         }
     });
     each.collect()

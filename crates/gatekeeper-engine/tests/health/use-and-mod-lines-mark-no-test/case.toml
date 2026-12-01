@@ -1,0 +1,41 @@
+about = "a diff of only use, mod and path lines of a test file marks none of its tests changed"
+runner = "nextest"
+trigger = "pull-request"
+runs = ["nextest-main.xml"]
+slow = ["demo-app::main pipeline::replays_slowly"]
+rerun = []
+only = ""
+warnings = ["warn: over 2 s, listed: demo-app::main pipeline::replays_slowly 2.5 s"]
+diff = '''
+diff --git a/tests/pipeline.rs b/tests/main/pipeline.rs
+similarity index 80%
+rename from tests/pipeline.rs
+rename to tests/main/pipeline.rs
+--- a/tests/pipeline.rs
++++ b/tests/main/pipeline.rs
+@@ -1 +1 @@
+-mod common;
++use crate::support as common;
+@@ -4 +4 @@ use std::{
+-    time::Instant,
++    time::Duration,
+@@ -5,0 +6,2 @@
++#[path = "pipeline/replay.rs"]
++pub(crate) mod replay;
+'''
+
+[krates]
+"" = "demo-app"
+
+[head]
+"tests/main/pipeline.rs" = '''use crate::support as common;
+use std::{
+    thread,
+    time::Duration,
+};
+#[path = "pipeline/replay.rs"]
+pub(crate) mod replay;
+
+#[test]
+fn replays_slowly() { thread::sleep(Duration::from_millis(2300)); common::check(); }
+'''

@@ -1,0 +1,25 @@
+about = "a new mod line in a test main.rs marks only that module changed; a listed slow test elsewhere in the binary stays a warning"
+runner = "nextest"
+trigger = "pull-request"
+runs = ["nextest-main.xml", "nextest-main-rerun.xml", "nextest-main-rerun.xml"]
+slow = ["demo-app::main pipeline::replays_slowly"]
+rerun = ["demo-app::main wire::connects"]
+only = "-E '(binary_id(=demo-app::main) & test(=wire::connects))'"
+warnings = ["warn: over 2 s, listed: demo-app::main pipeline::replays_slowly 2.5 s"]
+diff = '''
+diff --git a/tests/main.rs b/tests/main.rs
+--- a/tests/main.rs
++++ b/tests/main.rs
+@@ -1,0 +2,2 @@ mod pipeline;
++
++mod wire;
+'''
+
+[krates]
+"" = "demo-app"
+
+[head]
+"tests/main.rs" = '''mod pipeline;
+
+mod wire;
+'''

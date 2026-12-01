@@ -1,0 +1,9 @@
+about = "cargo nextest runs the workspace's tests, a process per test, under the pack's gatekeeper profile; a repo's own test gate replaces it"
+fix = "fix the failing or slow test the log names"
+budget_secs = 300
+setup = ["rust"]
+run = "{tool:cargo-nextest} nextest run --workspace --all-features --locked --no-tests=pass --tool-config-file gatekeeper:{files}/nextest.toml --profile gatekeeper {only}"
+
+[timed]
+runner = "nextest"
+junit = "target/nextest/gatekeeper/junit.xml"

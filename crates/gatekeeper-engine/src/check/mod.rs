@@ -21,6 +21,7 @@ pub mod surface;
 pub mod swift_tokens;
 pub mod swift_warnings;
 pub mod test_health;
+pub mod test_runner;
 pub mod test_sleeps;
 pub mod tsc;
 pub mod unused_pub;
@@ -53,6 +54,7 @@ pub const NAMES: &[&str] = &[
     "swift-tokens",
     "swift-warnings",
     "test-health",
+    "test-runner",
     "test-sleeps",
     "tsc",
     "unused-pub",
@@ -83,6 +85,7 @@ pub fn run(name: &str, cx: &CheckCx) -> Result<Vec<String>> {
         "swift-tokens" => swift_tokens::run(cx),
         "swift-warnings" => swift_warnings::run(cx),
         "test-health" => test_health::run(cx),
+        "test-runner" => test_runner::run(cx),
         "test-sleeps" => test_sleeps::run(cx),
         "tsc" => tsc::run(cx),
         "unused-pub" => unused_pub::run(cx),

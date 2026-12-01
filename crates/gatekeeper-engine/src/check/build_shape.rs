@@ -29,7 +29,7 @@ fn auto_tests(dir: &Path) -> impl Iterator<Item = String> {
     })
 }
 
-fn targets(dir: &Path, manifest: &Table) -> BTreeSet<String> {
+pub(crate) fn targets(dir: &Path, manifest: &Table) -> BTreeSet<String> {
     let auto = manifest.get("package").and_then(|p| p.get("autotests"));
     let mut names: BTreeSet<String> = if auto.and_then(Value::as_bool).unwrap_or(true) {
         auto_tests(dir).collect()
