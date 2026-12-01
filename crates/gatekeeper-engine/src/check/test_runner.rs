@@ -1,6 +1,6 @@
 use super::build_shape::targets;
 use super::machete::workspace;
-use crate::config::{self, read_toml};
+use crate::config::read_toml;
 use crate::run::CheckCx as Cx;
 use crate::{Result, graph, packs};
 use gatekeeper_model::{Gate, PackId, Step};
@@ -49,11 +49,11 @@ fn read_runs(gates: &[Gate]) -> Runs {
     runs
 }
 
-fn gates(root: &Path) -> Result<Vec<Gate>> {
-    if root.join(config::PATH).is_file() {
-        packs::configured(&config::load(root)?, root)
+fn gates(cx: &Cx) -> Result<Vec<Gate>> {
+    if cx.config.packs.is_empty() {
+        packs::configured_packs([PackId::Rust], cx.root)
     } else {
-        packs::configured_packs([PackId::Rust], root)
+        packs::configured(cx.config, cx.root)
     }
 }
 
@@ -125,7 +125,7 @@ fn lib_src(root: &Path, manifest: &Table) -> Option<PathBuf> {
 
 /// The Rust tests run under `cargo nextest run`, never plain `cargo test`; a crate with a fenced Rust block in its library's doc comments has a gate running `cargo test --doc`.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    let runs = read_runs(&gates(cx.root)?);
+    let runs = read_runs(&gates(cx)?);
     let mut out = runs.plain;
     let (dir, _) = workspace(cx);
     let (mut tested, mut doc_crates) = (false, Vec::new());

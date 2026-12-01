@@ -66,14 +66,17 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let floor: Table =
         toml::from_str(packs::text("rust/files/lint-floor.toml").unwrap_or_default())
             .map_err(|e| Error(format!("lint floor: {e}")))?;
-    let path = cx.root.join(&cx.rust.manifest);
+    let path = cx.root.join(&cx.config.rust.manifest);
     let manifest = read_toml(&path)?;
     let workspace = manifest.get("workspace").and_then(|w| w.get("lints"));
     let lints = workspace.or_else(|| manifest.get("lints"));
     let Some(lints) = lints.and_then(Value::as_table) else {
-        return Ok(vec![format!("{}: no [workspace.lints]", cx.rust.manifest)]);
+        return Ok(vec![format!(
+            "{}: no [workspace.lints]",
+            cx.config.rust.manifest
+        )]);
     };
-    let at = format!("{}: [workspace.lints", cx.rust.manifest);
+    let at = format!("{}: [workspace.lints", cx.config.rust.manifest);
     let mut findings = under(&floor, lints, &at);
     let dir = path.parent().unwrap_or(cx.root);
     let members = cargo::read(dir)?;
@@ -91,14 +94,14 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
             _ => Table::new(),
         };
         let at = format!("crate {}: {}/Cargo.toml: [lints", m.name, m.root);
-        if cx.rust.unsafe_crates.contains(&m.name) {
+        if cx.config.rust.unsafe_crates.contains(&m.name) {
             findings.extend(under(&lifted, &own, &at));
             undocumented(cx.root, &dir.join(&m.root), &m.name, &mut findings)?;
         } else if !own.contains_key("workspace") && !own.is_empty() {
             findings.extend(under(&floor, &own, &at));
         }
     }
-    for n in &cx.rust.unsafe_crates {
+    for n in &cx.config.rust.unsafe_crates {
         if !members.iter().any(|m| &m.name == n) {
             findings.push(format!("{PATH}: unsafe_crates: {n} is no workspace member"));
         }

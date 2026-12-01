@@ -38,7 +38,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for path in files
         .split('\0')
-        .filter(|p| !cx.tests.soak.iter().any(|g| g.matches(p)))
+        .filter(|p| !cx.config.tests.soak.iter().any(|g| g.matches(p)))
     {
         let ext = path.rsplit_once('.').map_or("", |(_, x)| x);
         let Some(lang) = patterns
@@ -48,7 +48,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         else {
             continue;
         };
-        let Some(side) = count::side(path, cx.tests) else {
+        let Some(side) = count::side(path, &cx.config.tests) else {
             continue;
         };
         let text = std::fs::read_to_string(cx.root.join(path)).unwrap_or_default();

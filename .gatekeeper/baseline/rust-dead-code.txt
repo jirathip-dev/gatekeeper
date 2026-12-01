@@ -16,7 +16,6 @@ crates/gatekeeper-engine/src/select/vitest.rs: pub fn times: no other crate name
 crates/gatekeeper-model/src/health.rs: pub const QUARANTINE_DAYS: no other crate names it
 crates/gatekeeper-model/src/health.rs: pub const STEP: no other crate names it
 crates/gatekeeper-model/src/report.rs: pub fn budget_mode: no other crate names it
-crates/gatekeeper/src/cli.rs: pub fn private_names: no other crate names it
 crates/gatekeeper/src/cli.rs: pub fn pushed_before: no other crate names it
 crates/gatekeeper/src/cli.rs: pub fn repo_run: no other crate names it
 crates/gatekeeper/src/cli.rs: pub fn say: no other crate names it

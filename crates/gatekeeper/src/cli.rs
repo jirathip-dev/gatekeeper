@@ -1,8 +1,8 @@
 use gatekeeper_engine::Error;
 use gatekeeper_engine::cache::{self, Ident, Results};
 use gatekeeper_model::{
-    CacheMode, Config, Date, Event, Filter, GateId, Host, Off, PackId, PrivateNames, RepoRun,
-    RunRef, Shard, Trigger, When,
+    CacheMode, Config, Event, Facts, Filter, GateId, Host, Off, PackId, RepoRun, RunRef, Shard,
+    Trigger, When,
 };
 use std::env;
 use std::io::Write as _;
@@ -108,29 +108,9 @@ fn var(name: &str) -> String {
     env::var(name).unwrap_or_default()
 }
 
-/// `DROVER_PRIVATE_NAMES`, one name a line; `None` when unset or empty.
-pub fn private_names() -> Option<PrivateNames> {
-    PrivateNames::parse(&var("DROVER_PRIVATE_NAMES"))
-}
-
-/// `GATEKEEPER_HEAD`: the PR's head sha; `None` when unset or empty.
-pub fn head() -> Option<String> {
-    Some(var("GATEKEEPER_HEAD").trim().to_owned()).filter(|h| !h.is_empty())
-}
-
-/// `GITHUB_HEAD_REF`: the PR's head branch; `None` when unset or empty.
-pub fn head_ref() -> Option<String> {
-    Some(var("GITHUB_HEAD_REF").trim().to_owned()).filter(|h| !h.is_empty())
-}
-
-/// `GATEKEEPER_TODAY` when set, else the clock: the day in UTC.
-pub fn today() -> Result<Date, Error> {
-    match var("GATEKEEPER_TODAY").trim() {
-        "" => Ok(Date::utc(SystemTime::now())),
-        given => given
-            .parse()
-            .map_err(|e| Error(format!("GATEKEEPER_TODAY: {e}"))),
-    }
+/// What the process environment says, read once.
+pub fn facts() -> Result<Facts, Error> {
+    Facts::read(&|name| env::var(name).ok(), SystemTime::now()).map_err(Error)
 }
 
 /// `Nightly` on the workflow's schedule event: only nightly gates run.

@@ -1,7 +1,7 @@
-generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**"]
+generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs", "crates/gatekeeper/tests/check/main.rs"]
 generate = "sh scripts/gen.sh"
-frozen = ["crates/gatekeeper-engine/src/skill.rs"]
-shared = ["crates/gatekeeper-engine/src/run.rs"]
+frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**", "crates/gatekeeper/tests/check/check.rs"]
+shared = ["crates/gatekeeper-engine/src/run.rs", "Cargo.toml", ".drover/arch.toml", ".gatekeeper/config.toml", ".github/workflows/gates.yml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/src/run/gate.rs", "crates/gatekeeper-model/src/config.rs", "crates/gatekeeper-model/src/gate.rs", "crates/gatekeeper-model/src/report.rs"]
 
 [[collect]]
 dir = "crates/gatekeeper/src/cmd"
@@ -62,6 +62,22 @@ glob = "*/case.toml"
 [[collect]]
 dir = "ci/ratchet"
 glob = "*.d/*.toml"
+
+[[collect]]
+dir = "docs"
+glob = "*.md"
+
+[[collect]]
+dir = "docs/upgrading"
+glob = "*.md"
+
+[[collect]]
+dir = "crates/gatekeeper-model/src"
+glob = "*.rs"
+
+[[collect]]
+dir = "crates/gatekeeper/tests/check"
+glob = "check_*.rs"
 
 [[layer]]
 name = "model"
@@ -157,6 +173,30 @@ max_fn_lines = 60
 paths = ["crates/gatekeeper-engine/src/run.rs"]
 max_file_lines = 150
 
+[[size]]
+paths = ["Cargo.toml"]
+max_file_lines = 40
+
+[[size]]
+paths = [".gatekeeper/config.toml", "crates/gatekeeper-model/src/config.rs"]
+max_file_lines = 110
+
+[[size]]
+paths = ["crates/gatekeeper-engine/src/run/gate.rs"]
+max_file_lines = 180
+
+[[size]]
+paths = [".drover/arch.toml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-model/src/report.rs"]
+max_file_lines = 300
+
+[[size]]
+paths = ["crates/gatekeeper-model/src/gate.rs"]
+max_file_lines = 320
+
+[[size]]
+paths = [".github/workflows/gates.yml"]
+max_file_lines = 350
+
 [comments]
 policy = "strict"
 except = ["packs/*/fixtures/**"]
@@ -172,3 +212,20 @@ pattern = "fs::"
 paths = ["crates/gatekeeper-engine/src/ratchet/**"]
 except = ["crates/gatekeeper-engine/src/ratchet/folder.rs", "crates/gatekeeper-engine/src/ratchet/change.rs"]
 reason = "the ratchet rules are pure: a tool's output in, findings out; two modules read files"
+
+[[ban]]
+pattern = "config::load"
+paths = ["crates/gatekeeper-engine/src/check/**"]
+except = ["crates/gatekeeper-engine/src/check/arch.rs", "crates/gatekeeper-engine/src/check/pin.rs"]
+reason = "a check reads the run's config from its context: the file is parsed once, at the edge"
+
+[[ban]]
+pattern = "env::var"
+paths = ["crates/gatekeeper/src/cmd/**"]
+reason = "cli.rs reads the environment once; a value a check needs is a field of Facts"
+
+[[ban]]
+pattern = "CheckCx {"
+paths = ["crates/gatekeeper-engine/src/**"]
+except = ["crates/gatekeeper-engine/src/run/cx.rs"]
+reason = "RunCtx::check builds a check's context; a second place repeats every field"

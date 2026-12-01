@@ -1,3 +1,4 @@
+use crate::baseline::Written;
 use crate::health::{self, flaky, ratchet};
 use crate::ratchet::folder;
 use crate::run::CheckCx as Cx;
@@ -98,10 +99,10 @@ fn flaky(cx: &Cx) -> Result<Vec<String>> {
         if !hex || !f.sha.chars().all(|c| c.is_ascii_hexdigit()) {
             out.push(format!("{at}: sha `{}` is no commit sha", f.sha));
         }
-        if f.since > cx.today {
+        if f.since > cx.facts.today {
             out.push(format!(
                 "{at}: since {} is after today {}",
-                f.since, cx.today
+                f.since, cx.facts.today
             ));
         }
         match f.issue {
@@ -109,7 +110,7 @@ fn flaky(cx: &Cx) -> Result<Vec<String>> {
                 "{at}: {} has no issue: add `issue = <n>`, the issue that fixes it",
                 f.test
             )),
-            Some(n) if f.until() < cx.today => out.push(format!(
+            Some(n) if f.until() < cx.facts.today => out.push(format!(
                 "{at}: quarantine ended {} (#{n}): fix or delete {}, then delete this file",
                 f.until().plus(1),
                 f.test
@@ -122,7 +123,7 @@ fn flaky(cx: &Cx) -> Result<Vec<String>> {
 
 /// The test-to-src line ratio under the lowest ceiling in `ci/tests/ratio.d/`, no ceiling file edited, deleted or raised; each flaky entry with its issue, in its 7 days.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    let lines = lines(cx.root, cx.tests)?;
+    let lines = lines(cx.root, &cx.config.tests)?;
     let files = ratchet::read(cx.root)?;
     let mut out = match cx.base {
         Some(base) => changed(cx, base, &files)?,
@@ -155,4 +156,10 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let ceiling = folder::lowest(&files).map_or_else(|| "none".to_owned(), |(_, c)| c.to_string());
     cx.note.set(format!("{counted}, ceiling {ceiling}")).ok();
     Ok(out)
+}
+
+/// # Errors
+pub fn baseline(cx: &Cx) -> Result<Written> {
+    let lines = lines(cx.root, &cx.config.tests)?;
+    ratchet::write(cx.root, cx.facts.today, lines)
 }

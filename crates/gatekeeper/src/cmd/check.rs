@@ -114,25 +114,17 @@ fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, Cac
     let plan = plan::repo(&config, root, &|_| host, &filter)?;
     let (mode, results) = cli::results(&config, args, root)?;
     let mut cx = RunCtx::lane(root, &cli::cache());
+    cx.facts = cli::facts()?;
     cx.base = base;
     cx.pushed = cli::pushed_before().and_then(|b| run::pushed_base(root, &b));
     cx.pr_body = args.value("--pr-body").map(PathBuf::from);
-    cx.names = cli::private_names();
-    cx.head = cli::head();
-    cx.head_ref = cli::head_ref();
-    cx.integration.clone_from(&config.integration);
+    cx.after_reports = args.value("--after-reports").map(PathBuf::from);
+    cx.timings = args.value("--timings").map(PathBuf::from);
+    cx.results = results;
     cx.host = host;
     cx.job_start = cli::job_start();
-    cx.rust.clone_from(&config.rust);
-    cx.after_reports = args.value("--after-reports").map(PathBuf::from);
-    cx.ts.clone_from(&config.ts);
-    cx.swift.clone_from(&config.swift);
-    cx.docs.clone_from(&config.docs);
-    cx.tests.clone_from(&config.tests);
-    cx.today = cli::today()?;
     cx.tools = config::tools(&config, root);
-    cx.results = results;
-    cx.timings = args.value("--timings").map(PathBuf::from);
+    cx.config = config;
     let changed = match filter.trigger {
         Trigger::Change(files) => Some(files.len()),
         Trigger::Everything(_) => None,

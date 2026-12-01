@@ -1,4 +1,5 @@
 use super::machete::{at, workspace};
+use crate::baseline::Written;
 use crate::config::read_toml;
 use crate::ratchet::{folder, judge};
 use crate::run::CheckCx as Cx;
@@ -67,7 +68,7 @@ pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
     for m in graph::cargo::read(&dir)? {
         let root = dir.join(&m.root);
         let all = targets(&root, &read_toml(&root.join("Cargo.toml"))?);
-        let own = |t: &&String| cx.rust.own_process.0.iter().any(|g| g.matches(t));
+        let own = |t: &&String| cx.config.rust.own_process.0.iter().any(|g| g.matches(t));
         let n = all.iter().filter(|t| !own(t)).count();
         let name = CountName::build_shape(&m.name);
         if n > 1 || cx.root.join(name.dir()).is_dir() {
@@ -101,4 +102,11 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         cx.note.set(notes.join(", ")).ok();
     }
     Ok(out)
+}
+
+/// # Errors
+pub fn baseline(cx: &Cx) -> Result<Written> {
+    let (counts, _) = measure(cx)?;
+    let none = "no crate has more than one integration-test binary: nothing is counted";
+    folder::ceilings(cx.root, cx.facts.today, counts, none)
 }

@@ -1,0 +1,54 @@
+use crate::Excuses;
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RustPack {
+    pub manifest: String,
+    pub unsafe_crates: Vec<String>,
+    pub exported: Excuses,
+    pub own_process: Excuses,
+}
+
+impl Default for RustPack {
+    fn default() -> Self {
+        RustPack {
+            manifest: "Cargo.toml".into(),
+            unsafe_crates: Vec::new(),
+            exported: Excuses::default(),
+            own_process: Excuses::default(),
+        }
+    }
+}
+
+/// `[ts]`: the folders `tsc -p` checks and oxlint lints, and the command that installs their dependencies.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TsPack {
+    pub projects: Vec<String>,
+    pub install: String,
+}
+
+/// `[swift]`: the packages and Xcode projects that build strict, the folders anti-slop lints and the token lint reads, the extra rules on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwiftPack {
+    #[serde(default)]
+    pub packages: Vec<String>,
+    #[serde(default)]
+    pub projects: Vec<XcodeProject>,
+    pub sources: Vec<String>,
+    #[serde(default)]
+    pub tokens: Vec<String>,
+    #[serde(default)]
+    pub extra: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct XcodeProject {
+    pub path: String,
+    pub scheme: String,
+    #[serde(default)]
+    pub destination: Option<String>,
+}

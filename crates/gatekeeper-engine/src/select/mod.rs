@@ -164,7 +164,7 @@ fn chosen(
     let gate = &planned.gate;
     let deadline = start + Duration::from_secs(u64::from(gate.budget.0).max(1) * 5);
     let (universe, selection) = gather(
-        (select, cx.ts.as_ref()),
+        (select, cx.config.ts.as_ref()),
         (&plan.trigger, &plan.workspace.graph),
         (&cx.root, &cx.gate_env(), cx.base.as_deref()),
         (log, deadline),

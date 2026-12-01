@@ -262,6 +262,17 @@ pub enum Capability {
     QuietHost,
 }
 
+impl Capability {
+    /// Whether only CI has it: a lane's host skips a gate that needs it.
+    #[must_use]
+    pub fn ci_only(self) -> bool {
+        match self {
+            Capability::Containers | Capability::Coverage | Capability::QuietHost => true,
+            Capability::PrivateNames => false,
+        }
+    }
+}
+
 impl fmt::Display for Capability {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

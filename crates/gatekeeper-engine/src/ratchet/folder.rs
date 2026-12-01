@@ -1,6 +1,7 @@
+use super::judge;
 use crate::baseline::Written;
 use crate::{Error, Result, config};
-use gatekeeper_model::Date;
+use gatekeeper_model::{Counted, Date};
 use std::fmt::Display;
 use std::fs;
 use std::path::Path;
@@ -66,5 +67,41 @@ where
         lines: 1,
         unlisted: Vec::new(),
         note: Some(note),
+    })
+}
+
+pub(crate) fn ceilings(
+    root: &Path,
+    today: Date,
+    measured: Vec<Counted>,
+    none: &str,
+) -> Result<Written> {
+    let mut each = Vec::new();
+    for c in measured {
+        let fits = judge::fits(c.n, c.step);
+        let (dir, what) = (c.name.dir(), c.name.to_string());
+        each.push(write(root, (&dir, &what), today, (fits, fits))?);
+    }
+    if each.len() == 1 {
+        return Ok(each.remove(0));
+    }
+    let said = each.iter().map(|w| {
+        let path = w.path.strip_prefix(root).unwrap_or(&w.path);
+        format!(
+            "{}: {}",
+            path.display(),
+            w.note.as_deref().unwrap_or_default()
+        )
+    });
+    let said: Vec<String> = said.collect();
+    Ok(Written {
+        path: root.join("ci/ratchet"),
+        lines: each.iter().map(|w| w.lines).sum(),
+        unlisted: Vec::new(),
+        note: Some(if said.is_empty() {
+            none.to_owned()
+        } else {
+            said.join("; ")
+        }),
     })
 }

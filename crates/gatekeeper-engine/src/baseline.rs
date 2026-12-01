@@ -1,6 +1,6 @@
-use crate::run::{self, CheckCx};
-use crate::{Error, Result, check, config, ratchet};
-use gatekeeper_model::{Config, Date, Gate, GateId, Step};
+use crate::run::{self, CheckCx, RunCtx};
+use crate::{Error, Result, check};
+use gatekeeper_model::{Gate, GateId, Step};
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::fs;
@@ -82,119 +82,35 @@ fn check_steps(gate: &Gate) -> Vec<&String> {
     checks.collect()
 }
 
-fn with_cx<R>(
-    name: &str,
-    (root, cache): (&Path, &Path),
-    (config, today): (&Config, Date),
-    f: impl FnOnce(&CheckCx) -> R,
-) -> R {
-    let scratch = run::out_dir(root).join("check").join(name);
-    f(&CheckCx {
-        root,
-        scratch: &scratch,
-        cache,
-        rust: &config.rust,
-        ts: config.ts.as_ref(),
-        swift: config.swift.as_ref(),
-        docs: &config.docs,
-        tools: &config::tools(config, root),
-        base: None,
-        pushed: None,
-        names: None,
-        head: None,
-        head_ref: None,
-        pr_body: None,
-        integration: &config.integration,
-        note: &OnceCell::new(),
-        tests: &config.tests,
-        today,
-    })
-}
-
-fn now(checks: Vec<&String>, at: (&Path, &Path), config: (&Config, Date)) -> BTreeSet<String> {
-    let each = checks.into_iter();
-    let found = each.flat_map(|name| with_cx(name, at, config, |cx| findings(name, cx)));
-    found.collect()
-}
-
-fn ceilings(name: &str, root: &Path, cache: &Path, at: (&Config, Date)) -> Result<Written> {
-    let measured = with_cx(name, (root, cache), at, |cx| match name {
-        "surface" => check::surface::measure(cx).map(|(c, _)| c),
-        "build-shape" => check::build_shape::measure(cx).map(|(c, _)| c),
-        _ => check::duplication::measure(cx).map(|(c, _, _)| vec![c]),
+fn now(checks: Vec<&String>, cx: &RunCtx, scratch: &Path) -> BTreeSet<String> {
+    let each = checks.into_iter().flat_map(|name| {
+        let dir = scratch.join(name);
+        findings(name, &cx.check(&dir, &OnceCell::new()))
     });
-    let mut each = Vec::new();
-    for c in measured? {
-        let fits = ratchet::judge::fits(c.n, c.step);
-        let (dir, what) = (c.name.dir(), c.name.to_string());
-        each.push(ratchet::folder::write(
-            root,
-            (&dir, &what),
-            at.1,
-            (fits, fits),
-        )?);
-    }
-    if each.len() == 1 {
-        return Ok(each.remove(0));
-    }
-    let said = each.iter().map(|w| {
-        let path = w.path.strip_prefix(root).unwrap_or(&w.path);
-        format!(
-            "{}: {}",
-            path.display(),
-            w.note.as_deref().unwrap_or_default()
-        )
-    });
-    let said: Vec<String> = said.collect();
-    Ok(Written {
-        path: root.join("ci/ratchet"),
-        lines: each.iter().map(|w| w.lines).sum(),
-        unlisted: Vec::new(),
-        note: Some(if said.is_empty() && name == "build-shape" {
-            "no crate has more than one integration-test binary: nothing is counted".to_owned()
-        } else if said.is_empty() {
-            "no [surface]: nothing is counted".to_owned()
-        } else {
-            said.join("; ")
-        }),
-    })
+    each.collect()
 }
 
 /// # Errors
-pub fn write(
-    gate: &Gate,
-    root: &Path,
-    cache: &Path,
-    (config, today): (&Config, Date),
-) -> Result<Written> {
+pub fn write(gate: &Gate, cx: &RunCtx) -> Result<Written> {
     let checks = check_steps(gate);
-    if checks == ["arch"] {
-        return crate::arch::baseline::write(root);
-    }
-    if checks == ["test-health"] {
-        let lines = check::test_health::lines(root, &config.tests)?;
-        return crate::health::ratchet::write(root, today, lines);
-    }
+    let scratch = run::out_dir(&cx.root).join("check");
     if let [name] = checks[..]
-        && ["duplication", "surface", "build-shape"].contains(&name.as_str())
+        && let Some(written) =
+            check::baseline(name, &cx.check(&scratch.join(name), &OnceCell::new()))
     {
-        return ceilings(name, root, cache, (config, today));
+        return written;
     }
     let now = match &gate.timed {
-        Some(timed) => {
-            let mut cx = run::RunCtx::lane(root, cache);
-            cx.tools = config::tools(config, root);
-            cx.tests = config.tests.clone();
-            crate::health::timed::slow(gate, timed, &cx)?
-        }
+        Some(timed) => crate::health::timed::slow(gate, timed, cx)?,
         None if checks.is_empty() => {
             return Err(Error(format!(
                 "{}: no check step, so no findings to list",
                 gate.id
             )));
         }
-        None => now(checks, (root, cache), (config, today)),
+        None => now(checks, cx, &scratch),
     };
+    let root = &cx.root;
     let path = path(root, &gate.id);
     let (keep, unlisted): (BTreeSet<String>, Vec<String>) = match read(&path)? {
         None => (now, Vec::new()),

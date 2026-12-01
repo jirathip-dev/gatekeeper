@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn workspace(cx: &Cx) -> (PathBuf, String) {
-    let dir = Path::new(&cx.rust.manifest)
+    let dir = Path::new(&cx.config.rust.manifest)
         .parent()
         .unwrap_or(Path::new(""));
     (cx.root.join(dir), dir.to_string_lossy().into_owned())

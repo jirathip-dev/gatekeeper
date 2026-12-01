@@ -10,7 +10,7 @@ fn hits<'a>(names: &'a PrivateNames, text: &'a str, at: &'a str) -> impl Iterato
 
 /// The tracked files, the commit messages since the base (a push run: since its `before`) and the PR body against the private names; no list: `list-missing`.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    let Some(names) = cx.names else {
+    let Some(names) = cx.facts.names.as_ref() else {
         return Ok(vec![
             "list-missing: no private-names list for a public repo: set $DROVER_PRIVATE_NAMES (CI: the private-names secret); a private repo turns core/hygiene off with a reason".into(),
         ]);

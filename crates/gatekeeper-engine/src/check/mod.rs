@@ -26,6 +26,7 @@ pub mod test_sleeps;
 pub mod tsc;
 pub mod unused_pub;
 
+use crate::baseline::Written;
 use crate::run::CheckCx;
 use crate::{Error, Result};
 
@@ -89,5 +90,16 @@ pub fn run(name: &str, cx: &CheckCx) -> Result<Vec<String>> {
         "tsc" => tsc::run(cx),
         "unused-pub" => unused_pub::run(cx),
         _ => Err(Error(format!("no built-in check `{name}`"))),
+    }
+}
+
+pub fn baseline(name: &str, cx: &CheckCx) -> Option<Result<Written>> {
+    match name {
+        "arch" => Some(arch::baseline(cx)),
+        "build-shape" => Some(build_shape::baseline(cx)),
+        "duplication" => Some(duplication::baseline(cx)),
+        "surface" => Some(surface::baseline(cx)),
+        "test-health" => Some(test_health::baseline(cx)),
+        _ => None,
     }
 }

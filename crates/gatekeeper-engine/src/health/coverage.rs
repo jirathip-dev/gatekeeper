@@ -96,7 +96,7 @@ pub(crate) fn judge(id: &GateId, cov: &Coverage, cx: &RunCtx) -> Result<Judged> 
             findings,
         })
     };
-    let (Some(base), Some(_)) = (cx.base.as_deref(), cx.head.as_deref()) else {
+    let (Some(base), Some(_)) = (cx.base.as_deref(), cx.facts.head.as_deref()) else {
         return said(
             format!("line coverage {lines} %: not a pull request, nothing compared"),
             Vec::new(),
