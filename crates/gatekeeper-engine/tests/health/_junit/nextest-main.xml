@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" skipped="0" failures="0" errors="0" uuid="5b0f7d0e-1c4a-4f63-9a51-2f0c8e6d7a11" timestamp="2026-11-25T20:07:16.728+07:00" time="2.564">
+    <testsuite name="demo-app::main" tests="2" skipped="0" errors="0" failures="0">
+        <testcase name="pipeline::replays_slowly" classname="demo-app::main" timestamp="2026-11-25T20:07:16.730+07:00" time="2.563"/>
+        <testcase name="wire::connects" classname="demo-app::main" timestamp="2026-11-25T20:07:16.730+07:00" time="0.036"/>
+    </testsuite>
+</testsuites>
