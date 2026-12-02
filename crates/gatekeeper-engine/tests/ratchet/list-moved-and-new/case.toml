@@ -1,0 +1,10 @@
+about = "Ratchet list: a move plus a new entry, or a finding that changed with the move, is one new line"
+before = """
+crates/server/src/screens.rs: fn row: over 60 lines
+crates/server/src/screens.rs: fn action: over 60 lines
+"""
+after = """
+crates/server/src/serve/screens/card.rs: fn row: over 60 lines
+crates/server/src/serve/screens/card.rs: fn tangled: cognitive complexity over 25
+"""
+out = ["crates/server/src/serve/screens/card.rs: fn tangled: cognitive complexity over 25"]

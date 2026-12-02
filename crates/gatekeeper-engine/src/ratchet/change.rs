@@ -1,4 +1,4 @@
-use crate::ratchet::folder;
+use crate::ratchet::{folder, judge};
 use crate::{Result, config, runner};
 use std::path::Path;
 
@@ -7,7 +7,7 @@ const LISTS: &str = ".gatekeeper/baseline";
 pub(crate) struct Grown {
     pub(crate) list: String,
     pub(crate) gate: String,
-    pub(crate) added: u32,
+    pub(crate) added: usize,
 }
 
 pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
@@ -15,7 +15,7 @@ pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
     let out = runner::ok("git", &args, root)?;
     let each = out.lines().filter_map(|l| {
         let mut cols = l.splitn(3, '\t');
-        let added: u32 = cols.next()?.parse().ok()?;
+        let added: usize = cols.next()?.parse().ok()?;
         let list = cols.nth(1)?;
         let stem = Path::new(list).file_stem()?.to_str()?;
         let (pack, name) = stem.split_once('-')?;
@@ -28,7 +28,14 @@ pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
             added,
         })
     });
-    Ok(each.collect())
+    let new = |mut g: Grown| {
+        let at = format!("{base}:{}", g.list);
+        let before = runner::ok("git", &["show", &at], root).unwrap_or_default();
+        let after = std::fs::read_to_string(root.join(&g.list)).unwrap_or_default();
+        g.added = judge::added(&before, &after).len();
+        (g.added > 0).then_some(g)
+    };
+    Ok(each.filter_map(new).collect())
 }
 
 pub(crate) fn pin_moved(root: &Path, base: &str) -> bool {

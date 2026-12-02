@@ -21,3 +21,22 @@ pub fn ceiling(c: &Counted, lowest: Option<u32>) -> Vec<String> {
     };
     vec![found]
 }
+
+/// The entries of a list's `after` that are new against `before`: neither kept nor moved with their function to another path.
+#[must_use]
+pub fn added(before: &str, after: &str) -> Vec<String> {
+    fn take(gone: &mut Vec<&str>, same: impl Fn(&str) -> bool) -> bool {
+        let at = gone.iter().position(|g| same(g));
+        at.map(|i| gone.swap_remove(i)).is_some()
+    }
+    let finding = |l: &str| l.split_once(": ").map_or(l, |(_, f)| f).to_owned();
+    let mut gone: Vec<&str> = before.lines().filter(|l| !l.is_empty()).collect();
+    let lines = after.lines().filter(|l| !l.is_empty());
+    let fresh: Vec<&str> = lines.filter(|l| !take(&mut gone, |g| g == *l)).collect();
+    let mut moved = |l: &&str| take(&mut gone, |g| finding(g) == finding(l));
+    fresh
+        .into_iter()
+        .filter(|l| !moved(l))
+        .map(str::to_owned)
+        .collect()
+}

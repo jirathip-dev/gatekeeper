@@ -1,0 +1,10 @@
+about = "Ratchet list: an entry whose path alone changed moved with its function; nothing is new"
+before = """
+crates/core/src/spawn.rs: fn lane_admit: over 60 lines
+crates/server/src/screens.rs: fn row: over 60 lines
+"""
+after = """
+crates/core/src/spawn.rs: fn lane_admit: over 60 lines
+crates/server/src/serve/screens/card.rs: fn row: over 60 lines
+"""
+out = []

@@ -1,0 +1,9 @@
+about = "Ratchet list: drover#2183's rust-dead-code.txt, origin/main..28779ab: 2 removed, 1 moved, nothing new"
+before = """
+crates/core/src/queue.rs: pub fn wants_design: no other crate names it
+crates/server/src/screens.rs: pub fn page_places: no other crate names it
+"""
+after = """
+crates/server/src/serve/screens/places.rs: pub fn page_places: no other crate names it
+"""
+out = []
