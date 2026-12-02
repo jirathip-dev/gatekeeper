@@ -3,7 +3,9 @@
 **Affected projects.** With `[scope]`, a pull request runs a `projects` gate over the projects its change can reach
 and every project that needs them. `graphs` names the workspace graphs to read (`cargo`, `pnpm`, `swiftpm`);
 `ignore` lists files that widen nothing. A file outside every project, a missing base, `--all`, a push or a
-schedule widens the run to everything.
+schedule widens the run to everything. When every changed file matches `ignore`, only `core/docs`,
+`core/hygiene`, `core/pr-body`, `core/rules` and, if a workflow changed, `core/actionlint` run. Without `[scope]`
+a `projects` gate runs once over everything, its `{projects}` empty.
 
 ```toml
 [scope]

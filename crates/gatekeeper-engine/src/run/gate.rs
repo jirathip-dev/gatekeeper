@@ -1,6 +1,7 @@
 use super::RunCtx;
 use super::line::{Vars, expand, filled};
 use crate::baseline::{self, Baseline};
+use crate::graph::cargo;
 use crate::health::{self, timed};
 use crate::runner::{self, Ended};
 use crate::select::Picked;
@@ -23,7 +24,7 @@ fn ended(r: Result<Ended>, log: &mut File) -> std::result::Result<(), Failure> {
     }
 }
 
-type At<'a> = (&'a Gate, &'a Vars, &'a [String]);
+type At<'a> = (&'a Gate, &'a Vars, &'a [String], &'a [String]);
 
 fn step(
     step: &Step,
@@ -64,7 +65,8 @@ fn step(
         Step::Check { check } => {
             writeln!(log, "$ check {check}").ok();
             let scratch = cx.out.join("check").join(check);
-            let findings = listed.unlisted(baseline::findings(check, &cx.check(&scratch, note)));
+            let findings =
+                listed.unlisted(baseline::findings(check, &cx.check(&scratch, note, at.3)));
             for line in note.get().into_iter().chain(&findings) {
                 writeln!(log, "{line}").ok();
             }
@@ -91,8 +93,13 @@ fn here(gate: &Gate, cx: &RunCtx, log: &mut File) -> std::result::Result<(), Fai
     Err(Failure::CannotRunHere(Platform::Macos))
 }
 
-fn stale(gate: &Gate, listed: &Baseline, log: &mut File) -> std::result::Result<(), Failure> {
-    let mut stale = listed.stale().peekable();
+fn stale(
+    gate: &Gate,
+    listed: &Baseline,
+    log: &mut File,
+    projects: &[String],
+) -> std::result::Result<(), Failure> {
+    let mut stale = listed.stale(projects).peekable();
     let none = stale.peek().is_none();
     for line in stale {
         writeln!(
@@ -103,6 +110,18 @@ fn stale(gate: &Gate, listed: &Baseline, log: &mut File) -> std::result::Result<
         .ok();
     }
     if none { Ok(()) } else { Err(Failure::Exit(1)) }
+}
+
+fn vars(picked: Option<&Picked>, shard: Shard, projects: &[String], cx: &RunCtx) -> Result<Vars> {
+    let mut vars = picked.map_or_else(Vars::new, Picked::vars);
+    let packages = cargo::package_args(&cx.root, projects)?.join(" ");
+    vars.extend([
+        ("{shard}", shard.to_string()),
+        ("{projects}", projects.join(" ")),
+        ("{cargo-packages}", packages),
+        ("{only}", String::new()),
+    ]);
+    Ok(vars)
 }
 
 pub(crate) fn gate(
@@ -116,13 +135,13 @@ pub(crate) fn gate(
     let start = picked.map_or_else(Instant::now, |p| p.start);
     let deadline = start + Duration::from_secs(u64::from(gate.budget.0).max(1) * 5);
     let mut listed = Baseline::load(&cx.root, &gate.id)?;
-    let mut vars = picked.map_or_else(Vars::new, Picked::vars);
-    vars.extend([
-        ("{shard}", shard.to_string()),
-        ("{projects}", projects.join(" ")),
-        ("{only}", String::new()),
-    ]);
-    let at = (gate, &vars, picked.map_or(&[][..], |p| &p.files[..]));
+    let vars = vars(picked, shard, projects, cx)?;
+    let at = (
+        gate,
+        &vars,
+        picked.map_or(&[][..], |p| &p.files[..]),
+        projects,
+    );
     let summary = picked.map_or_else(OnceCell::new, |p| OnceCell::from(p.note.clone()));
     let mut covered = None;
     let steps = here(gate, cx, &mut log).and_then(|()| {
@@ -139,7 +158,7 @@ pub(crate) fn gate(
     let sighted = OnceCell::new();
     let out = (&mut log, &mut listed, &summary, &sighted);
     let result = health::after(steps, &run, out)
-        .and_then(|()| stale(gate, &listed, &mut log))
+        .and_then(|()| stale(gate, &listed, &mut log, projects))
         .and_then(|()| health::coverage(gate, cx, &mut log, (&summary, &mut covered)));
     let took = start.elapsed().into();
     let mut report = GateReport::unrun(gate, judge(result, took, gate.budget, cx.host));

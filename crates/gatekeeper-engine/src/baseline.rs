@@ -60,8 +60,11 @@ impl Baseline {
         self.listed.iter()
     }
 
-    pub(crate) fn stale(&self) -> impl Iterator<Item = &String> {
-        self.listed.difference(&self.met)
+    pub(crate) fn stale<'a>(&'a self, projects: &'a [String]) -> impl Iterator<Item = &'a String> {
+        let ran = |l: &&String| {
+            projects.is_empty() || projects.iter().any(|p| l.starts_with(&format!("{p}/")))
+        };
+        self.listed.difference(&self.met).filter(ran)
     }
 }
 
@@ -85,7 +88,7 @@ fn check_steps(gate: &Gate) -> Vec<&String> {
 fn now(checks: Vec<&String>, cx: &RunCtx, scratch: &Path) -> BTreeSet<String> {
     let each = checks.into_iter().flat_map(|name| {
         let dir = scratch.join(name);
-        findings(name, &cx.check(&dir, &OnceCell::new()))
+        findings(name, &cx.check(&dir, &OnceCell::new(), &[]))
     });
     each.collect()
 }
@@ -96,7 +99,7 @@ pub fn write(gate: &Gate, cx: &RunCtx) -> Result<Written> {
     let scratch = run::out_dir(&cx.root).join("check");
     if let [name] = checks[..]
         && let Some(written) =
-            check::baseline(name, &cx.check(&scratch.join(name), &OnceCell::new()))
+            check::baseline(name, &cx.check(&scratch.join(name), &OnceCell::new(), &[]))
     {
         return written;
     }

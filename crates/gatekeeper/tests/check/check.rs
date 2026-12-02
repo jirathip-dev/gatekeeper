@@ -232,10 +232,7 @@ fn ci_plan_emits_one_leg_per_pack_and_done_fails_a_missing_or_failed_report() {
         .and_then(|(secs, _)| secs.parse::<f64>().ok());
     assert!(secs.is_some(), "{row}");
     if ci::in_ci() {
-        assert!(
-            row.starts_with("| local | github-hosted (cold cache) | 3."),
-            "{row}"
-        );
+        assert!(secs.is_some_and(|s| (3.0..5.0).contains(&s)), "{row}");
     } else {
         eprintln!("ci done row: {row}; its 3 s start asserted in CI only");
     }

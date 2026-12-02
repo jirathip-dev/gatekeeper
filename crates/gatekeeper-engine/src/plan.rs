@@ -17,11 +17,35 @@ fn selected(gate: &Gate, graph: &Graph, affected: Option<&Affected>) -> Vec<Stri
     matched.cloned().collect()
 }
 
-fn decide(gate: &Gate, host: Host, filter: &Filter, projects: &[String]) -> Decision {
+const IGNORED_ONLY: [&str; 4] = ["docs", "hygiene", "pr-body", "rules"];
+
+fn ignored_only(gate: &Gate, cx: &Scoped) -> bool {
+    let Some(Affected::Projects(hit)) = cx.affected else {
+        return false;
+    };
+    let Trigger::Change(files) = &cx.filter.trigger else {
+        return false;
+    };
+    let workflow = || {
+        files
+            .iter()
+            .any(|f| f.path.starts_with(".github/workflows/"))
+    };
+    let core = gate.id.pack == PackId::Core;
+    let cheap =
+        IGNORED_ONLY.contains(&gate.id.name()) || gate.id.name() == "actionlint" && workflow();
+    hit.is_empty() && !(core && cheap)
+}
+
+fn decide(gate: &Gate, host: Host, cx: &Scoped, projects: &[String]) -> Decision {
+    let filter = cx.filter;
     match (gate.when, filter.when) {
         (When::Nightly, When::Always) => return Decision::Skip(Skip::Nightly),
         (When::Always, When::Nightly) => return Decision::Skip(Skip::NotNightly),
         _ => {}
+    }
+    if ignored_only(gate, cx) {
+        return Decision::Skip(Skip::IgnoredOnly);
     }
     let trigger = &filter.trigger;
     let in_scope = match trigger {
@@ -33,7 +57,7 @@ fn decide(gate: &Gate, host: Host, filter: &Filter, projects: &[String]) -> Deci
     if !in_scope {
         return Decision::Skip(Skip::OutOfScope);
     }
-    if !gate.projects.is_empty() && projects.is_empty() {
+    if !gate.projects.is_empty() && cx.affected.is_some() && projects.is_empty() {
         return Decision::Skip(Skip::NoAffectedProject);
     }
     if gate.needs.contains(&Capability::PrivateNames) {
@@ -73,12 +97,6 @@ fn check_legs(config: &Config, gates: &[Gate]) -> Result<()> {
             return Err(Error(format!(
                 "{}: leg `{}` has no [legs.{}] in the config",
                 gate.id, gate.leg, gate.leg
-            )));
-        }
-        if !gate.projects.is_empty() && config.scope.is_none() {
-            return Err(Error(format!(
-                "{}: `projects` needs [scope] graphs in the config",
-                gate.id
             )));
         }
         if gate.select.is_some() && (config.ts.is_none() || config.scope.is_none()) {
@@ -121,7 +139,7 @@ fn leg_jobs(config: &Config, leg: &str, gates: Vec<Gate>, cx: &Scoped) -> Result
             let projects = selected(&gate, cx.graph, cx.affected);
             let decision = match config.off.get(&gate.id) {
                 Some(why) => Decision::Off(why.clone()),
-                None => decide(&gate, host, cx.filter, &projects),
+                None => decide(&gate, host, cx, &projects),
             };
             Planned {
                 gate,

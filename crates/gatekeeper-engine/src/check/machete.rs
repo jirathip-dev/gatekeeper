@@ -37,7 +37,14 @@ fn ignored(dir: &Path, member: &str) -> Result<Vec<String>> {
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let (dir, prefix) = workspace(cx);
     let bin = cx.tool("cargo-machete")?;
-    let out = runner::capture(&bin.to_string_lossy(), &["--with-metadata"], &dir)?;
+    let mut args = vec!["--with-metadata"];
+    let inside = format!("{prefix}/");
+    let dirs = cx
+        .projects
+        .iter()
+        .map(|p| p.strip_prefix(&inside).unwrap_or(p));
+    args.extend(dirs);
+    let out = runner::capture(&bin.to_string_lossy(), &args, &dir)?;
     let mut found = reports::machete(&String::from_utf8_lossy(&out.stdout));
     if out.status.code() != Some(0) && (found.is_empty() || out.status.code() != Some(1)) {
         return Err(Error(format!(
