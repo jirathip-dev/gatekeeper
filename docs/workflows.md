@@ -22,3 +22,26 @@ A caller that runs the full set only once a pull request carries the `merge-read
     with:
       scope: ${{ contains(github.event.pull_request.labels.*.name, 'merge-ready') && 'full' || 'light' }}
 ```
+
+## Body edits and superseded runs
+
+A pull request's `edited` event (title or body, same head) runs only the gates that read the PR body:
+`core/pr-body`, `core/hygiene`, `core/docs` and any gate whose step passes `{--pr-body}` or `{pr-body}`. Its plan
+job first waits for the older runs at that head to finish. Its `gates / done` is then the newest full run's
+verdict with those gates' lines replaced by the fresh ones. A body fix can turn the head green; a red full run
+stays red, and with no full verdict at the head a body edit fails. Every full run's `gates / done` saves its
+verdict as the `verdict` artifact.
+
+A caller grants `actions: read`, so a body edit can read the full run, and cancels a pull request's older
+head when a new one is pushed. Push and schedule runs are never cancelled, and a body edit neither cancels nor
+is cancelled by a full run:
+
+```yaml
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.action == 'edited' && 'body' || 'head') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```

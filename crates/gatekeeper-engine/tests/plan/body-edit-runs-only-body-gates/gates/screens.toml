@@ -1,0 +1,5 @@
+about = "a leg of its own"
+fix = "none"
+budget_secs = 5
+leg = "ui"
+run = "echo screens"

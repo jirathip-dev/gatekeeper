@@ -35,7 +35,8 @@ fn plan_matrix(args: &Args) -> Result<String, Error> {
     let checkout = matches!(config.pin, Pin::Checkout(_));
     let save = matches!(&event, Event::Push { branch } if *branch == config.integration);
     let timings = args.value("--timings").unwrap_or_default();
-    ci::matrix(&plan, &runners, checkout, (&mode, timings, save))
+    let matrix = ci::matrix(&plan, &runners, checkout, (&mode, timings, save))?;
+    Ok(format!("{matrix}\nbody-edit={}", cli::body_edit()))
 }
 
 fn done(args: &Args) -> Result<bool, Error> {
@@ -45,7 +46,23 @@ fn done(args: &Args) -> Result<bool, Error> {
         .ok_or_else(|| Error("ci done needs --reports DIR".into()))?;
     let out = args.value("--timings-out").map(Path::new);
     let entry = args.value("--entry").map(Path::new);
-    let (table, problems) = ci::done(&plan, Path::new(reports), (entry, out))?;
+    let (table, mut problems) = ci::done(&plan, Path::new(reports), (entry, out))?;
+    let verdict = args.value("--verdict").map(Path::new);
+    if cli::body_edit() {
+        match verdict.map(std::fs::read_to_string) {
+            Some(Ok(full)) => problems.extend(ci::kept(&plan, &full)),
+            _ => problems.push(
+                "a body edit found no full run's verdict at its head: rerun that run or push"
+                    .into(),
+            ),
+        }
+    } else if let Some(path) = verdict {
+        let lines = problems
+            .iter()
+            .map(|p| p.clone() + "\n")
+            .collect::<String>();
+        std::fs::write(path, lines).map_err(|e| Error::at(path, e))?;
+    }
     say(&table);
     for p in &problems {
         say(&format!("FAIL {p}"));
@@ -53,7 +70,7 @@ fn done(args: &Args) -> Result<bool, Error> {
     Ok(!problems.is_empty())
 }
 
-/// `ci plan [--pack P] [--runners JSON] [--timings ENTRY] [--all] [--light]` prints the job matrices; `ci done --reports DIR [--runners JSON] [--entry DIR] [--timings-out DIR] [--light]` merges the reports and compares each leg's time with the entry's.
+/// `ci plan [--pack P] [--runners JSON] [--timings ENTRY] [--all] [--light]` prints the job matrices; `ci done --reports DIR [--runners JSON] [--entry DIR] [--timings-out DIR] [--verdict FILE] [--light]` merges the reports and compares each leg's time with the entry's; a full run writes its problems to the verdict, a body edit adds the verdict's lines of the gates it did not run again.
 pub fn run(args: &[String]) -> ExitCode {
     let Some((sub, rest)) = args.split_first() else {
         return cli::usage_error(&"ci: plan or done");
@@ -67,6 +84,7 @@ pub fn run(args: &[String]) -> ExitCode {
             "--timings",
             "--timings-out",
             "--entry",
+            "--verdict",
         ],
         &["--all", "--light"],
     );

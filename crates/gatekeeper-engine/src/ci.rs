@@ -227,6 +227,19 @@ pub fn done(
     Ok((table, problems))
 }
 
+/// The full run's problems a body edit keeps: every line but those of a gate the edit ran again.
+#[must_use]
+pub fn kept(plan: &Plan, full: &str) -> Vec<String> {
+    let rerun: Vec<String> = (plan.jobs.iter().flat_map(|j| &j.gates))
+        .map(|p| format!("{}: ", p.gate.id))
+        .collect();
+    let stale = |l: &&str| l.is_empty() || rerun.iter().any(|r| l.starts_with(r.as_str()));
+    full.lines()
+        .filter(|l| !stale(l))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// `2 of 4 gates cached · ran 1.0s · saved 41.0s (97 %) · 1 rechecked, 0 differed · 0 refused`, when the cache did anything.
 #[must_use]
 pub fn cache_line(t: &CacheTotals) -> Option<String> {
