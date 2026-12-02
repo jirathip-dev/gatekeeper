@@ -1,5 +1,5 @@
 use gatekeeper_engine::ratchet::pubs::{self, Member};
-use gatekeeper_engine::ratchet::{reports, trailer};
+use gatekeeper_engine::ratchet::{judge, reports, trailer};
 use gatekeeper_model::Glob;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -28,10 +28,15 @@ struct Case {
     files: Option<BTreeMap<String, String>>,
     word: Option<String>,
     bodies: Option<String>,
+    before: Option<String>,
+    after: Option<String>,
     out: Vec<String>,
 }
 
 fn run(case: Case) -> Vec<String> {
+    if let (Some(before), Some(after)) = (case.before, case.after) {
+        return judge::added(&before, &after);
+    }
     if let Some(stdout) = case.machete {
         return reports::machete(&stdout);
     }
@@ -88,5 +93,5 @@ fn each_ratchet_case_reads_its_input_into_exactly_its_lines() {
         assert_eq!(run(case), want, "{name}");
         seen += 1;
     }
-    assert_eq!(seen, 9);
+    assert_eq!(seen, 14);
 }

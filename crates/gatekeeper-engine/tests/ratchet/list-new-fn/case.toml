@@ -1,0 +1,9 @@
+about = "Ratchet list: a newly listed function is new"
+before = """
+crates/core/src/spawn.rs: fn lane_admit: over 60 lines
+"""
+after = """
+crates/core/src/hosts.rs: fn held_slots: over 60 lines
+crates/core/src/spawn.rs: fn lane_admit: over 60 lines
+"""
+out = ["crates/core/src/hosts.rs: fn held_slots: over 60 lines"]
