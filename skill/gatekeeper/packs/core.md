@@ -90,7 +90,7 @@ the PR body names the head, has `## For humans`, has no "Generated with" line
 
 ## core/ratchet
 
-against the base, no pack gate's baseline list grew, unless a commit carries its Ratchet: trailer or the change moves [pin]
+against the base, no pack gate's baseline list grew (an entry that moved with its function to another file is no growth), unless a commit carries its Ratchet: trailer or the change moves [pin]
 
 - fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`
 - budget: 5s
