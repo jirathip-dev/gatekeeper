@@ -16,6 +16,8 @@ pub struct Filter {
     pub trigger: Trigger,
     pub repo: RepoRun,
     pub when: When,
+    /// A pull request's title or body edit: only the gates that read the PR body run.
+    pub body_edit: bool,
 }
 
 /// Whose run this is, for a gate that needs the repo's secrets.

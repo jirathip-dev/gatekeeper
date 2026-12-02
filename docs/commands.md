@@ -11,7 +11,7 @@
 | `baseline <pack/name>` | Lists a gate's current findings once; after that it only drops the fixed ones |
 | `skill --to <dir>` | Writes the lane skill for the pinned version: each gate's `about`, its fix and how to rerun it |
 | `selftest` | Every gate of every pack fails each of its fixtures and passes its clean one. `--pack` |
-| `ci plan`, `ci done` | Used by `gates.yml`: the job matrix (`--pack`, `--runners`, `--all`, `--light`: no `[legs.*]` job on a pull request) and the final verdict over the jobs' reports (`--reports`, `--light`) |
+| `ci plan`, `ci done` | Used by `gates.yml`: the job matrix (`--pack`, `--runners`, `--all`, `--light`: no `[legs.*]` job on a pull request) and the final verdict over the jobs' reports (`--reports`, `--light`, `--verdict`: a full run writes its problems there, a body edit keeps the lines of the gates it did not run again) |
 | `supabase status`, `supabase apply --target dev\|prod` | The migration ledger, by the supabase pack's scripts |
 | `--version` | The version and the commit it was built from |
 

@@ -1,0 +1,4 @@
+about = "reads only the tree"
+fix = "none"
+budget_secs = 5
+run = "echo lint"

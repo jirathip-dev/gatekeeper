@@ -96,6 +96,7 @@ impl Args {
             trigger: Trigger::default(),
             repo: repo_run(),
             when: when(),
+            body_edit: body_edit(),
         })
     }
 }
@@ -121,6 +122,15 @@ pub fn when() -> When {
     } else {
         When::Always
     }
+}
+
+/// A pull request run for a title or body edit: the head is the one a full run already checks.
+pub fn body_edit() -> bool {
+    matches!(event(), Event::PullRequest { .. })
+        && payload()
+            .pointer("/action")
+            .and_then(serde_json::Value::as_str)
+            == Some("edited")
 }
 
 /// The host kind, from the runner's environment: a GitHub-hosted runner, a self-hosted one, or a lane's host.

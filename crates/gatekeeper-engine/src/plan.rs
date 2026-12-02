@@ -240,6 +240,7 @@ pub fn plan(
         (filter.packs.is_empty() || filter.packs.contains(&g.id.pack))
             && filter.gate.as_ref().is_none_or(|id| *id == g.id)
             && filter.leg.as_ref().is_none_or(|l| *l == g.leg)
+            && (!filter.body_edit || g.reads_pr_body())
     };
     let mut legs: BTreeMap<String, Vec<Gate>> = BTreeMap::new();
     for gate in gates.into_iter().filter(chosen) {
