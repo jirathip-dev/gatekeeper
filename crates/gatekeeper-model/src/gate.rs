@@ -95,6 +95,16 @@ pub struct Gate {
 }
 
 impl Gate {
+    /// Whether its result can change with the PR body alone: a body edit reruns only these.
+    #[must_use]
+    pub fn reads_pr_body(&self) -> bool {
+        self.steps.iter().any(|s| match s {
+            Step::Tool { args, .. } => args.iter().any(|a| a == "{--pr-body}"),
+            Step::Run { run } => run.contains("{pr-body}") || run.contains("{--pr-body}"),
+            Step::Check { check } => ["docs", "hygiene", "pr-body"].contains(&check.as_str()),
+        })
+    }
+
     /// Whether a change to `file` can change this gate's result: path scope and the cache's inputs alike.
     #[must_use]
     pub fn reads(&self, file: &str) -> bool {

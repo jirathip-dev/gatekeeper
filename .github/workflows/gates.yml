@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
@@ -29,11 +30,13 @@ defaults:
 jobs:
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ github.event.action == 'edited' && 150 || 15 }}
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       after: ${{ steps.plan.outputs.after }}
       timings-save: ${{ steps.plan.outputs.timings-save }}
+      body-edit: ${{ steps.plan.outputs.body-edit }}
+      full-run: ${{ steps.full.outputs.run }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: pin
@@ -69,9 +72,20 @@ jobs:
           if [ "$SCOPE" = full ]; then set -- "$@" --all; fi
           if [ "$SCOPE" = light ]; then set -- "$@" --light; fi
           ./.gatekeeper/run "$@" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.body-edit == 'true'
+        id: full
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          path=${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY/"}
+          q="[.workflow_runs[] | select(.path == \"${path%%@*}\" and .id < $GITHUB_RUN_ID and .status != \"completed\")] | length"
+          until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=pull_request&head_sha=$HEAD&per_page=100" --jq "$q")" = 0 ]; do sleep 30; done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=verdict-$HEAD" --jq "[.artifacts[].workflow_run.id | select(. < $GITHUB_RUN_ID)] | max // empty | \"run=\(.)\"" >> "$GITHUB_OUTPUT"
 
   leg:
     needs: plan
+    if: needs.plan.outputs.matrix != '{"include":[]}'
     name: ${{ matrix.leg }} ${{ matrix.shard }}
     strategy:
       fail-fast: false
@@ -304,10 +318,21 @@ jobs:
           PACKS: ${{ inputs.packs }}
           RUNNERS: ${{ inputs.runners }}
           SCOPE: ${{ inputs.scope }}
+          GH_TOKEN: ${{ github.token }}
+          FULL: ${{ needs.plan.outputs.full-run }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -- ci "done" --pack "$PACKS" --runners "$RUNNERS" --reports "$RUNNER_TEMP/reports" --entry target/gatekeeper-timings --timings-out target/gatekeeper-timings
+          if [ -n "$FULL" ]; then gh run download "$FULL" -n "verdict-$HEAD" -D "$RUNNER_TEMP"; fi
+          set -- ci "done" --pack "$PACKS" --runners "$RUNNERS" --reports "$RUNNER_TEMP/reports" --entry target/gatekeeper-timings --timings-out target/gatekeeper-timings --verdict "$RUNNER_TEMP/verdict.txt"
           if [ "$SCOPE" = light ]; then set -- "$@" --light; fi
           ./.gatekeeper/run "$@" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always() && needs.plan.outputs.body-edit != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verdict-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/verdict.txt
+          if-no-files-found: ignore
+          overwrite: true
       - if: always() && hashFiles('target/gatekeeper-timings/flaky.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

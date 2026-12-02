@@ -330,3 +330,107 @@ fn ci_plan_light_drops_the_legs_on_a_pull_request_only() {
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("job db: no report"), "{out}");
 }
+
+fn body_edit_repo(name: &str) -> PathBuf {
+    let lint = "about = \"lint\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"true\"\n";
+    let names = "about = \"names\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"test -f {pr-body}\"\n";
+    let root = repo(
+        name,
+        &format!("{CONFIG}{LEGS}"),
+        &[
+            ("lint", lint),
+            ("names", names),
+            ("db", DB_LEG),
+            ("seed", SEED_LEG),
+        ],
+    );
+    fs::write(root.join("body.md"), "fixed body\n").expect("body");
+    root
+}
+
+fn as_pr(root: &Path, action: &str, args: &[&str]) -> (i32, String) {
+    let event = root.join(format!("{action}.json"));
+    let payload = format!(
+        r#"{{"action": "{action}", "pull_request": {{"head": {{"repo": {{"full_name": "o/r"}}}}}}}}"#
+    );
+    fs::write(&event, payload).expect("event");
+    let event = event.to_string_lossy();
+    let env = [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "pull_request"),
+        ("GITHUB_REF", "refs/pull/41/merge"),
+        ("GITHUB_REPOSITORY", "o/r"),
+        ("GITHUB_EVENT_PATH", &event),
+    ];
+    gk(root, args, &env)
+}
+
+const DONE: [&str; 6] = [
+    "ci",
+    "done",
+    "--reports",
+    "reports",
+    "--verdict",
+    "verdict.txt",
+];
+
+fn body_edit_reports(root: &Path) {
+    let check = ["check", "--leg", "local", "--pr-body", "body.md"];
+    let (code, out) = as_pr(root, "edited", &check);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("local/names"), "{out}");
+    assert!(
+        !out.contains("local/lint"),
+        "a body edit runs no tree gate: {out}"
+    );
+    let reports = root.join("reports/gates-local");
+    fs::create_dir_all(&reports).expect("reports");
+    fs::copy(
+        root.join("target/gatekeeper/report.json"),
+        reports.join("report.json"),
+    )
+    .expect("copy");
+}
+
+#[test]
+fn a_body_edit_plans_only_the_legs_of_gates_that_read_the_pr_body() {
+    let root = body_edit_repo("ci-body-edit-plan");
+    let (code, out) = as_pr(&root, "edited", &["ci", "plan"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(legs_of(&out), ["local"], "{out}");
+    assert!(out.contains("\nbody-edit=true"), "{out}");
+    let (_, full) = as_pr(&root, "synchronize", &["ci", "plan"]);
+    assert_eq!(legs_of(&full), ["db", "local", "seed"], "{full}");
+    assert!(full.contains("\nbody-edit=false"), "{full}");
+}
+
+#[test]
+fn a_full_run_writes_its_verdict_and_a_body_edit_without_one_fails() {
+    let root = body_edit_repo("ci-body-edit-none");
+    body_edit_reports(&root);
+    let (code, out) = as_pr(&root, "edited", &DONE);
+    assert_eq!(code, 1, "no full verdict at the head never passes: {out}");
+    assert!(
+        out.contains("FAIL a body edit found no full run's verdict"),
+        "{out}"
+    );
+    let (code, out) = as_pr(&root, "synchronize", &DONE);
+    assert_eq!(code, 1, "{out}");
+    let verdict = fs::read_to_string(root.join("verdict.txt")).expect("the full run writes it");
+    assert!(verdict.starts_with("job db: no report ("), "{verdict}");
+}
+
+#[test]
+fn a_body_edit_keeps_the_full_runs_other_failures_and_drops_its_own_gates() {
+    let root = body_edit_repo("ci-body-edit-keep");
+    body_edit_reports(&root);
+    let verdict = root.join("verdict.txt");
+    fs::write(&verdict, "local/names: failed\nlocal/lint: failed\n").expect("verdict");
+    let (code, out) = as_pr(&root, "edited", &DONE);
+    assert_eq!(code, 1, "a red full run stays red: {out}");
+    assert!(out.contains("FAIL local/lint: failed"), "{out}");
+    assert!(!out.contains("FAIL local/names"), "{out}");
+    fs::write(&verdict, "local/names: failed\n").expect("verdict");
+    let (code, out) = as_pr(&root, "edited", &DONE);
+    assert_eq!(code, 0, "a body fix turns the head green: {out}");
+}
