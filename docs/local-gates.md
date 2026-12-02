@@ -15,6 +15,21 @@ name = "coverage"
 paths = ["target/coverage/*.json"]
 ```
 
+A `projects` gate gets the affected project roots in `{projects}` and, for a Cargo workspace, the matching
+`cargo` arguments in `{cargo-packages}`: `-p <crate>` for each affected crate, or `--workspace` without `[scope]`.
+On a push, `--all` or a widened run both name every project; an ignore-only pull request skips the gate. A Rust
+test gate, for one:
+
+```toml
+about = "the tests of the crates this change can reach"
+fix = "fix the failing test the log names"
+run = "cargo nextest run {cargo-packages} --partition count:{shard}"
+budget_secs = 600
+projects = ["crates/*"]
+shards = { hosted = 4, self-hosted = 2 }
+setup = ["rust"]
+```
+
 Other keys: `[[step]]` instead of `run`, `setup` (`rust`, `node`), `needs` (`containers`, `private-names`),
 `platform`, `leg` (whose `[legs.<name>]` may set `after`), `shards` and `cache`. Kept files land in
 `target/gatekeeper/files/<name>/` and, in CI, in the job's `gates-<leg>` artifact.

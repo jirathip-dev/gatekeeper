@@ -96,6 +96,7 @@ pub enum Skip {
     EmptyShard,
     Nightly,
     NotNightly,
+    IgnoredOnly,
 }
 
 impl fmt::Display for Skip {
@@ -114,6 +115,7 @@ impl fmt::Display for Skip {
                 f.write_str("a nightly gate: it runs on the workflow's schedule event")
             }
             Skip::NotNightly => f.write_str("a scheduled run runs nightly gates only"),
+            Skip::IgnoredOnly => f.write_str("every changed file matches [scope] ignore"),
         }
     }
 }

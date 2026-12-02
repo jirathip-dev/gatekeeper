@@ -11,8 +11,8 @@ pub use versions::Ident;
 
 use crate::Result;
 use gatekeeper_model::{
-    CacheConfig, CacheNote, Failure, Gate, GateReport, Hit, Key, KeyParts, Millis, Outcome,
-    Planned, ProjectCache, Proof, Refusal, RunRef, Shard, Tier, Unkeyed, Workspace,
+    CacheConfig, CacheNote, Failure, GateReport, Hit, Key, KeyParts, Millis, Outcome, Planned,
+    ProjectCache, Proof, Refusal, RunRef, Shard, Tier, Unkeyed, Workspace,
 };
 use key::Keyed;
 use lookup::Lookup;
@@ -32,10 +32,10 @@ pub struct Results {
     pub inputs: Inputs,
 }
 
-/// Whether a gate keeps one record per project: a `projects` gate run unsharded.
+/// Whether a gate keeps one record per project: a `projects` gate run unsharded over a graph's projects.
 #[must_use]
-pub fn per_project(gate: &Gate, shard: Shard) -> bool {
-    !gate.projects.is_empty() && shard.of == Shard::ONE.of
+pub fn per_project(planned: &Planned, shard: Shard) -> bool {
+    !planned.projects.is_empty() && shard.of == Shard::ONE.of
 }
 
 fn find(res: &Results, key: &Key, parts: &KeyParts) -> (Option<Tier>, ProjectCache) {
@@ -73,7 +73,7 @@ fn units<'a>(
     (shard, ws, files): (Shard, &Workspace, Option<&str>),
     root: &Path,
 ) -> Result<std::result::Result<Vec<Unit<'a>>, Unkeyed>> {
-    let units: Vec<&[String]> = if per_project(&planned.gate, shard) {
+    let units: Vec<&[String]> = if per_project(planned, shard) {
         planned.projects.iter().map(std::slice::from_ref).collect()
     } else {
         vec![&planned.projects[..]]
@@ -139,7 +139,7 @@ pub(crate) fn gate(
             return Ok(report);
         }
     };
-    let cache = note(&found, per_project(&planned.gate, at.0));
+    let cache = note(&found, per_project(planned, at.0));
     if let Some(hit) = all_hit(&found) {
         let mut report = GateReport::unrun(&planned.gate, Outcome::Cached(hit));
         report.projects.clone_from(&planned.projects);

@@ -19,7 +19,7 @@ fn planned(args: &Args) -> Result<(Plan, Vec<String>), Error> {
         let ws = &plan.workspace;
         for job in &plan.jobs {
             for p in &job.gates {
-                let each = cache::per_project(&p.gate, job.shard);
+                let each = cache::per_project(p, job.shard);
                 let units: Vec<&[String]> = if each {
                     p.projects.iter().map(std::slice::from_ref).collect()
                 } else {

@@ -1,9 +1,10 @@
 about = "clippy with the repo's lints (pedantic and the bans), -D warnings, the pack's clippy.toml by reference; tests may unwrap, panic, index and print"
 fix = "return the error; only tests may unwrap, panic, index or print; never allow a pedantic lint to pass"
 budget_secs = 180
+projects = ["**"]
 
 [[step]]
-run = "CLIPPY_CONF_DIR={files} cargo clippy --workspace --lib --bins --all-features --locked -- -D warnings"
+run = "CLIPPY_CONF_DIR={files} cargo clippy {cargo-packages} --all-features --locked -- -D warnings"
 
 [[step]]
-run = "CLIPPY_CONF_DIR={files} cargo clippy --workspace --tests --all-features --locked -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::print_stdout -A clippy::print_stderr"
+run = "CLIPPY_CONF_DIR={files} cargo clippy {cargo-packages} --tests --all-features --locked -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::print_stdout -A clippy::print_stderr"

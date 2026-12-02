@@ -45,3 +45,22 @@ pub(crate) fn read(root: &Path) -> Result<Vec<Named>> {
     }
     dirs.iter().map(|d| package(root, d)).collect()
 }
+
+pub(crate) fn package_args(root: &Path, projects: &[String]) -> Result<Vec<String>> {
+    let mut args = Vec::new();
+    for dir in projects {
+        let path = root.join(dir).join("Cargo.toml");
+        if !path.is_file() {
+            continue;
+        }
+        let manifest = read_toml(&path)?;
+        let name = manifest.get("package").and_then(|p| p.get("name"));
+        if let Some(name) = name.and_then(Value::as_str) {
+            args.extend(["-p".to_owned(), name.to_owned()]);
+        }
+    }
+    if args.is_empty() {
+        args.push("--workspace".to_owned());
+    }
+    Ok(args)
+}

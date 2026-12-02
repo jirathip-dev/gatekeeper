@@ -2,6 +2,7 @@ mod common;
 
 use common::git;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -97,7 +98,7 @@ fn a_projects_gate_runs_over_the_affected_projects_and_a_file_outside_them_widen
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("scope: 0 affected projects"), "{out}");
     assert!(
-        out.contains("no affected project matches its projects"),
+        out.contains("every changed file matches [scope] ignore"),
         "{out}"
     );
     fs::write(root.join("README.md"), "").expect("readme");
@@ -187,19 +188,12 @@ fn ci_plan_splits_a_sharded_gate_per_runner_kind_and_puts_after_legs_in_their_ow
 }
 
 #[test]
-fn a_leg_or_projects_the_config_does_not_back_is_a_config_error() {
+fn a_leg_the_config_does_not_back_is_a_config_error() {
     let nowhere = repo("leg-missing", CONFIG, &[("db", DB_LEG)]);
     let (code, out) = gk(&nowhere, &["check"], &[]);
     assert_eq!(code, 2);
     assert!(
         out.contains("local/db: leg `db` has no [legs.db] in the config"),
-        "{out}"
-    );
-    let unscoped = repo("projects-unscoped", CONFIG, &[("unit", UNIT)]);
-    let (code, out) = gk(&unscoped, &["check"], &[]);
-    assert_eq!(code, 2);
-    assert!(
-        out.contains("local/unit: `projects` needs [scope] graphs"),
         "{out}"
     );
     let chained = format!("{CONFIG}{LEGS}\n[legs.late]\nplatform = \"linux\"\nafter = \"seed\"\n");
@@ -329,4 +323,234 @@ fn ci_plan_light_drops_the_legs_on_a_pull_request_only() {
     let (code, out) = gk(&root, &done, &push);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("job db: no report"), "{out}");
+}
+
+const CRATES: &str = "about = \"unit tests of the affected crates\"\nfix = \"none\"\nbudget_secs = 5\nprojects = [\"crates/*\"]\nrun = \"echo ran {projects} with {cargo-packages}\"\n";
+const RUST: &str = "packs = [\"core\", \"rust\"]\nintegration = \"staging\"\npin = \"checkout\"\n\n[tools]\ncargo-machete = \"bin/fake\"\nactionlint = \"bin/fake\"\n";
+const SCOPE: &str = "\n[scope]\ngraphs = [\"cargo\"]\nignore = [\"**/*.md\", \"docs/**\", \".github/workflows/**\"]\n";
+const NAMES: [(&str, &str); 1] = [("DROVER_PRIVATE_NAMES", "no-such-name-here")];
+
+fn rust_workspace(name: &str, config: &str) -> (PathBuf, String) {
+    let root = repo(name, config, &[("unit", CRATES)]);
+    workspace(&root);
+    fs::write(root.join(".gitignore"), "target/\ncache/\nreports/\n").expect("ignore");
+    fs::create_dir_all(root.join("bin")).expect("bin");
+    let fake = root.join("bin/fake");
+    fs::write(&fake, "#!/bin/sh\nexit 0\n").expect("fake tool");
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("chmod");
+    git(&root, &["init", "-q"]);
+    let long = "    n += 1;\n".repeat(70);
+    let c = format!("pub fn long() -> u32 {{\n    let mut n = 0;\n{long}    n\n}}\n");
+    for (krate, text) in [
+        ("a", "pub fn f() {}\n"),
+        ("b", "pub fn f() {}\n"),
+        ("c", &c),
+    ] {
+        fs::create_dir_all(root.join(format!("crates/{krate}/src"))).expect("src");
+        fs::write(root.join(format!("crates/{krate}/src/lib.rs")), text).expect("lib");
+    }
+    let lock = Command::new("cargo")
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(&root)
+        .output()
+        .expect("cargo runs");
+    assert!(lock.status.success(), "{lock:?}");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    (root, base)
+}
+
+fn log(root: &Path, gate: &str) -> String {
+    fs::read_to_string(root.join(format!("target/gatekeeper/{gate}.log"))).expect("log")
+}
+
+fn change(root: &Path, file: &str) {
+    git(root, &["checkout", "-q", "."]);
+    let path = root.join(file);
+    let old = fs::read_to_string(&path).unwrap_or_default();
+    let mark = if file.starts_with("crates/") {
+        "//"
+    } else {
+        "#"
+    };
+    fs::write(&path, format!("{old}\n{mark} changed\n")).expect("change");
+}
+
+#[test]
+fn rust_gates_run_on_the_crates_a_change_reaches_and_on_their_dependents() {
+    let (root, base) = rust_workspace("rust-scoped", &format!("{RUST}{SCOPE}"));
+    let check = |gate: &str, env: &[(&str, &str)]| {
+        let (code, out) = gk(&root, &["check", "--base", &base, "--gate", gate], env);
+        (code, out)
+    };
+    change(&root, "crates/b/src/lib.rs");
+    for gate in ["rust/clippy", "rust/complexity", "rust/dead-code"] {
+        let (code, out) = check(gate, &[]);
+        assert_eq!(code, 0, "{out}");
+        assert!(
+            out.contains("scope: 1 affected projects: crates/b"),
+            "{out}"
+        );
+        assert!(out.contains("      selected: crates/b\n"), "{out}");
+    }
+    let clippy = log(&root, "rust-clippy");
+    assert!(
+        clippy.contains("cargo clippy -p b --all-features"),
+        "{clippy}"
+    );
+    assert!(clippy.contains("cargo clippy -p b --tests"), "{clippy}");
+    change(&root, "crates/a/src/lib.rs");
+    let (code, out) = check("rust/clippy", &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("      selected: crates/a crates/b\n"), "{out}");
+    let clippy = log(&root, "rust-clippy");
+    assert!(
+        clippy.contains("cargo clippy -p a -p b --all-features"),
+        "{clippy}"
+    );
+    let (code, out) = check("rust/complexity", &[]);
+    assert_eq!(code, 0, "crate c is not linted: {out}");
+    let (code, out) = check("local/unit", &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(log(&root, "local-unit").contains("ran crates/a crates/b with -p a -p b\n"));
+}
+
+#[test]
+fn rust_gates_widen_to_the_workspace_on_the_lockfile_the_root_manifest_a_push_or_all() {
+    let (root, base) = rust_workspace("rust-widened", &format!("{RUST}{SCOPE}"));
+    let check = |gate: &str| gk(&root, &["check", "--base", &base, "--gate", gate], &[]);
+    for file in ["Cargo.lock", "Cargo.toml"] {
+        change(&root, file);
+        let (code, out) = check("rust/complexity");
+        assert_eq!(code, 1, "{out}");
+        let widened = format!("scope: every project: `{file}` is outside every project");
+        assert!(out.contains(&widened), "{out}");
+        assert!(
+            out.contains("crates/c/src/lib.rs: fn long: over 60 lines"),
+            "{out}"
+        );
+        let (code, out) = check("rust/clippy");
+        assert_eq!(code, 0, "{out}");
+        let clippy = log(&root, "rust-clippy");
+        assert!(
+            clippy.contains("cargo clippy -p a -p b -p c --all-features"),
+            "{clippy}"
+        );
+    }
+    git(&root, &["checkout", "-q", "."]);
+    let all = ["ran crates/a crates/b crates/c with -p a -p b -p c\n"];
+    for (args, env) in [
+        (&["check", "--all", "--gate", "local/unit"][..], &[][..]),
+        (&["check", "--gate", "local/unit"], &[]),
+        (
+            &["check", "--gate", "local/unit"],
+            &[("GITHUB_ACTIONS", "true")],
+        ),
+    ] {
+        let (code, out) = gk(&root, args, env);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("scope: every project: "), "{out}");
+        assert!(
+            log(&root, "local-unit").contains(all[0]),
+            "{args:?} {env:?}"
+        );
+    }
+}
+
+#[test]
+fn a_baseline_line_of_a_crate_the_run_did_not_reach_is_not_stale() {
+    let (root, _) = rust_workspace("rust-baseline", &format!("{RUST}{SCOPE}"));
+    fs::create_dir_all(root.join(".gatekeeper/baseline")).expect("baseline dir");
+    fs::write(
+        root.join(".gatekeeper/baseline/rust-complexity.txt"),
+        "crates/c/src/lib.rs: fn long: over 60 lines\n",
+    )
+    .expect("baseline");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "baseline"]);
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    change(&root, "crates/b/src/lib.rs");
+    let args = ["check", "--base", &base, "--gate", "rust/complexity"];
+    let (code, out) = gk(&root, &args, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!log(&root, "rust-complexity").contains("stale"), "{out}");
+    fs::write(root.join("crates/c/src/lib.rs"), "pub fn short() {}\n").expect("fix c");
+    let (code, out) = gk(&root, &args, &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("stale: shrink the baseline"), "{out}");
+}
+
+#[test]
+fn an_ignore_only_change_runs_only_the_cheap_core_gates_and_done_is_green() {
+    let (root, base) = rust_workspace("ignore-only", &format!("{RUST}{SCOPE}"));
+    fs::write(root.join("README.md"), "# readme\n").expect("readme");
+    let (code, out) = gk(&root, &["check", "--base", &base], &NAMES);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("scope: 0 affected projects"), "{out}");
+    let ran: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("ok "))
+        .filter_map(|l| l.split_whitespace().nth(1))
+        .collect();
+    assert_eq!(
+        ran,
+        ["core/docs", "core/hygiene", "core/pr-body", "core/rules"]
+    );
+    let skipped = "every changed file matches [scope] ignore";
+    for gate in [
+        "rust/clippy",
+        "rust/complexity",
+        "rust/dead-code",
+        "rust/deny",
+        "local/unit",
+        "core/actionlint",
+    ] {
+        let line = out.lines().find(|l| l.contains(gate)).unwrap_or_default();
+        assert!(line.starts_with("skip") && line.ends_with(skipped), "{out}");
+    }
+    let reports = root.join("reports");
+    for leg in ["core", "local", "rust"] {
+        fs::create_dir_all(reports.join(format!("gates-{leg}"))).expect("reports");
+        fs::copy(
+            root.join("target/gatekeeper/report.json"),
+            reports.join(format!("gates-{leg}/report.json")),
+        )
+        .expect("copy");
+    }
+    let (code, done) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
+    assert_eq!(code, 0, "{done}");
+    fs::create_dir_all(root.join(".github/workflows")).expect("workflows");
+    fs::write(root.join(".github/workflows/ci.yml"), "name: ci\n").expect("workflow");
+    let (code, out) = gk(&root, &["check", "--base", &base], &NAMES);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\nok    core/actionlint"), "{out}");
+    assert!(out.contains("skip  rust/clippy"), "{out}");
+}
+
+#[test]
+fn without_scope_a_projects_gate_runs_over_the_whole_workspace() {
+    let (root, base) = rust_workspace("unscoped", RUST);
+    change(&root, "README.md");
+    let (code, out) = gk(
+        &root,
+        &["check", "--base", &base, "--gate", "local/unit"],
+        &[],
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        log(&root, "local-unit").contains("ran with --workspace\n"),
+        "{out}"
+    );
+    let (code, out) = gk(
+        &root,
+        &["check", "--base", &base, "--gate", "rust/clippy"],
+        &[],
+    );
+    assert_eq!(code, 0, "{out}");
+    let clippy = log(&root, "rust-clippy");
+    assert!(
+        clippy.contains("cargo clippy --workspace --all-features"),
+        "{clippy}"
+    );
 }

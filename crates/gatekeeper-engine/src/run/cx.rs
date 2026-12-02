@@ -18,6 +18,8 @@ pub struct CheckCx<'a> {
     pub pushed: Option<&'a str>,
     pub pr_body: Option<&'a Path>,
     pub note: &'a OnceCell<String>,
+    /// The project roots this run covers; empty for every project.
+    pub projects: &'a [String],
 }
 
 impl CheckCx<'_> {
@@ -74,7 +76,12 @@ pub struct RunCtx {
 impl RunCtx {
     /// What a built-in check of this run reads.
     #[must_use]
-    pub fn check<'a>(&'a self, scratch: &'a Path, note: &'a OnceCell<String>) -> CheckCx<'a> {
+    pub fn check<'a>(
+        &'a self,
+        scratch: &'a Path,
+        note: &'a OnceCell<String>,
+        projects: &'a [String],
+    ) -> CheckCx<'a> {
         CheckCx {
             root: &self.root,
             scratch,
@@ -86,6 +93,7 @@ impl RunCtx {
             pushed: self.pushed.as_deref(),
             pr_body: self.pr_body.as_deref(),
             note,
+            projects,
         }
     }
 
