@@ -25,7 +25,7 @@ A caller that runs the full set only once a pull request carries the `merge-read
 
 ## Body edits and superseded runs
 
-A pull request's `edited` event (title or body, same head) runs only the gates that read the PR body:
+A pull request's `edited` event (title or body, same head; `body_edit` in gatekeeper) runs only the gates that read the PR body:
 `core/pr-body`, `core/hygiene`, `core/docs` and any gate whose step passes `{--pr-body}` or `{pr-body}`. Its plan
 job first waits for the older runs at that head to finish. Its `gates / done` is then the newest full run's
 verdict with those gates' lines replaced by the fresh ones. A body fix can turn the head green; a red full run
