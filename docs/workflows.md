@@ -33,8 +33,11 @@ stays red, and with no full verdict at the head a body edit fails. Every full ru
 verdict as the `verdict` artifact.
 
 A caller grants `actions: read`, so a body edit can read the full run, and cancels a pull request's older
-head when a new one is pushed. Push and schedule runs are never cancelled, and a body edit neither cancels nor
-is cancelled by a full run:
+head when a new one is pushed. A body edit neither cancels nor is cancelled by a full run. Push and schedule
+runs are never cancelled. Pushes to `staging` share one group: the running staging run finishes, at most one
+newer push waits, and a later push replaces the waiting one. A skipped staging commit gets no verdict of its
+own, so a red staging run can cover several merges. Pushes to `main` and schedule runs each run on their own.
+If your integration branch is not `staging`, put its name in place of `'staging'`:
 
 ```yaml
 permissions:
@@ -42,6 +45,6 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.action == 'edited' && 'body' || 'head') || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.action == 'edited' && 'body' || 'head') || github.event_name == 'push' && github.ref_name == 'staging' && 'push-staging' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```

@@ -658,3 +658,207 @@ fn a_body_edit_keeps_the_full_runs_other_failures_and_drops_its_own_gates() {
     let (code, out) = as_pr(&root, "edited", &DONE);
     assert_eq!(code, 0, "a body fix turns the head green: {out}");
 }
+
+#[derive(Clone, Debug, PartialEq)]
+enum Value {
+    Null,
+    Bool(bool),
+    Str(String),
+}
+
+impl Value {
+    fn truthy(&self) -> bool {
+        match self {
+            Value::Null => false,
+            Value::Bool(b) => *b,
+            Value::Str(s) => !s.is_empty(),
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Value::Null => String::new(),
+            Value::Bool(b) => b.to_string(),
+            Value::Str(s) => s.clone(),
+        }
+    }
+}
+
+fn tokens(expr: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = expr.trim_start();
+    while let Some(c) = rest.chars().next() {
+        let len = if c == '\'' {
+            rest[1..].find('\'').expect("closed string") + 2
+        } else if ["==", "&&", "||"].iter().any(|op| rest.starts_with(op)) {
+            2
+        } else if "(),".contains(c) {
+            1
+        } else {
+            rest.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+                .unwrap_or(rest.len())
+        };
+        assert!(len > 0, "unknown token at {rest}");
+        out.push(rest[..len].to_string());
+        rest = rest[len..].trim_start();
+    }
+    out
+}
+
+struct Eval<'a> {
+    tokens: Vec<String>,
+    at: usize,
+    ctx: &'a [(&'a str, &'a str)],
+}
+
+impl Eval<'_> {
+    fn next(&mut self) -> String {
+        self.at += 1;
+        self.tokens[self.at - 1].clone()
+    }
+
+    fn eat(&mut self, token: &str) -> bool {
+        let hit = self.tokens.get(self.at).is_some_and(|t| t == token);
+        self.at += usize::from(hit);
+        hit
+    }
+
+    fn or(&mut self) -> Value {
+        let mut left = self.and();
+        while self.eat("||") {
+            let right = self.and();
+            left = if left.truthy() { left } else { right };
+        }
+        left
+    }
+
+    fn and(&mut self) -> Value {
+        let mut left = self.eq();
+        while self.eat("&&") {
+            let right = self.eq();
+            left = if left.truthy() { right } else { left };
+        }
+        left
+    }
+
+    fn eq(&mut self) -> Value {
+        let left = self.primary();
+        if self.eat("==") {
+            return Value::Bool(left == self.primary());
+        }
+        left
+    }
+
+    fn primary(&mut self) -> Value {
+        let token = self.next();
+        if let Some(text) = token.strip_prefix('\'') {
+            return Value::Str(text.trim_end_matches('\'').to_string());
+        }
+        if self.eat("(") {
+            assert_eq!(token, "format", "only format() is used");
+            let mut args = vec![self.or()];
+            while self.eat(",") {
+                args.push(self.or());
+            }
+            assert!(self.eat(")"), "format( closes");
+            let template = args.remove(0).text();
+            return Value::Str(args.iter().enumerate().fold(template, |s, (i, a)| {
+                s.replace(&format!("{{{i}}}"), &a.text())
+            }));
+        }
+        self.ctx
+            .iter()
+            .find(|(k, _)| *k == token)
+            .map_or(Value::Null, |(_, v)| Value::Str((*v).to_string()))
+    }
+}
+
+fn expand(template: &str, ctx: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("${{") {
+        out.push_str(&rest[..start]);
+        let end = rest.find("}}").expect("closed expression");
+        let mut eval = Eval {
+            tokens: tokens(&rest[start + 3..end]),
+            at: 0,
+            ctx,
+        };
+        out.push_str(&eval.or().text());
+        assert_eq!(eval.at, eval.tokens.len(), "whole expression read");
+        rest = &rest[end + 2..];
+    }
+    out + rest
+}
+
+fn concurrency(path: &str) -> Vec<String> {
+    let text = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(path),
+    )
+    .expect("file");
+    let mut lines = text.lines().skip_while(|l| *l != "concurrency:");
+    let head = lines.next().expect("a concurrency block").to_string();
+    std::iter::once(head)
+        .chain(
+            lines
+                .take_while(|l| l.starts_with("  "))
+                .map(str::to_string),
+        )
+        .collect()
+}
+
+#[test]
+fn staging_pushes_share_one_uncancelled_group_main_and_schedule_run_alone_prs_cancel_the_older_head()
+ {
+    let block = concurrency(".github/workflows/ci.yml");
+    assert_eq!(
+        block,
+        concurrency("docs/workflows.md"),
+        "ci.yml copies the doc"
+    );
+    let field = |key: &str| {
+        block
+            .iter()
+            .find_map(|l| l.trim().strip_prefix(key))
+            .expect("field")
+            .trim()
+            .to_string()
+    };
+    let (group, cancel) = (field("group:"), field("cancel-in-progress:"));
+    let run = |event: &str, ref_name: &str, run_id: &str, action: &str| {
+        let ctx = [
+            ("github.workflow", "ci"),
+            ("github.event_name", event),
+            ("github.ref_name", ref_name),
+            ("github.run_id", run_id),
+            ("github.event.action", action),
+            ("github.event.pull_request.number", "42"),
+        ];
+        (expand(&group, &ctx), expand(&cancel, &ctx))
+    };
+    let staging = run("push", "staging", "101", "");
+    assert_eq!(staging, ("ci-push-staging".into(), "false".into()));
+    assert_eq!(
+        run("push", "staging", "102", ""),
+        staging,
+        "one shared group"
+    );
+    assert_eq!(
+        run("push", "main", "103", ""),
+        ("ci-103".into(), "false".into())
+    );
+    assert_eq!(
+        run("schedule", "staging", "104", ""),
+        ("ci-104".into(), "false".into())
+    );
+    assert_eq!(
+        run("pull_request", "42/merge", "105", "synchronize"),
+        ("ci-pr-42-head".into(), "true".into())
+    );
+    assert_eq!(
+        run("pull_request", "42/merge", "106", "edited"),
+        ("ci-pr-42-body".into(), "true".into())
+    );
+}
