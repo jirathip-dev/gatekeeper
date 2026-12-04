@@ -8,6 +8,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "jirathip-dev/gatekeeper";
+const PACKAGES: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages";
 const KEYS: [(&str, &str); 2] = [
     ("release.pub", include_str!("../../../release.pub")),
     (
@@ -67,16 +68,10 @@ fn signed_commit(dir: &Path, tag: &str) -> Result<String> {
 type Verified = (String, BTreeMap<String, String>);
 
 #[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<Asset>,
-}
-
-#[derive(Deserialize)]
-struct Asset {
+struct Package {
     name: String,
+    version: String,
+    status: String,
 }
 
 fn semver(version: &str) -> Option<[u32; 3]> {
@@ -96,7 +91,7 @@ fn verified(
         fs::remove_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
     }
     fs::create_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
-    let base = format!("https://github.com/{REPO}/releases/download/{tag}");
+    let base = format!("{PACKAGES}/generic/gatekeeper/{version}");
     for name in ["SHA256SUMS", "SHA256SUMS.minisig"] {
         fetch(&format!("{base}/{name}"), &dir.join(name))?;
     }
@@ -104,16 +99,25 @@ fn verified(
     let mut sums = BTreeMap::new();
     for line in list.lines() {
         let (sum, asset) = line.split_once("  ").unwrap_or((line, ""));
+        let path = dir.join(asset);
+        if asset == "run" {
+            fetch(&format!("{base}/{asset}"), &path)?;
+            continue;
+        }
         let Some(target) = asset.strip_prefix("gatekeeper-") else {
             return Ok(Err(Error(format!(
                 "{tag}: SHA256SUMS line `{line}` names no gatekeeper asset"
             ))));
         };
-        let path = dir.join(asset);
         fetch(&format!("{base}/{asset}"), &path)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
             .map_err(|e| Error::at(&path, e))?;
         sums.insert(target.to_owned(), sum.to_owned());
+    }
+    if !dir.join("run").is_file() {
+        return Ok(Err(Error(format!(
+            "{tag}: SHA256SUMS lists no `run`, the wrapper"
+        ))));
     }
     let sha = match signed_commit(&dir, &tag) {
         Ok(sha) => sha,
@@ -137,22 +141,20 @@ fn verified(
 }
 
 fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified)> {
-    let list = scratch.join("releases.json");
+    let list = scratch.join("packages.json");
     fetch(
-        &format!("https://api.github.com/repos/{REPO}/releases"),
+        &format!(
+            "{PACKAGES}?package_type=generic&package_name=gatekeeper&order_by=created_at&sort=desc&per_page=100"
+        ),
         &list,
     )?;
     let text = fs::read_to_string(&list).map_err(|e| Error::at(&list, e))?;
-    let releases: Vec<Release> =
-        serde_json::from_str(&text).map_err(|e| Error(format!("{REPO} releases: {e}")))?;
-    let mut signed: Vec<_> = releases
+    let packages: Vec<Package> =
+        serde_json::from_str(&text).map_err(|e| Error(format!("{PACKAGES}: {e}")))?;
+    let mut signed: Vec<_> = packages
         .iter()
-        .filter(|r| !r.draft && !r.prerelease)
-        .filter(|r| r.assets.iter().any(|a| a.name == "SHA256SUMS.minisig"))
-        .filter_map(|r| {
-            let version = r.tag_name.strip_prefix('v')?;
-            Some((semver(version)?, version))
-        })
+        .filter(|p| p.name == "gatekeeper" && p.status == "default")
+        .filter_map(|p| Some((semver(&p.version)?, p.version.as_str())))
         .collect();
     signed.sort_unstable();
     let mut refused = Vec::new();
@@ -259,9 +261,7 @@ pub fn pin(root: &Path, version: &str, scratch: &Path, cache: &Path) -> Result<V
         (version.to_owned(), verified(version, scratch, &farrier)??)
     };
     let version = version.as_str();
-    let wrapper = scratch.join("run");
-    let raw = format!("https://raw.githubusercontent.com/{REPO}/{sha}/packs/core/files/run");
-    fetch(&raw, &wrapper)?;
+    let wrapper = scratch.join(format!("v{version}/run"));
     let wrapper = fs::read_to_string(&wrapper).map_err(|e| Error::at(&wrapper, e))?;
     let table = pin_table(&text, version, &sums)?;
     let mut said = vec![format!("release v{version}: signature ok, commit {sha}")];

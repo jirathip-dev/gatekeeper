@@ -1,5 +1,5 @@
 use gatekeeper_engine::fetch::{
-    Asset, NodeTool, Package, ToolFile, asset_path, node_path, sha256_hex,
+    Asset, BinaryTool, NodeTool, Package, ToolFile, asset_path, node_path, sha256_hex,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -188,8 +188,9 @@ fn a_built_tools_archive_is_fetched_by_its_pin_and_refused_with_a_wrong_checksum
     assert_eq!(String::from_utf8_lossy(&out.stdout), "built\n");
 }
 
-fn unpinned_build_targets(packs: &Path) -> Vec<String> {
-    let mut unpinned = Vec::new();
+fn built_tools() -> Vec<(PathBuf, BinaryTool)> {
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
+    let mut built = Vec::new();
     for pack in fs::read_dir(packs).expect("packs") {
         let Ok(tools) = fs::read_dir(pack.expect("pack").path().join("tools")) else {
             continue;
@@ -197,25 +198,40 @@ fn unpinned_build_targets(packs: &Path) -> Vec<String> {
         for file in tools {
             let path = file.expect("tool").path();
             let text = fs::read_to_string(&path).expect("tool file");
-            let ToolFile::Binary(tool) = toml::from_str(&text).expect("tool file parses") else {
-                continue;
-            };
-            let Some(build) = tool.build else { continue };
-            unpinned.extend(
-                build
-                    .targets
-                    .iter()
-                    .filter(|t| !tool.asset.contains_key(*t))
-                    .map(|t| format!("{}: {t}", path.display())),
-            );
+            if let ToolFile::Binary(tool) = toml::from_str(&text).expect("tool file parses")
+                && tool.build.is_some()
+            {
+                built.push((path, tool));
+            }
         }
     }
-    unpinned
+    built
 }
 
 #[test]
 fn every_pack_tool_with_a_build_recipe_pins_an_asset_for_each_build_target() {
-    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
-    let unpinned = unpinned_build_targets(&packs);
+    let unpinned: Vec<String> = built_tools()
+        .iter()
+        .flat_map(|(path, tool)| {
+            let targets = &tool.build.as_ref().expect("built").targets;
+            targets
+                .iter()
+                .filter(|t| !tool.asset.contains_key(*t))
+                .map(|t| format!("{}: {t}", path.display()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
     assert!(unpinned.is_empty(), "no [asset.*] pin for: {unpinned:#?}");
+}
+
+#[test]
+fn every_built_tool_downloads_only_from_the_public_gitlab_project() {
+    let gitlab =
+        "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic/tool-";
+    let elsewhere: Vec<String> = built_tools()
+        .iter()
+        .flat_map(|(_, tool)| tool.asset.values().map(|a| a.url.clone()))
+        .filter(|url| !url.starts_with(gitlab))
+        .collect();
+    assert!(elsewhere.is_empty(), "not on GitLab: {elsewhere:#?}");
 }

@@ -1,7 +1,11 @@
 # Versioning and pinning
 
-Releases are tagged `vMAJOR.MINOR.PATCH`. Each one carries the binary per target, `SHA256SUMS` and its minisign
-signature `SHA256SUMS.minisig`, checked against `release.pub`. `[pin]` holds the version and each target's sha256;
+Releases are tagged `vMAJOR.MINOR.PATCH` and published only to the public GitLab project
+`guyjrt/gatekeeper-releases`, each version's files in its generic package registry, downloadable without a token:
+`https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic/gatekeeper/<version>/<file>`. Each
+one carries the binary per target `gatekeeper-<target>`, the wrapper `run`, `SHA256SUMS` and its minisign signature
+`SHA256SUMS.minisig`, checked against `release.pub`. The pinned tools gatekeeper builds sit in the same project under
+`.../packages/generic/tool-<name>-<version>-<key>/1/<file>`, each checked against its sha256 in the pin. `[pin]` holds the version and each target's sha256;
 the wrapper refuses a binary that differs. To bump:
 
 ```

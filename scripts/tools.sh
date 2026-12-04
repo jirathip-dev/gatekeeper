@@ -1,10 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-project=${GITLAB_PROJECT:-guyjrt%2Fgatekeeper}
+project=${GITLAB_PROJECT:-guyjrt%2Fgatekeeper-releases}
 api=https://gitlab.com/api/v4/projects/$project
 host=aarch64-apple-darwin
-sha=$(git rev-parse HEAD)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 for py in python3.14 python3.13 python3.12 python3.11 python3 ''; do
@@ -27,7 +26,7 @@ EOF
 }
 
 published() {
-  curl -fsS -o /dev/null -H @"$dir/auth" "$api/releases/$tag" 2> /dev/null
+  curl -fsS -o /dev/null "$api/packages/generic/$tag/1/SHA256SUMS" 2> /dev/null
 }
 
 : "${GITLAB_TOKEN:?}"
@@ -56,16 +55,9 @@ publish)
     if published; then echo "$tag: published already, never replaced"; continue; fi
     read -r name version bin < "$d/meta"
     (cd "$d" && shasum -a 256 -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
-    links='[]'
     for f in "$d"*.tar.gz "$d"SHA256SUMS; do
-      file=$(basename "$f")
-      url="$api/packages/generic/$tag/1/$file"
-      curl -fsS -o /dev/null -H @"$dir/auth" --upload-file "$f" "$url"
-      links=$(printf '%s' "$links" | jq -c --arg n "$file" --arg u "$url" '. + [{name: $n, url: $u, link_type: "package"}]')
+      curl -fsS -o /dev/null -H @"$dir/auth" --upload-file "$f" "$api/packages/generic/$tag/1/$(basename "$f")"
     done
-    jq -n --arg t "$tag" --arg s "$sha" --argjson l "$links" \
-      '{tag_name: $t, ref: $s, name: $t, description: "built from packs/*/tools at \($s)", assets: {links: $l}}' > "$dir/release.json"
-    curl -fsS -o /dev/null -H @"$dir/auth" -H 'Content-Type: application/json' --data @"$dir/release.json" "$api/releases"
     while read -r sum file; do
       [ "$file" = SHA256SUMS ] && continue
       target=${file#"$name-$version-"}
