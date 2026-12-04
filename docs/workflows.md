@@ -1,6 +1,7 @@
 # Workflows
 
-All are `workflow_call`, called by commit with the tag as a comment.
+All are `workflow_call`, called by commit with the tag as a comment. They are gone after v1.10.1: gatekeeper's own
+CI and releases run as drover pipelines (`.drover/pipelines/`). A caller pinned to v1.10.1 or earlier keeps them.
 
 | Workflow | What it does | Inputs |
 |---|---|---|

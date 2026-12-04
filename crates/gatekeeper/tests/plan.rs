@@ -812,12 +812,7 @@ fn concurrency(path: &str) -> Vec<String> {
 #[test]
 fn staging_pushes_share_one_uncancelled_group_main_and_schedule_run_alone_prs_cancel_the_older_head()
  {
-    let block = concurrency(".github/workflows/ci.yml");
-    assert_eq!(
-        block,
-        concurrency("docs/workflows.md"),
-        "ci.yml copies the doc"
-    );
+    let block = concurrency("docs/workflows.md");
     let field = |key: &str| {
         block
             .iter()

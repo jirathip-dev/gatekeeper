@@ -1,0 +1,26 @@
+on = ["merge"]
+branch = ["main"]
+
+[[step]]
+name = "build"
+needs = ["mac"]
+timeout = "45m"
+run = "scripts/release.sh build"
+
+[[step]]
+name = "sign"
+needs = ["mac"]
+heavy = false
+timeout = "60m"
+secrets = ["MACOS_CERT_P12", "MACOS_CERT_PASSWORD", "ASC_API_KEY_P8", "ASC_API_KEY_ID", "ASC_API_ISSUER_ID", "RELEASE_SIGNING_KEY"]
+run = "scripts/release.sh sign"
+keep = ["dist/*"]
+
+[[step]]
+name = "publish"
+needs = ["mac"]
+approve = true
+heavy = false
+timeout = "15m"
+secrets = ["GITLAB_TOKEN"]
+run = "scripts/release.sh publish"

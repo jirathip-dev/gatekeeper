@@ -1,0 +1,19 @@
+on = ["merge"]
+branch = ["main"]
+
+[[step]]
+name = "build"
+needs = ["mac"]
+timeout = "90m"
+secrets = ["GITLAB_TOKEN"]
+run = "scripts/tools.sh build"
+keep = ["dist/**"]
+
+[[step]]
+name = "publish"
+needs = ["mac"]
+approve = true
+heavy = false
+timeout = "15m"
+secrets = ["GITLAB_TOKEN"]
+run = "scripts/tools.sh publish"

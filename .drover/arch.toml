@@ -1,7 +1,7 @@
 generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs", "crates/gatekeeper/tests/check/main.rs"]
 generate = "sh scripts/gen.sh"
 frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**", "crates/gatekeeper/tests/check/check.rs"]
-shared = ["crates/gatekeeper-engine/src/run.rs", "Cargo.toml", ".drover/arch.toml", ".gatekeeper/config.toml", ".github/workflows/gates.yml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/src/run/gate.rs", "crates/gatekeeper-model/src/config.rs", "crates/gatekeeper-model/src/gate.rs", "crates/gatekeeper-model/src/report.rs"]
+shared = ["crates/gatekeeper-engine/src/run.rs", "Cargo.toml", ".drover/arch.toml", ".gatekeeper/config.toml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/src/run/gate.rs", "crates/gatekeeper-model/src/config.rs", "crates/gatekeeper-model/src/gate.rs", "crates/gatekeeper-model/src/report.rs"]
 
 [[collect]]
 dir = "crates/gatekeeper/src/cmd"
@@ -103,24 +103,9 @@ except = ["crates/gatekeeper-engine/src/runner.rs"]
 reason = "start processes through the engine's runner"
 
 [[ban]]
-pattern = "cargo "
-paths = [".github/workflows/gates.yml"]
-reason = "a gate runs through gatekeeper check; the workflow only provisions"
-
-[[ban]]
-pattern = "secrets: inherit"
-paths = [".github/workflows/**"]
-reason = "a workflow names each secret it reads"
-
-[[ban]]
 pattern = "env::var"
 paths = ["crates/gatekeeper-engine/src/**", "crates/gatekeeper-model/src/**"]
 reason = "the cli reads the environment once and passes typed values"
-
-[[ban]]
-pattern = "github.event_name"
-paths = [".github/workflows/gates.yml"]
-reason = "ci plan decides which runs read and write the result cache; the workflow only moves the folder"
 
 [[ban]]
 pattern = "runner::"
@@ -192,10 +177,6 @@ max_file_lines = 300
 [[size]]
 paths = ["crates/gatekeeper-model/src/gate.rs"]
 max_file_lines = 320
-
-[[size]]
-paths = [".github/workflows/gates.yml"]
-max_file_lines = 350
 
 [comments]
 policy = "strict"
