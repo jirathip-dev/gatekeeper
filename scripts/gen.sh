@@ -4,6 +4,18 @@ cd "$(dirname "$0")/.."
 
 cargo update --workspace --offline --quiet
 
+version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+zeros=0000000000000000000000000000000000000000000000000000000000000000
+cat > packs/core/fixtures/ratchet/list-grew-with-pin-moved/.gatekeeper/config.toml <<EOF
+packs = ["core"]
+integration = "main"
+
+[pin]
+version = "$version"
+aarch64-apple-darwin = "$zeros"
+x86_64-unknown-linux-gnu = "$zeros"
+EOF
+
 names() {
     for f in "$1"/*.rs; do
         n=$(basename "$f" .rs)

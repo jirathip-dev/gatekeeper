@@ -1,7 +1,7 @@
-generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs", "crates/gatekeeper/tests/check/main.rs"]
+generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs", "crates/gatekeeper/tests/check/main.rs", "packs/core/fixtures/ratchet/list-grew-with-pin-moved/.gatekeeper/config.toml"]
 generate = "sh scripts/gen.sh"
 frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**", "crates/gatekeeper/tests/check/check.rs"]
-shared = ["crates/gatekeeper-engine/src/run.rs", "Cargo.toml", ".drover/arch.toml", ".gatekeeper/config.toml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/src/run/gate.rs", "crates/gatekeeper-model/src/config.rs", "crates/gatekeeper-model/src/gate.rs", "crates/gatekeeper-model/src/report.rs"]
+shared = ["crates/gatekeeper-engine/src/run.rs", "Cargo.toml", ".drover/arch.toml", ".gatekeeper/config.toml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/src/run/gate.rs", "crates/gatekeeper-model/src/config.rs", "crates/gatekeeper-model/src/gate.rs", "crates/gatekeeper-model/src/report.rs", "crates/gatekeeper-engine/src/health/timed.rs", "crates/gatekeeper-engine/src/run/cx.rs", "crates/gatekeeper/src/cli.rs"]
 
 [[collect]]
 dir = "crates/gatekeeper/src/cmd"
@@ -171,12 +171,16 @@ paths = ["crates/gatekeeper-engine/src/run/gate.rs"]
 max_file_lines = 180
 
 [[size]]
-paths = [".drover/arch.toml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-model/src/report.rs"]
+paths = [".drover/arch.toml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-model/src/report.rs", "crates/gatekeeper-engine/src/health/timed.rs", "crates/gatekeeper/src/cli.rs"]
 max_file_lines = 300
 
 [[size]]
 paths = ["crates/gatekeeper-model/src/gate.rs"]
 max_file_lines = 320
+
+[[size]]
+paths = ["crates/gatekeeper-engine/src/run/cx.rs"]
+max_file_lines = 200
 
 [comments]
 policy = "strict"
