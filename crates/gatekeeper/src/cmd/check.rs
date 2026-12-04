@@ -38,6 +38,18 @@ fn notes(gate: &Gate, r: &GateReport) -> Vec<String> {
     notes.chain(cache_lines(r)).collect()
 }
 
+fn remedy(gate: &Gate, r: &GateReport) -> String {
+    match r.outcome {
+        Outcome::OverBudget => format!(
+            "      over: it passed but ran past its {}s budget: raise `\"{}\" = <secs>` under [budgets] in {}",
+            r.budget.0,
+            r.id,
+            config::PATH
+        ),
+        _ => format!("      fix: {}", gate.fix),
+    }
+}
+
 fn show(root: &Path, gate: &Gate, r: &GateReport) {
     let word = r.outcome.word();
     match &r.outcome {
@@ -88,7 +100,7 @@ fn show(root: &Path, gate: &Gate, r: &GateReport) {
                 for line in tail(root, &r.log) {
                     say(&format!("      {line}"));
                 }
-                say(&format!("      fix: {}", gate.fix));
+                say(&remedy(gate, r));
                 say(&format!(
                     "      log: {}   rerun: ./.gatekeeper/run check --gate {}",
                     r.log, r.id

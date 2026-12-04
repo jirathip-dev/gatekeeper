@@ -133,7 +133,7 @@ pub fn body_edit() -> bool {
             == Some("edited")
 }
 
-/// The host kind, from the runner's environment: a GitHub-hosted runner, a self-hosted one, or a lane's host.
+/// The host kind, from the runner's environment: a GitHub-hosted runner, a self-hosted one, or a lane's host; only a pull request's run is warm.
 pub fn host() -> Host {
     if var("GITHUB_ACTIONS") != "true" {
         return Host::Lane;
@@ -142,7 +142,8 @@ pub fn host() -> Host {
         return Host::SelfHosted;
     }
     Host::GithubHosted {
-        warm_cache: var("GATEKEEPER_CACHE_HIT") == "true",
+        warm_cache: var("GATEKEEPER_CACHE_HIT") == "true"
+            && matches!(event(), Event::PullRequest { .. }),
     }
 }
 

@@ -35,5 +35,7 @@ A `projects` gate run unsharded keeps one record per project, so a change reruns
 sharded job keeps one record for its whole set. Never cached: `cache = false`, a gate that reads the base or the
 PR body, keeps files, or has a `run` step with no `setup` or `versions`.
 
-**Budgets.** A gate over its `budget_secs` fails only on a GitHub-hosted runner with a warm cache; elsewhere it is
-marked `slow` and passes. A repo may override one in `[budgets]` (`"rust/clippy" = 240`).
+**Budgets.** A gate over its `budget_secs` fails only on a pull request's run on a GitHub-hosted runner with a warm
+cache; a push or schedule run (its tool caches start cold), a self-hosted runner and a lane's host mark it `slow` and
+pass. An over-budget fail prints the budget and the `[budgets]` key to raise, never the gate's fix line. A repo may
+override one in `[budgets]` (`"rust/clippy" = 240`).
