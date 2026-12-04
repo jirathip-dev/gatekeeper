@@ -1,4 +1,4 @@
-host = { kind = "self-hosted" }
+host = { kind = "ci", warm_cache = false }
 jobs = ["local"]
 outcomes = { "local/bench" = "ok" }
 logs = { "local/bench" = "host ci" }

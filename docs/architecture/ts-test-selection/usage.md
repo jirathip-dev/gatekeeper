@@ -11,7 +11,7 @@ about = "unit tests this change can reach"
 fix = "fix the failing test the log names"
 budget_secs = 300
 setup = ["node"]
-shards = { hosted = 4, self-hosted = 2 }
+shards = 4
 run = "pnpm vitest run --reporter=default --reporter=json --outputFile={report} {files}"
 
 [select]                              # the table turns per-file selection on for this gate

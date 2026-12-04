@@ -1,4 +1,4 @@
-host = { kind = "github-hosted", warm_cache = true }
+host = { kind = "ci", warm_cache = true }
 leg = "a-seed"
 after_reports = true
 jobs = ["a-seed"]

@@ -17,7 +17,8 @@ With `[cache]` in `.gatekeeper/config.toml` a gate whose inputs already passed p
 A rerun of a cached pass that fails now prints `cached pass does not hold`: the gate reads a file it does not declare; add it to the gate's `paths` or set `cache = false`.
 `--no-cache` runs and records nothing.
 A `projects` gate keeps one record per project, over that project, every project it needs and every file outside all projects that `[scope] ignore` keeps: a change reruns the projects it reaches, and the row says how many ran and how many were cached.
-A sharded CI job keeps one record for its whole set of projects and is cached only while that set and its files are unchanged.
+A sharded job keeps one record for its whole set of projects and is cached only while that set and its files are unchanged.
+A lane reads and writes this host's records; `check --ci --pr N --results DIR` reads the `integration` and `pr-N` records in `DIR` and writes `pr-N`, `check --ci --push <integration> --results DIR` writes `integration`, and any other `--ci` run has the cache off.
 
 Pin bump (drover files it when `./.gatekeeper/run pin --outdated` exits 1): run `./.gatekeeper/run pin latest`, then `./.gatekeeper/run check`; fix each new finding where the fix is in reach, else run `./.gatekeeper/run baseline <pack>/<gate>` for it (a PR that moves `[pin]` may grow a baseline, see `core/ratchet`); never add an `[off]` line without its reason.
 
@@ -36,8 +37,7 @@ Why did a test run, or not?
 That file names each selected file with every rule that selected it: `closure` (vitest lists its imports reaching a changed file), `always`, `reads` (its code names a changed file's path or basename, or it walks that file's project or a directory above it), `names-project`, `widened` (a deleted file's project or import specifier).
 Rerun a failing test with the same command: the same tree and base select the same files.
 A selection that cannot be computed fails the gate with its `.select.log`; it never runs fewer tests.
-A sharded `[select]` gate writes vitest's JSON report to `{report}`; each CI shard selects the same list and runs its slice, split by the times the last push to the integration branch recorded.
-`ci done` fails a gate whose shards selected different lists (rerun all jobs), and a shard no file fell into prints `skip` and passes.
+A `[select]` gate with `shards = N` writes vitest's JSON report to `{report}`; each shard selects the same list and runs its slice, split by the times in `check --timings DIR` (`<pack>-<gate>.json`), and a shard no file fell into prints `skip` and passes.
 `./.gatekeeper/run replay --gate <pack>/<gate> --runs runs.jsonl --other '<cmd> {base}'` measures it against another selector: each line of `runs.jsonl` is `{"pr", "base", "head", "failed"}`, both select in a scratch worktree of the head, and it prints per run the counts, the files only one chose and each missed failure, then the totals, into `target/gatekeeper/replay/`; it exits 1 when gatekeeper missed a failure.
 
 A repo's own test gate with `[timed]` names its `runner` (`nextest` or `vitest`) and the `junit` file its `run` line leaves; the line carries `{only}`, empty on the first run and the runner's own filter on a rerun.
@@ -46,13 +46,13 @@ The tests a change touches run three times; runs that differ are a `flaky` findi
 The slow list is the gate's baseline file, `.gatekeeper/baseline/local-<gate>.txt`, written by `./.gatekeeper/run baseline local/<gate>`; it only shrinks, and a listed test under half the budget fails the gate until the same command drops it.
 A test that failed, then passed on a rerun on the integration branch gets an entry in `ci/tests/flaky.d/<slug>.toml` (`test`, `since`, `sha`, `issue`): for 7 days its failures are warnings, then `core/test-health` fails until the test is fixed or deleted and the entry with it.
 A gate with `[coverage]` (`tool` is `llvm-cov` or `vitest`, `summary` the file its line leaves) gives `needs = ["coverage"]`: CI runs it, and it fails more than 0.1 point under the integration branch's number. A deliberate drop is a file in `ci/tests/coverage.d/<date>-<gate>-<floor>.toml` (`gate`, `floor`, `why`) whose commit carries a `Coverage:` trailer.
-`[tests] soak` names whole test files that run only in a gate with `when = "nightly"`, on the workflow's schedule event; a soak file's test in a timed gate's JUnit file fails that gate.
+`[tests] soak` names whole test files that run only in a gate with `when = "nightly"`, in a `check --nightly` run; a soak file's test in a timed gate's JUnit file fails that gate.
 `[tests] test`, `src` and `exclude` override which lines `core/test-health` counts as test and as src.
 
-A lane's check never asserts a time: perf, soak, bench and wall-clock limits are CI's.
+A run is `lane` unless the caller passes `check --ci`; a lane never asserts a time (perf, soak, bench and wall-clock limits are CI's), and a gate over its `budget_secs` fails only in a `--ci` run whose `target/` held an earlier run's output (a warm cache): a cold `--ci` run and a lane print `slow`.
 A gate that measures time gives `needs = ["quiet-host"]`: a lane's host skips it with `CI only on a lane's host: needs a quiet host`, and CI runs it.
 A test inside an ordinary gate reads `GATEKEEPER_HOST`, `lane` or `ci`: on `lane` it asserts the outcome and prints the time, on `ci` it asserts the limit too.
-A gate's `run` that reads `CI` or `GITHUB_ACTIONS` to skip itself is a config error: use `needs = ["quiet-host"]`.
+A gate's `run` that reads `CI` or `GITHUB_ACTIONS` to skip itself is a config error: use `needs = ["quiet-host"]`, or read the host kind from `GATEKEEPER_HOST`.
 
 ## Packs
 
@@ -64,7 +64,7 @@ A gate's `run` that reads `CI` or `GITHUB_ACTIONS` to skip itself is a config er
 
 ## Pinned tools
 
-A gate's `run` line names one as `{tool:<name>}`: gatekeeper fetches it by version, checks its sha256 and puts the cached path there, on a lane's host and on a runner alike. A tool with no upstream binary is built once per version by gatekeeper's `tools` workflow; never build it from source in a repo's CI.
+A gate's `run` line names one as `{tool:<name>}`: gatekeeper fetches it by version, checks its sha256 and puts the cached path there, on a lane's host and in CI alike. A tool with no upstream binary is built once per version by gatekeeper's `tools` pipeline; never build it from source in a repo's CI.
 
 - `actionlint` 1.7.12
 - `farrier` git-04d7a80, built by gatekeeper for x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, aarch64-apple-darwin (`bin/farrier`)

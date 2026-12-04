@@ -35,7 +35,7 @@ skill/gatekeeper/            generated from the gate files
 | `gatekeeper` (cli) | engine, model | starting a process or a download itself |
 | `packs/**` | nothing: data and scripts only | Rust code; a path into another pack |
 | the wrapper | `curl`, a sha256 tool, the cache, `cargo build` under `pin = "checkout"` | any gate; any decision but which binary to run |
-| `.github/workflows/gates.yml` | the consumer's `.gatekeeper/run` (`ci plan`, `check`, `ci done`), toolchain setup actions, artifact upload and download | any gate command (`cargo`, `tsc`, `swift`, a linter) |
+| `.github/workflows/gates.yml` | the consumer's `.gatekeeper/run`, toolchain setup actions, artifact upload and download | any gate command (`cargo`, `tsc`, `swift`, a linter) |
 | `.github/workflows/release.yml` | `gatekeeper release sign`, the pinned `farrier` and signing tool, the GitHub release | publishing before the checker passed; adding an asset after |
 | a consumer repo | the wrapper's verbs; the four workflows by commit sha, secrets by name | a copy of a pack file; a CI step beside the gates job; `secrets: inherit` |
 
@@ -75,7 +75,7 @@ stateDiagram-v2
     Planned --> Running
     Running --> Passed: every step exits 0
     Running --> Failed: a step exits non-zero / a tool is missing / killed at 5x its budget
-    Running --> OverBudget: passed, but over its budget on a GitHub-hosted runner with a warm cache
+    Running --> OverBudget: passed, but over its budget in a check --ci run with a warm cache
     Passed --> [*]
     Failed --> [*]
     OverBudget --> [*]
@@ -87,8 +87,8 @@ stateDiagram-v2
   mean a green CI. Queue such issues to a host of that platform.
 - The one planned gap is `Skip::CiOnly(Containers)`: a lane's hook refuses containers, so the pgTAP gate and a
   monorepo's database legs run in CI only (the owner's decision).
-- The budget fails a gate only where times are comparable: a GitHub-hosted runner with a warm cache. A self-hosted
-  runner, a cold cache and a lane's host mark the gate `slow` and pass it.
+- The budget fails a gate only where times are comparable: a `check --ci` run with a warm cache. A cold `--ci`
+  run and a lane's host mark the gate `slow` and pass it.
 - A gate's kept files are collected after its last step, pass or fail.
 
 ## Which gatekeeper runs (the wrapper)

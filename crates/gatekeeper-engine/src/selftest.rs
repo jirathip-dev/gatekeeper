@@ -41,8 +41,9 @@ fn commit(dir: &Path, message: &str) -> Result<String> {
         .to_owned())
 }
 
-pub(crate) const CASE_META: [&str; 9] = [
+pub(crate) const CASE_META: [&str; 10] = [
     "body",
+    "branch",
     "checks.json",
     "env",
     "expect",
@@ -126,6 +127,9 @@ pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> R
         )?;
         pr_body = write_body(&prefix, (&base, &head), &dir.with_extension("body"))?;
         names = packs::text(&format!("{prefix}names"));
+        if let Some(branch) = packs::text(&format!("{prefix}branch")) {
+            runner::ok("git", &["checkout", "-q", "-B", branch.trim()], &dir)?;
+        }
         release = packs::text(&format!("{prefix}release")).is_some();
         prefixes.push(prefix);
     }
@@ -147,6 +151,7 @@ pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> R
     };
     let mut cx = RunCtx::lane(&dir, &bench.cache);
     cx.facts = Facts::read(&given, SystemTime::now()).map_err(Error)?;
+    cx.facts.head_ref = run::head_ref(&dir);
     cx.config = config.unwrap_or_default();
     cx.base = Some(base);
     cx.pr_body = pr_body;

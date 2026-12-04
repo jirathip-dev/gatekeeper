@@ -72,7 +72,6 @@ fn results(root: &Path) -> Results {
         config,
         now: 1_795_000_000,
         salt: "0".into(),
-        run: None,
         ident: Ident {
             engine: "e".into(),
             platform: "t os".into(),

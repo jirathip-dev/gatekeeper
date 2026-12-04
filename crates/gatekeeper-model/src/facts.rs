@@ -9,7 +9,7 @@ pub struct Facts {
     pub names: Option<PrivateNames>,
     /// `GATEKEEPER_HEAD`: the PR's head sha.
     pub head: Option<String>,
-    /// `GITHUB_HEAD_REF`: the PR's head branch.
+    /// The checked-out branch, from git; `None` on a detached head.
     pub head_ref: Option<String>,
     /// `GATEKEEPER_TODAY`, else the day of `now`, in UTC.
     pub today: Date,
@@ -29,7 +29,7 @@ impl Facts {
         Ok(Facts {
             names: var("DROVER_PRIVATE_NAMES").and_then(|t| PrivateNames::parse(&t)),
             head: given("GATEKEEPER_HEAD"),
-            head_ref: given("GITHUB_HEAD_REF"),
+            head_ref: None,
             today,
         })
     }

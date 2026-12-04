@@ -13,7 +13,7 @@ edit above one changes nothing. No key removes a default path; the way out is `[
 | `also` | more docs, beside the defaults |
 | `skip` | backticked spans that are not read |
 | `watch` | source files whose added or removed keys need a changed doc line (or `no doc: <why>` in the PR body) |
-| `watch_skip_heads` | PR head branches (`GITHUB_HEAD_REF`) whose PRs skip only the `watch` check, as `["release/*"]` for release PRs whose changes passed it on the way in; the run note says so |
+| `watch_skip_heads` | Head branches (the checked-out branch, from git) whose runs skip only the `watch` check, as `["release/*"]` for release PRs whose changes passed it on the way in; the run note says so |
 | `generated` | more agent text that must be listed as generated |
 | `[docs.records]` | `glob = "reason"`: more records, links only |
 | `[docs.written]` | `glob = "reason"`: agent text written by hand |

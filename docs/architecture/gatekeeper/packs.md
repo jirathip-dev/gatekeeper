@@ -1,8 +1,8 @@
 # gatekeeper: the packs (#1)
 
 Each gate lists what it runs, the fixture cases that prove it fails, and its budget in seconds. A budget is the
-gate's own wall time. It fails a gate only on a GitHub-hosted runner with a warm cache; a self-hosted runner, a
-cold cache and a lane's host report the time and pass. Setup (checkout, toolchain, cache restore, the fetch) is
+gate's own wall time. It fails a gate only in a `check --ci` run with a warm cache; a cold `--ci` run and a lane's
+host report the time and pass. Setup (checkout, toolchain, cache restore, the fetch) is
 not in a gate's time: it is measured per job and shown in the same table, with no budget.
 
 The numbers start from today's CI (clippy 3 s in swag, 18 s in blocks, 19 s in shed; arch-check 8 s in shed, 34 s
@@ -107,10 +107,10 @@ Not gates, so they are test cases of the engine, one folder each under `crates/g
 | What | Cases |
 |---|---|
 | kept files (G4) | `kept-on-pass`, `kept-on-fail`, `glob-matches-nothing` (reported, not a failure) |
-| budget mode (G1) | `over-budget-hosted-warm` fails; `over-budget-self-hosted`, `over-budget-cold`, `over-budget-lane` pass as `slow` |
+| budget mode (G1) | `over-budget-ci-warm` fails; `over-budget-ci-cold`, `over-budget-lane` pass as `slow` |
 | affected projects (G10) | `affected/`: `leaf-changed`, `dependency-changed`, `file-outside-every-project` (widens), `ignored-file`, `no-base` (widens), `forced-full` |
 | workspace readers (G10) | `graph/`: `cargo`, `pnpm`, `swiftpm`, each a small workspace and the graph it must read |
-| shards and legs (G10) | `plan/`: `shard-report-missing` fails `done`; `lane-plans-one-shard`; `after-leg-waits`; `after-leg-skipped-when-first-fails`; `quiet-host-skipped-on-a-lane`; in CI, `quiet-host-runs-in-ci`, `after-leg-receives-kept-files` and `after-leg-skipped-without-a-report` |
+| shards and legs (G10) | `plan/`: `shard-report-missing` fails `done`; `lane-plans-every-shard`; `after-leg-waits`; `after-leg-skipped-when-first-fails`; `quiet-host-skipped-on-a-lane`; in CI, `quiet-host-runs-in-ci`, `after-leg-receives-kept-files` and `after-leg-skipped-without-a-report` |
 
 ## The engine's own budget
 

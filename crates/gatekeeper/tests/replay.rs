@@ -85,13 +85,7 @@ fn gk(root: &Path, args: &[&str]) -> (i32, String) {
     cmd.args(args)
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join("cache"));
-    for var in [
-        "GITHUB_ACTIONS",
-        "RUNNER_ENVIRONMENT",
-        "GATEKEEPER_JOB_START",
-    ] {
-        cmd.env_remove(var);
-    }
+    cmd.env_remove("GATEKEEPER_JOB_START");
     let out = cmd.output().expect("gatekeeper runs");
     let text =
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);

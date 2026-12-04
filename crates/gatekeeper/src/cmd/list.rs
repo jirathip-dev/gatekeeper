@@ -2,18 +2,17 @@ use crate::cli::{self, Args, say};
 use gatekeeper_engine::cache::key::{self, Keyed};
 use gatekeeper_engine::cache::{self, Ident, inputs};
 use gatekeeper_engine::{Error, config, plan};
-use gatekeeper_model::{Decision, Plan};
+use gatekeeper_model::{Decision, Host, Plan};
 use std::process::ExitCode;
 
 fn planned(args: &Args) -> Result<(Plan, Vec<String>), Error> {
     let root = cli::root()?;
     let config = config::load(&root)?;
-    let host = cli::host();
-    let plan = plan::repo(&config, &root, &|_| host, &args.filter()?)?;
+    let plan = plan::repo(&config, &root, &|_| Host::Lane, &args.filter()?)?;
     let mut keys = Vec::new();
     if config.cache.is_some() {
         let (ident, inputs) = (
-            Ident::current(&root, None, &config::tools(&config, &root)),
+            Ident::current(&root, &config::tools(&config, &root)),
             inputs::read(&root)?,
         );
         let ws = &plan.workspace;

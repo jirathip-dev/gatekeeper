@@ -29,7 +29,6 @@ fn run(root: &Path, bin: &str, args: &[&str]) -> (i32, String) {
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join("cache"))
         .env("GATEKEEPER_TODAY", "2026-12-09")
-        .env_remove("GITHUB_ACTIONS")
         .output()
         .expect("runs");
     let text =

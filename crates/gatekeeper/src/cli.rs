@@ -1,12 +1,11 @@
 use gatekeeper_engine::Error;
 use gatekeeper_engine::cache::{self, Ident, Results};
 use gatekeeper_model::{
-    CacheMode, Config, Event, Facts, Filter, GateId, Host, Off, PackId, RepoRun, RunRef, Shard,
-    Trigger, When,
+    CacheMode, Config, Event, Facts, Filter, GateId, Host, Off, PackId, Shard, Trigger, When,
 };
 use std::env;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
@@ -94,10 +93,41 @@ impl Args {
             leg: self.value("--leg").map(str::to_owned),
             shard,
             trigger: Trigger::default(),
-            repo: repo_run(),
-            when: when(),
-            body_edit: body_edit(),
+            when: if self.has("--nightly") {
+                When::Nightly
+            } else {
+                When::Always
+            },
         })
+    }
+
+    /// `ci` with `--ci`, warm when an earlier run's out folder is under `target/`; else a lane's, whatever the environment says.
+    pub fn host(&self, root: &Path) -> Host {
+        if self.has("--ci") {
+            Host::Ci {
+                warm_cache: gatekeeper_engine::run::out_dir(root).is_dir(),
+            }
+        } else {
+            Host::Lane
+        }
+    }
+
+    /// Which run this is: a lane's, or with `--ci` a pull request's (`--pr N`), a push's (`--push BRANCH`) or another.
+    pub fn event(&self) -> Result<Event, Error> {
+        let pr = self.value("--pr").map(|n| {
+            n.parse()
+                .map_err(|_| Error(format!("--pr {n}: a pull request number")))
+        });
+        match (self.has("--ci"), pr.transpose()?, self.value("--push")) {
+            (false, None, None) => Ok(Event::Lane),
+            (false, ..) => Err(Error("--pr and --push need --ci".into())),
+            (true, Some(_), Some(_)) => Err(Error("give --pr or --push, not both".into())),
+            (true, Some(number), None) => Ok(Event::PullRequest { number }),
+            (true, None, Some(branch)) => Ok(Event::Push {
+                branch: branch.to_owned(),
+            }),
+            (true, None, None) => Ok(Event::Other),
+        }
     }
 }
 
@@ -109,42 +139,11 @@ fn var(name: &str) -> String {
     env::var(name).unwrap_or_default()
 }
 
-/// What the process environment says, read once.
-pub fn facts() -> Result<Facts, Error> {
-    Facts::read(&|name| env::var(name).ok(), SystemTime::now()).map_err(Error)
-}
-
-/// `Nightly` on the workflow's schedule event: only nightly gates run.
-pub fn when() -> When {
-    let schedule = var("GITHUB_ACTIONS") == "true" && var("GITHUB_EVENT_NAME") == "schedule";
-    if schedule {
-        When::Nightly
-    } else {
-        When::Always
-    }
-}
-
-/// A pull request run for a title or body edit: the head is the one a full run already checks.
-pub fn body_edit() -> bool {
-    matches!(event(), Event::PullRequest { .. })
-        && payload()
-            .pointer("/action")
-            .and_then(serde_json::Value::as_str)
-            == Some("edited")
-}
-
-/// The host kind, from the runner's environment: a GitHub-hosted runner, a self-hosted one, or a lane's host; only a pull request's run is warm.
-pub fn host() -> Host {
-    if var("GITHUB_ACTIONS") != "true" {
-        return Host::Lane;
-    }
-    if var("RUNNER_ENVIRONMENT") == "self-hosted" {
-        return Host::SelfHosted;
-    }
-    Host::GithubHosted {
-        warm_cache: var("GATEKEEPER_CACHE_HIT") == "true"
-            && matches!(event(), Event::PullRequest { .. }),
-    }
+/// What the process environment says, read once, and the checked-out branch from git.
+pub fn facts(root: &Path) -> Result<Facts, Error> {
+    let mut facts = Facts::read(&|name| env::var(name).ok(), SystemTime::now()).map_err(Error)?;
+    facts.head_ref = gatekeeper_engine::run::head_ref(root);
+    Ok(facts)
 }
 
 /// When the job started: `GATEKEEPER_JOB_START`, epoch seconds, stamped by the job's first step or the wrapper.
@@ -161,63 +160,13 @@ pub fn cache() -> PathBuf {
     base.join("gatekeeper")
 }
 
-fn payload() -> serde_json::Value {
-    let text = std::fs::read_to_string(var("GITHUB_EVENT_PATH")).unwrap_or_default();
-    serde_json::from_str(&text).unwrap_or_default()
-}
-
-/// A push run's `before` sha from its payload; `None` for any other run.
-pub fn pushed_before() -> Option<String> {
-    let Event::Push { .. } = event() else {
-        return None;
-    };
-    let before = payload().pointer("/before")?.as_str()?.to_owned();
-    Some(before).filter(|b| !b.is_empty() && b.bytes().all(|c| c.is_ascii_hexdigit()))
-}
-
-/// A private repo's run, a fork's pull request, or the repo's own: a lane's host is its own.
-pub fn repo_run() -> RepoRun {
-    let private = payload().pointer("/repository/private") == Some(&serde_json::Value::Bool(true));
-    match event() {
-        _ if private => RepoRun::Private,
-        Event::PullRequest { fork: true, .. } => RepoRun::Fork,
-        _ => RepoRun::Own,
-    }
-}
-
-/// Which run this is: a lane's, or the GitHub event; a pull request whose head repo is unknown counts as a fork.
-pub fn event() -> Event {
-    if var("GITHUB_ACTIONS") != "true" {
-        return Event::Lane;
-    }
-    match var("GITHUB_EVENT_NAME").as_str() {
-        "pull_request" => {
-            let gh_ref = var("GITHUB_REF");
-            let number = gh_ref
-                .strip_prefix("refs/pull/")
-                .and_then(|r| r.split('/').next());
-            let Some(number) = number.and_then(|n| n.parse().ok()) else {
-                return Event::Other;
-            };
-            let payload = payload();
-            let head = payload.pointer("/pull_request/head/repo/full_name");
-            let fork = head.and_then(serde_json::Value::as_str) != Some(&var("GITHUB_REPOSITORY"));
-            Event::PullRequest { number, fork }
-        }
-        "push" => Event::Push {
-            branch: var("GITHUB_REF_NAME"),
-        },
-        _ => Event::Other,
-    }
-}
-
 /// The run's cache mode, and with it on, where records live and what proves a pass: `--results` in CI, the host folder on a lane.
 pub fn results(
     config: &Config,
     args: &Args,
-    root: &std::path::Path,
+    root: &Path,
 ) -> Result<(CacheMode, Option<Results>), Error> {
-    let event = event();
+    let event = args.event()?;
     let (full, off) = (args.has("--all"), args.has("--no-cache"));
     let mode = cache::mode(
         config.cache.as_ref(),
@@ -236,13 +185,6 @@ pub fn results(
     };
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let now = now.map_or(0, |d| d.as_secs());
-    let run = var("GITHUB_RUN_ID").parse().ok().map(|run| RunRef {
-        repo: var("GITHUB_REPOSITORY"),
-        run,
-        attempt: var("GITHUB_RUN_ATTEMPT").parse().unwrap_or(1),
-    });
-    let image = env::var("ImageOS").ok();
-    let os = image.map(|i| format!("{i} {}", var("ImageVersion")));
     let results = Results {
         store,
         read: read.clone(),
@@ -250,8 +192,7 @@ pub fn results(
         config: cfg.clone(),
         now,
         salt: (now / 60).to_string(),
-        run,
-        ident: Ident::current(root, os, &gatekeeper_engine::config::tools(config, root)),
+        ident: Ident::current(root, &gatekeeper_engine::config::tools(config, root)),
         inputs: cache::inputs::read(root)?,
     };
     Ok((mode, Some(results)))

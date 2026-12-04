@@ -4,4 +4,4 @@ budget_secs = 600
 platform = "macos"
 leg = "macos"
 setup = ["rust"]
-run = "swift build --package-path packs/swift/anti-slop --scratch-path target/anti-slop && ./.gatekeeper/run selftest --pack swift"
+run = "swift build --package-path packs/swift/anti-slop --scratch-path target/anti-slop && ./.gatekeeper/run selftest --pack swift $([ \"$GATEKEEPER_HOST\" = ci ] && echo --ci)"

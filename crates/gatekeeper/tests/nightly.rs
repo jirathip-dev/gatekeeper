@@ -18,28 +18,13 @@ fn repo(name: &str) -> PathBuf {
     root
 }
 
-fn check(root: &Path, event: Option<&str>) -> String {
+fn check(root: &Path, flags: &[&str]) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_gatekeeper"));
     cmd.arg("check")
+        .args(flags)
         .current_dir(root)
-        .env("XDG_CACHE_HOME", root.join("cache"));
-    for var in [
-        "GITHUB_ACTIONS",
-        "GITHUB_EVENT_NAME",
-        "GITHUB_EVENT_PATH",
-        "GITHUB_REF",
-        "RUNNER_ENVIRONMENT",
-        "GATEKEEPER_CACHE_HIT",
-        "GATEKEEPER_JOB_START",
-    ] {
-        cmd.env_remove(var);
-    }
-    if let Some(event) = event {
-        cmd.env("GITHUB_ACTIONS", "true")
-            .env("RUNNER_ENVIRONMENT", "github-hosted")
-            .env("GITHUB_EVENT_NAME", event)
-            .env("GITHUB_REF", "refs/pull/7/merge");
-    }
+        .env("XDG_CACHE_HOME", root.join("cache"))
+        .env_remove("GATEKEEPER_JOB_START");
     let out = cmd.output().expect("gatekeeper runs");
     let text =
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
@@ -57,12 +42,12 @@ fn line<'a>(out: &'a str, gate: &str) -> &'a str {
 #[test]
 fn a_pull_request_and_a_lane_skip_a_nightly_gate_with_its_reason() {
     let root = repo("nightly-skipped");
-    for (who, event) in [("lane", None), ("pull request", Some("pull_request"))] {
-        let out = check(&root, event);
+    for (who, flags) in [("lane", &[][..]), ("pull request", &["--ci", "--pr", "7"])] {
+        let out = check(&root, flags);
         let soak = line(&out, "local/soak");
         assert!(soak.starts_with("skip  "), "{who}: {soak}");
         assert!(
-            soak.ends_with("a nightly gate: it runs on the workflow's schedule event"),
+            soak.ends_with("a nightly gate: it runs with `check --nightly`"),
             "{who}: {soak}"
         );
         assert!(
@@ -73,14 +58,14 @@ fn a_pull_request_and_a_lane_skip_a_nightly_gate_with_its_reason() {
 }
 
 #[test]
-fn a_scheduled_run_runs_only_nightly_gates() {
+fn a_nightly_run_runs_only_nightly_gates() {
     let root = repo("nightly-scheduled");
-    let out = check(&root, Some("schedule"));
+    let out = check(&root, &["--ci", "--nightly"]);
     assert!(line(&out, "local/soak").starts_with("ok    "), "{out}");
     let unit = line(&out, "local/unit");
     assert!(unit.starts_with("skip  "), "{unit}");
     assert!(
-        unit.ends_with("a scheduled run runs nightly gates only"),
+        unit.ends_with("a `--nightly` run runs nightly gates only"),
         "{unit}"
     );
 }

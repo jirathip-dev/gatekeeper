@@ -26,7 +26,7 @@ Open questions: may gatekeeper tag its own releases by version (v1.2.0) where th
 |---|---|---|
 | 1. Pin by commit sha, the tag as a comment; named secrets | `uses: …@<sha> # v1.0.0`; `pin` writes it, `core/pin` checks it and refuses `secrets: inherit` | `adr.md` option 3, decisions 1 and 2; `usage.md` |
 | 2. A large monorepo does not fit | legs, shards and affected projects join the plan as slice G10; until then its own workflow stays, unfrozen | `adr.md` option 7, decision 9; `shapes.md`; `usage.md` |
-| 3. Budgets fail only on GitHub-hosted runners; setup time | a self-hosted runner and a lane's host only report; every job's row shows its setup time | `adr.md` decision 6; `shapes.md` report |
+| 3. Budgets fail only in CI with a warm cache; setup time | a cold `check --ci` run and a lane's host only report; every job's row shows its setup time | `adr.md` decision 6; `shapes.md` report |
 | 4. A gate can name files to upload | `[[upload]]` in a gate file | `usage.md`; `shapes.md` |
 | 5. No per-host install | a wrapper in the repo, the same file on a lane's host and a runner | `adr.md` option 6, decision 3; `boundaries.md` |
 | 6. Signed `SHA256SUMS`, farrier's checker, who releases first | `release.yml` follows farrier's contract; farrier first, then gatekeeper, then cooee, shed, drover | `adr.md` decision 8; `boundaries.md` |
@@ -55,7 +55,7 @@ Open questions: may gatekeeper tag its own releases by version (v1.2.0) where th
 | drover, cargo-deny and actionlint installed a different way per repo | One pinned, checksummed version of each, fetched by the program |
 | A gate fix lands N times | One PR in gatekeeper, then a one-command bump per repo |
 | A private-names list inside public repos | The list stays in the fleet's config and a CI secret |
-| No limit on CI time | A budget per gate, failed on GitHub-hosted runners when exceeded |
+| No limit on CI time | A budget per gate, failed in a warm `check --ci` run when exceeded |
 | Release checksums unsigned; three release workflows | One workflow; a signed list, checked before anything is published |
 
 ## What the owner decides

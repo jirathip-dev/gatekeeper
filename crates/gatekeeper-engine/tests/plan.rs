@@ -18,11 +18,6 @@ struct Expect {
     #[serde(default)]
     logs: BTreeMap<String, String>,
     done: Option<Vec<String>>,
-    #[serde(default)]
-    body_edit: bool,
-    full_verdict: Option<String>,
-    #[serde(default)]
-    kept: Vec<String>,
 }
 
 fn repo(case: &Path, name: &str) -> PathBuf {
@@ -64,7 +59,6 @@ fn run_case(case: &Path) {
     let config: Config = toml::from_str(&text).expect("config toml");
     let filter = Filter {
         leg: expect.leg.clone(),
-        body_edit: expect.body_edit,
         ..Filter::default()
     };
     let plan = plan::repo(&config, &root, &|_| expect.host, &filter).expect("plan");
@@ -80,9 +74,6 @@ fn run_case(case: &Path) {
         for (got, want) in problems.iter().zip(done) {
             assert!(got.starts_with(want.as_str()), "{name}: {got}");
         }
-    }
-    if let Some(full) = &expect.full_verdict {
-        assert_eq!(ci::kept(&plan, full), expect.kept, "{name}");
     }
     if expect.outcomes.is_empty() {
         return;
@@ -114,5 +105,5 @@ fn each_shards_and_legs_case_plans_and_runs_as_its_folder_expects() {
         run_case(&entry.expect("entry").path());
         seen += 1;
     }
-    assert_eq!(seen, 11);
+    assert_eq!(seen, 10);
 }

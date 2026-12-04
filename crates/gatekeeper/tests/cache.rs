@@ -32,30 +32,14 @@ fn repo(name: &str, config: &str, gates: &[(&str, &str)]) -> PathBuf {
     root
 }
 
-const CI_VARS: [&str; 13] = [
-    "GITHUB_ACTIONS",
-    "RUNNER_ENVIRONMENT",
-    "GATEKEEPER_CACHE_HIT",
-    "GATEKEEPER_JOB_START",
-    "GITHUB_EVENT_NAME",
-    "GITHUB_EVENT_PATH",
-    "GITHUB_REF",
-    "GITHUB_REF_NAME",
-    "GITHUB_REPOSITORY",
-    "GITHUB_RUN_ID",
-    "GITHUB_RUN_ATTEMPT",
-    "ImageOS",
-    "ImageVersion",
-];
+const PR: [&str; 6] = ["check", "--ci", "--pr", "41", "--results", "cache/results"];
 
 fn gk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_gatekeeper"));
     cmd.args(args)
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join("cache"));
-    for var in CI_VARS {
-        cmd.env_remove(var);
-    }
+    cmd.env_remove("GATEKEEPER_JOB_START");
     let out = cmd
         .envs(env.iter().copied())
         .output()
@@ -66,27 +50,6 @@ fn gk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
         String::from_utf8_lossy(&out.stderr)
     );
     (out.status.code().expect("exit code"), text)
-}
-
-fn pull_request(root: &Path, head: &str) -> Vec<(&'static str, String)> {
-    let payload =
-        format!("{{\"pull_request\": {{\"head\": {{\"repo\": {{\"full_name\": \"{head}\"}}}}}}}}");
-    fs::write(root.join("event.json"), payload).expect("event");
-    vec![
-        ("GITHUB_ACTIONS", "true".into()),
-        ("GITHUB_EVENT_NAME", "pull_request".into()),
-        ("GITHUB_REF", "refs/pull/41/merge".into()),
-        ("GITHUB_REPOSITORY", "o/r".into()),
-        (
-            "GITHUB_EVENT_PATH",
-            root.join("event.json").to_string_lossy().into_owned(),
-        ),
-        ("GITHUB_RUN_ID", "7".into()),
-    ]
-}
-
-fn borrowed<'a>(env: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
-    env.iter().map(|(k, v)| (*k, v.as_str())).collect()
 }
 
 #[test]
@@ -173,109 +136,49 @@ fn list_shows_a_key_or_why_not() {
     assert!(!out.contains("cached"), "{out}");
 }
 
-fn entry(plan: &str) -> serde_json::Value {
-    let line = plan
-        .lines()
-        .find_map(|l| l.strip_prefix("matrix="))
-        .expect("matrix");
-    let matrix: serde_json::Value = serde_json::from_str(line).expect("json");
-    matrix["include"][0].clone()
-}
-
 #[test]
-fn ci_plan_names_the_tiers_of_its_trigger() {
-    let root = repo("cache-plan", SURE, &[("keyed", KEYED)]);
-    let pr = pull_request(&root, "o/r");
-    let (code, plan) = gk(&root, &["ci", "plan"], &borrowed(&pr));
-    assert_eq!(code, 0, "{plan}");
-    let e = entry(&plan);
-    assert_eq!(
-        e["results-integration"],
-        "gatekeeper-results-1-integration-gates-local-"
-    );
-    assert_eq!(e["results-own"], "gatekeeper-results-1-pr-41-gates-local-");
-    assert_eq!(e["results-save"], "gatekeeper-results-1-pr-41-gates-local-");
-    assert_eq!(e["results-tier"], "pr-41");
-    let (_, full) = gk(&root, &["ci", "plan", "--all"], &borrowed(&pr));
-    let e = entry(&full);
-    assert_eq!(
-        (&e["results-integration"], &e["results-own"]),
-        (&"".into(), &"".into())
-    );
-    assert_eq!(e["results-save"], "gatekeeper-results-1-pr-41-gates-local-");
-    let fork = pull_request(&root, "someone/r");
-    let e = entry(&gk(&root, &["ci", "plan"], &borrowed(&fork)).1);
-    for field in [
-        "results-integration",
-        "results-own",
-        "results-save",
-        "results-tier",
-    ] {
-        assert_eq!(e[field], "", "a fork: {field}");
-    }
-    let push = [
-        ("GITHUB_ACTIONS", "true"),
-        ("GITHUB_EVENT_NAME", "push"),
-        ("GITHUB_REF_NAME", "staging"),
-    ];
-    let e = entry(&gk(&root, &["ci", "plan"], &push).1);
-    assert_eq!(
-        (&e["results-integration"], &e["results-own"]),
-        (&"".into(), &"".into())
-    );
-    assert_eq!(
-        e["results-save"],
-        "gatekeeper-results-1-integration-gates-local-"
-    );
-    assert_eq!(e["results-tier"], "integration");
-}
-
-#[test]
-fn ci_done_counts_the_cache() {
-    let root = repo("cache-done", SURE, &[("keyed", KEYED)]);
-    let pr = pull_request(&root, "o/r");
-    let check = ["check", "--results", "cache/results"];
-    let (code, first) = gk(&root, &check, &borrowed(&pr));
+fn check_ci_reads_and_writes_the_tiers_its_flags_name() {
+    let root = repo("cache-tiers", SURE, &[("keyed", KEYED)]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let (code, first) = gk(&root, &PR, &[]);
     assert_eq!(code, 0, "{first}");
     assert!(
         first.contains("cache reads [\"integration\", \"pr-41\"] writes [\"pr-41\"]"),
         "{first}"
     );
     assert!(root.join("cache/results/pr-41").is_dir(), "{first}");
-    let (code, second) = gk(&root, &check, &borrowed(&pr));
+    let (code, second) = gk(&root, &PR, &[]);
     assert_eq!(code, 0, "{second}");
-    assert!(second.contains("cached local/keyed"), "{second}");
-    assert!(second.contains("run 7 · pr-41 · "), "{second}");
-    fs::create_dir_all(root.join("reports/gates-local")).expect("reports");
-    fs::copy(
-        root.join("target/gatekeeper/report.json"),
-        root.join("reports/gates-local/report.json"),
-    )
-    .expect("copy");
-    let (code, table) = gk(
-        &root,
-        &["ci", "done", "--reports", "reports"],
-        &borrowed(&pr),
-    );
-    assert_eq!(code, 0, "{table}");
-    let row = table
+    let row = second
         .lines()
-        .find(|l| l.contains("local/keyed"))
-        .expect("row");
-    assert!(row.contains("| cached |"), "{row}");
-    assert!(row.contains("run 7 · pr-41 · "), "{row}");
+        .find(|l| l.starts_with("cached local/keyed"))
+        .unwrap_or_else(|| panic!("no cached row:\n{second}"));
     assert!(
-        table.contains("cache: 1 of 1 gates cached · ran 0.0s · saved "),
-        "{table}"
+        row.ends_with(&format!("   pr-41 run at {}", &head[..7])),
+        "{row}"
     );
     assert!(
-        table.contains("0 rechecked, 0 differed · 0 refused"),
-        "{table}"
+        second.contains("1 of 1 gates cached · ran 0.0s · saved "),
+        "{second}"
     );
-    let fork = pull_request(&root, "someone/r");
-    let (_, out) = gk(&root, &check, &borrowed(&fork));
-    assert!(out.contains("cache off: a fork"), "{out}");
-    assert!(out.contains("ok    local/keyed"), "{out}");
+    let push = [
+        "check",
+        "--ci",
+        "--push",
+        "staging",
+        "--results",
+        "cache/results",
+    ];
+    let (code, out) = gk(&root, &push, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("cache reads [] writes [\"integration\"]"),
+        "{out}"
+    );
+    assert!(root.join("cache/results/integration").is_dir(), "{out}");
+    let (_, other) = gk(&root, &["check", "--ci", "--results", "cache/results"], &[]);
+    assert!(other.contains("cache off: not a pull request"), "{other}");
+    assert!(other.contains("ok    local/keyed"), "{other}");
 }
 
 #[test]
@@ -354,27 +257,13 @@ fn a_change_in_one_project_reruns_it_and_its_dependents_only() {
 }
 
 #[test]
-fn ci_done_fails_on_a_project_recheck_that_differs() {
-    let root = three_projects("cache-projects-done", "recheck = 1\n");
-    let pr = pull_request(&root, "o/r");
-    let check = ["check", "--results", "cache/results"];
-    assert_eq!(gk(&root, &check, &borrowed(&pr)).0, 0);
+fn a_ci_project_recheck_that_differs_fails_and_counts_each_project() {
+    let root = three_projects("cache-projects-ci", "recheck = 1\n");
+    assert_eq!(gk(&root, &PR, &[]).0, 0);
     fs::create_dir_all(root.join("target")).expect("target");
     fs::write(root.join("target/flag"), "an undeclared input").expect("flag");
-    let (code, out) = gk(&root, &check, &borrowed(&pr));
+    let (code, out) = gk(&root, &PR, &[]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("cached pass does not hold"), "{out}");
-    fs::create_dir_all(root.join("reports/gates-local")).expect("reports");
-    fs::copy(
-        root.join("target/gatekeeper/report.json"),
-        root.join("reports/gates-local/report.json"),
-    )
-    .expect("copy");
-    let (code, table) = gk(
-        &root,
-        &["ci", "done", "--reports", "reports"],
-        &borrowed(&pr),
-    );
-    assert_eq!(code, 1, "{table}");
-    assert!(table.contains("3 rechecked, 3 differed"), "{table}");
+    assert!(out.contains("3 rechecked, 3 differed"), "{out}");
 }

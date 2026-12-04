@@ -78,7 +78,7 @@ Every consumer copy in the first three groups is deleted in that repo's adoption
 | `apple-testflight.yml` (167 and 137 lines) | 2 | workflow: `testflight.yml` |
 | `scripts/asc-token.swift` (same code twice) | 2 | pack script of the workflow |
 | a fastlane TestFlight workflow in one app repo | 1 | stays local until that repo's own adoption issue decides |
-| a repo's self-hosted Mac runner setup action | 1 | stays local, named by `testflight.yml`'s `prepare` input |
+| a repo's own Mac runner setup action | 1 | stays local, named by `testflight.yml`'s `prepare` input |
 
 ## A monorepo's CI plumbing
 

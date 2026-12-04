@@ -12,7 +12,7 @@ pub use versions::Ident;
 use crate::Result;
 use gatekeeper_model::{
     CacheConfig, CacheNote, Failure, GateReport, Hit, Key, KeyParts, Millis, Outcome, Planned,
-    ProjectCache, Proof, Refusal, RunRef, Shard, Tier, Unkeyed, Workspace,
+    ProjectCache, Proof, Refusal, Shard, Tier, Unkeyed, Workspace,
 };
 use key::Keyed;
 use lookup::Lookup;
@@ -27,7 +27,6 @@ pub struct Results {
     pub config: CacheConfig,
     pub now: u64,
     pub salt: String,
-    pub run: Option<RunRef>,
     pub ident: Ident,
     pub inputs: Inputs,
 }
@@ -185,12 +184,10 @@ fn record(
     let Some(tier) = res.write else {
         return Ok(());
     };
-    let (commit, run) = (res.inputs.commit.clone(), res.run.clone());
     let proof = Proof {
         tier,
         at: res.now,
-        commit,
-        run,
+        commit: res.inputs.commit.clone(),
     };
     match Ran::of(report, took, key, parts, proof) {
         Some(ran) => store::write(&res.store, &ran),

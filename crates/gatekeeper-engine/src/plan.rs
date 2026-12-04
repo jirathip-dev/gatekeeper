@@ -1,7 +1,7 @@
 use crate::{Error, Result, graph, packs, scope};
 use gatekeeper_model::{
-    Affected, Capability, Config, Decision, Filter, Gate, Graph, Host, Job, PackId, Plan, Planned,
-    Platform, RepoRun, Shard, Skip, Trigger, When, Workspace, is_name,
+    Affected, Config, Decision, Filter, Gate, Graph, Host, Job, PackId, Plan, Planned, Platform,
+    Shard, Skip, Trigger, When, Workspace, is_name,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
@@ -60,13 +60,6 @@ fn decide(gate: &Gate, host: Host, cx: &Scoped, projects: &[String]) -> Decision
     if !gate.projects.is_empty() && cx.affected.is_some() && projects.is_empty() {
         return Decision::Skip(Skip::NoAffectedProject);
     }
-    if gate.needs.contains(&Capability::PrivateNames) {
-        match filter.repo {
-            RepoRun::Own => {}
-            RepoRun::Private => return Decision::Skip(Skip::PrivateRepo),
-            RepoRun::Fork => return Decision::Skip(Skip::ForkPullRequest),
-        }
-    }
     ci_only(gate, host).map_or(Decision::Run, Decision::Skip)
 }
 
@@ -121,14 +114,13 @@ fn leg_jobs(config: &Config, leg: &str, gates: Vec<Gate>, cx: &Scoped) -> Result
     let first = gates.first().map_or(Platform::Linux, |g| g.platform);
     let platform = configured.map_or(first, |l| l.platform);
     let host = (cx.hosts)(platform);
-    let of = gates.iter().map(|g| g.shards.on(host)).max();
+    let of = gates.iter().map(|g| g.shards.0).max();
     let of = of.unwrap_or(NonZeroU32::MIN);
-    let uneven = |g: &&Gate| ![NonZeroU32::MIN, of].contains(&g.shards.on(host));
+    let uneven = |g: &&Gate| ![NonZeroU32::MIN, of].contains(&g.shards.0);
     if let Some(g) = gates.iter().find(uneven) {
         return Err(Error(format!(
-            "{}: leg `{leg}` splits into {of} shards on {}; each of its gates splits into 1 or {of}",
-            g.id,
-            host.label()
+            "{}: leg `{leg}` splits into {of} shards; each of its gates splits into 1 or {of}",
+            g.id
         )));
     }
     let mut setup: BTreeSet<_> = configured.map_or_else(BTreeSet::new, |l| l.setup.clone());
@@ -158,19 +150,14 @@ fn leg_jobs(config: &Config, leg: &str, gates: Vec<Gate>, cx: &Scoped) -> Result
             setup: setup.clone(),
             gates: planned
                 .iter()
-                .filter(|p| index == NonZeroU32::MIN || p.gate.shards.on(host) == of)
+                .filter(|p| index == NonZeroU32::MIN || p.gate.shards.0 == of)
                 .cloned()
                 .collect(),
         })
         .collect())
 }
 
-fn check_off(
-    config: &Config,
-    gates: &[Gate],
-    hosts: &dyn Fn(Platform) -> Host,
-    repo: RepoRun,
-) -> Result<()> {
+fn check_off(config: &Config, gates: &[Gate]) -> Result<()> {
     for (id, why) in &config.off {
         if why.trim().is_empty() {
             return Err(Error(format!("[off] `{id}` needs a reason")));
@@ -178,15 +165,9 @@ fn check_off(
         if id.pack == PackId::Core && id.name() == "pin" {
             return Err(Error(format!("[off] `{id}` guards the pin and stays on")));
         }
-        let Some(gate) = gates.iter().find(|g| g.id == *id) else {
+        if !gates.iter().any(|g| g.id == *id) {
             return Err(Error(format!(
                 "[off] names `{id}`, which no configured pack has"
-            )));
-        };
-        let public_ci = repo != RepoRun::Private && hosts(gate.platform) != Host::Lane;
-        if public_ci && gate.needs.contains(&Capability::PrivateNames) {
-            return Err(Error(format!(
-                "[off] `{id}`: a public repo's CI run checks it; only a private repo turns it off"
             )));
         }
     }
@@ -233,14 +214,13 @@ pub fn plan(
         })?;
         gate.budget = *secs;
     }
-    check_off(config, &gates, hosts, filter.repo)?;
+    check_off(config, &gates)?;
     check_legs(config, &gates)?;
     check_filter(filter, &gates)?;
     let chosen = |g: &Gate| {
         (filter.packs.is_empty() || filter.packs.contains(&g.id.pack))
             && filter.gate.as_ref().is_none_or(|id| *id == g.id)
             && filter.leg.as_ref().is_none_or(|l| *l == g.leg)
-            && (!filter.body_edit || g.reads_pr_body())
     };
     let mut legs: BTreeMap<String, Vec<Gate>> = BTreeMap::new();
     for gate in gates.into_iter().filter(chosen) {

@@ -13,9 +13,9 @@ pub struct Ident {
 }
 
 impl Ident {
-    /// This build and the repo-built tools on this host; `os` is the runner image when CI names one, else `uname -sr`.
+    /// This build and the repo-built tools on this host, and its `uname -sr`.
     #[must_use]
-    pub fn current(root: &Path, os: Option<String>, own: &BTreeMap<String, PathBuf>) -> Ident {
+    pub fn current(root: &Path, own: &BTreeMap<String, PathBuf>) -> Ident {
         let mut engine = match BUILD {
             Some(build) => format!("release {VERSION} {build}"),
             None => format!("checkout {SOURCE}"),
@@ -30,7 +30,7 @@ impl Ident {
             platform: String::new(),
             probes,
         };
-        let os = os.unwrap_or_else(|| ident.probe("uname -sr", root));
+        let os = ident.probe("uname -sr", root);
         let target = fetch::host_target().unwrap_or("other");
         Ident {
             platform: format!("{target} {os}"),

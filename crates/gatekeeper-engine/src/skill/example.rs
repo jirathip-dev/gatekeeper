@@ -15,6 +15,7 @@ fn case_change(prefix: &str) -> String {
                 "With the PR body (`{{head}}` is the case's commit, `{{base}}` its parent):\n\n```\n{}\n```\n\n",
                 text.trim_end()
             ),
+            ("branch", Ok(text)) => format!("On the branch `{}`.\n\n", text.trim()),
             ("env", Ok(text)) => {
                 format!("With the environment:\n\n```\n{}\n```\n\n", text.trim_end())
             }

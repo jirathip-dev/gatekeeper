@@ -39,14 +39,14 @@ fn each_budget_mode_case_judges_as_its_folder_expects() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 4);
+    assert_eq!(seen, 3);
 }
 
 #[test]
 fn a_gate_inside_its_budget_is_ok_on_every_host() {
     let hosts = [
-        Host::GithubHosted { warm_cache: true },
-        Host::SelfHosted,
+        Host::Ci { warm_cache: true },
+        Host::Ci { warm_cache: false },
         Host::Lane,
     ];
     for host in hosts {

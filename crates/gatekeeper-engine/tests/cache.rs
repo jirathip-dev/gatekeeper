@@ -2,9 +2,7 @@ use gatekeeper_engine::cache::{self, Ident, Results};
 use gatekeeper_engine::fetch::{self, ToolFile};
 use gatekeeper_engine::plan;
 use gatekeeper_engine::run::{self, RunCtx};
-use gatekeeper_model::{
-    CacheMode, Change, ChangeKind, Config, Event, Filter, Host, RunRef, Trigger,
-};
+use gatekeeper_model::{CacheMode, Change, ChangeKind, Config, Event, Filter, Host, Trigger};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -108,11 +106,6 @@ fn event(trigger: &str) -> Event {
         None if trigger == "lane" => Event::Lane,
         Some(("pr", n)) => Event::PullRequest {
             number: n.parse().expect("pr number"),
-            fork: false,
-        },
-        Some(("fork", n)) => Event::PullRequest {
-            number: n.parse().expect("pr number"),
-            fork: true,
         },
         Some(("push", branch)) => Event::Push {
             branch: branch.into(),
@@ -188,11 +181,6 @@ fn results(config: &Config, run: &Run, root: &Path, store: &Path, i: u64) -> Opt
     let CacheMode::Use { read, write } = mode else {
         return None;
     };
-    let ci = (event != Event::Lane).then(|| RunRef {
-        repo: "o/r".into(),
-        run: 100 + i,
-        attempt: 1,
-    });
     Some(Results {
         store: store.to_path_buf(),
         read,
@@ -200,7 +188,6 @@ fn results(config: &Config, run: &Run, root: &Path, store: &Path, i: u64) -> Opt
         config: config.cache.clone().expect("cache"),
         now: NOW + run.age_days * 86_400,
         salt: i.to_string(),
-        run: ci,
         ident: Ident {
             engine: run.engine.clone().unwrap_or("e1".into()),
             platform: run.platform.clone().unwrap_or("os1".into()),
@@ -275,7 +262,7 @@ fn each_cache_case_reports_what_its_runs_expect() {
         run_case(&entry.expect("entry").path());
         seen += 1;
     }
-    assert_eq!(seen, 39);
+    assert_eq!(seen, 38);
 }
 
 fn run_step(at: &str, step: &Run, config: &Config, dir: &Path, i: u64) {
@@ -289,7 +276,7 @@ fn run_step(at: &str, step: &Run, config: &Config, dir: &Path, i: u64) {
     }
     let before: Vec<_> = step.same.iter().map(|t| records(&store.join(t))).collect();
     let host = if step.ci {
-        Host::GithubHosted { warm_cache: true }
+        Host::Ci { warm_cache: true }
     } else {
         Host::Lane
     };

@@ -1,5 +1,4 @@
 use crate::support::{BAD, CONFIG, OK, gk, repo};
-use std::fs;
 
 #[test]
 fn an_off_gate_shows_its_reason_and_the_rest_of_its_pack_runs_and_passes() {
@@ -19,20 +18,6 @@ fn an_off_gate_shows_its_reason_and_the_rest_of_its_pack_runs_and_passes() {
     assert!(
         list.contains("(off: pre-adoption findings; own issue)"),
         "{list}"
-    );
-    let reports = root.join("reports/gates-local");
-    fs::create_dir_all(&reports).expect("reports");
-    let report = root.join("target/gatekeeper/report.json");
-    fs::copy(report, reports.join("report.json")).expect("copy");
-    let (code, table) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
-    assert_eq!(code, 0, "{table}");
-    let row = table
-        .lines()
-        .find(|l| l.contains("local/a-bad"))
-        .expect("row");
-    assert!(
-        row.contains("| off | off: pre-adoption findings; own issue |"),
-        "{row}"
     );
 }
 

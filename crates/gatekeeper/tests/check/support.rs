@@ -22,14 +22,7 @@ pub fn gk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
     cmd.args(args)
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join("cache"));
-    for var in [
-        "GITHUB_ACTIONS",
-        "RUNNER_ENVIRONMENT",
-        "GATEKEEPER_CACHE_HIT",
-        "GATEKEEPER_JOB_START",
-    ] {
-        cmd.env_remove(var);
-    }
+    cmd.env_remove("GATEKEEPER_JOB_START");
     cmd.envs(env.iter().copied());
     let Output {
         status,

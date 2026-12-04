@@ -288,7 +288,7 @@ fn a_timed_gate_runs_through_a_stand_in_runner_as_its_folder_expects() {
         cx.facts.today = today().parse().expect("today");
         cx.config.tests.soak.clone_from(&case.soak);
         match case.trigger {
-            RunKind::Integration => cx.host = Host::SelfHosted,
+            RunKind::Integration => cx.host = Host::Ci { warm_cache: false },
             _ => cx.base = Some(sha.clone()),
         }
         let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");

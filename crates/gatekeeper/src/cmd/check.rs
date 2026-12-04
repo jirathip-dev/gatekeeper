@@ -112,7 +112,7 @@ fn show(root: &Path, gate: &Gate, r: &GateReport) {
 
 fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, CacheMode), Error> {
     let config = config::load(root)?;
-    let host = cli::host();
+    let host = args.host(root);
     let given = args.value("--base").map(str::to_owned);
     let pushed = host != Host::Lane && given.is_none();
     let base = given.or_else(|| run::default_base(root, &config.integration));
@@ -126,9 +126,8 @@ fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, Cac
     let plan = plan::repo(&config, root, &|_| host, &filter)?;
     let (mode, results) = cli::results(&config, args, root)?;
     let mut cx = RunCtx::lane(root, &cli::cache());
-    cx.facts = cli::facts()?;
+    cx.facts = cli::facts(root)?;
     cx.base = base;
-    cx.pushed = cli::pushed_before().and_then(|b| run::pushed_base(root, &b));
     cx.pr_body = args.value("--pr-body").map(PathBuf::from);
     cx.after_reports = args.value("--after-reports").map(PathBuf::from);
     cx.timings = args.value("--timings").map(PathBuf::from);
@@ -144,7 +143,7 @@ fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, Cac
     Ok((plan, cx, changed, mode))
 }
 
-const VALUED: [&str; 9] = [
+const VALUED: [&str; 11] = [
     "--results",
     "--pack",
     "--leg",
@@ -154,6 +153,8 @@ const VALUED: [&str; 9] = [
     "--pr-body",
     "--after-reports",
     "--timings",
+    "--pr",
+    "--push",
 ];
 
 fn header(plan: &Plan, cx: &RunCtx, changed: Option<usize>, mode: &CacheMode) {
@@ -173,9 +174,9 @@ fn header(plan: &Plan, cx: &RunCtx, changed: Option<usize>, mode: &CacheMode) {
     }
 }
 
-/// `check [--pack P] [--leg L] [--shard I/N] [--gate ID] [--base REV] [--pr-body FILE] [--after-reports DIR] [--results DIR] [--timings DIR] [--all] [--no-cache]`.
+/// `check [--pack P] [--leg L] [--shard I/N] [--gate ID] [--base REV] [--pr-body FILE] [--after-reports DIR] [--results DIR] [--timings DIR] [--all] [--no-cache] [--nightly] [--ci [--pr N | --push BRANCH]]`.
 pub fn run(args: &[String]) -> ExitCode {
-    let parsed = Args::parse(args, &VALUED, &["--all", "--no-cache"]);
+    let parsed = Args::parse(args, &VALUED, &["--all", "--no-cache", "--nightly", "--ci"]);
     let root = match cli::root() {
         Ok(root) => root,
         Err(e) => return cli::usage_error(&e),

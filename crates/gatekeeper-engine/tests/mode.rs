@@ -7,10 +7,7 @@ fn config(pull_requests: &str) -> CacheConfig {
 
 fn holds(event: &Event, read: &[Tier], write: Option<Tier>, at: &str) {
     match event {
-        Event::PullRequest {
-            number,
-            fork: false,
-        } => {
+        Event::PullRequest { number } => {
             assert_ne!(write, Some(Tier::Integration), "{at}");
             assert!(
                 write.is_none_or(|t| t == Tier::PullRequest(*number)),
@@ -32,14 +29,7 @@ fn holds(event: &Event, read: &[Tier], write: Option<Tier>, at: &str) {
 fn no_pull_request_writes_the_integration_tier_and_no_push_reads() {
     let events = [
         Event::Lane,
-        Event::PullRequest {
-            number: 41,
-            fork: false,
-        },
-        Event::PullRequest {
-            number: 41,
-            fork: true,
-        },
+        Event::PullRequest { number: 41 },
         Event::Push {
             branch: "staging".into(),
         },
@@ -79,10 +69,7 @@ fn no_pull_request_writes_the_integration_tier_and_no_push_reads() {
 fn a_pull_request_reads_integration_then_its_own_and_unconfigured_is_off() {
     let lane = mode(None, &Event::Lane, false, false, "staging");
     assert_eq!(lane, CacheMode::Off(Off::NotConfigured));
-    let pr = Event::PullRequest {
-        number: 41,
-        fork: false,
-    };
+    let pr = Event::PullRequest { number: 41 };
     assert_eq!(
         mode(Some(&config("own")), &pr, false, false, "staging"),
         CacheMode::Use {

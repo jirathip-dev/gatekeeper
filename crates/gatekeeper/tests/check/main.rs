@@ -8,6 +8,7 @@ mod check;
 mod check_baseline;
 mod check_budget;
 mod check_build_shape;
+mod check_ci;
 mod check_deps;
 mod check_kept;
 mod check_off;

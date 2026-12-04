@@ -1,4 +1,4 @@
-use crate::{Change, Glob, Host, Platform, Toolchain};
+use crate::{Change, Glob, Platform, Toolchain};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -134,30 +134,41 @@ impl fmt::Display for Affected {
     }
 }
 
-/// `shards = { hosted = N, self-hosted = M }`: the CI jobs a gate splits into; a lane runs it as one.
+/// `shards = N`: the jobs a gate splits into, on a lane and in CI alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct Shards {
-    pub hosted: NonZeroU32,
-    pub self_hosted: NonZeroU32,
-}
+#[serde(try_from = "ShardsFile", into = "u32")]
+pub struct Shards(pub NonZeroU32);
 
 impl Default for Shards {
     fn default() -> Shards {
-        Shards {
-            hosted: NonZeroU32::MIN,
-            self_hosted: NonZeroU32::MIN,
-        }
+        Shards(NonZeroU32::MIN)
     }
 }
 
-impl Shards {
-    #[must_use]
-    pub fn on(self, host: Host) -> NonZeroU32 {
-        match host {
-            Host::GithubHosted { .. } => self.hosted,
-            Host::SelfHosted => self.self_hosted,
-            Host::Lane => NonZeroU32::MIN,
+impl From<Shards> for u32 {
+    fn from(s: Shards) -> u32 {
+        s.0.get()
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ShardsFile {
+    Count(u32),
+    Retired(serde::de::IgnoredAny),
+}
+
+impl TryFrom<ShardsFile> for Shards {
+    type Error = &'static str;
+
+    fn try_from(file: ShardsFile) -> Result<Shards, &'static str> {
+        match file {
+            ShardsFile::Count(n) => NonZeroU32::new(n)
+                .map(Shards)
+                .ok_or("`shards` is a count of 1 or more"),
+            ShardsFile::Retired(_) => Err(
+                "retired key: `shards = { hosted = N, self-hosted = M }` is one count now: `shards = N`",
+            ),
         }
     }
 }

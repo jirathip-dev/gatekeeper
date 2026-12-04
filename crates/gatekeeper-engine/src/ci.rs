@@ -1,90 +1,16 @@
 use crate::{Error, Result, health};
 use gatekeeper_model::{
-    CacheMode, CacheNote, CacheTotals, GateId, GateReport, Host, JobReport, Millis, Outcome, Plan,
-    Platform, Report, Selected, Tier, Timings, Toolchain, artifact, job_label,
+    CacheNote, CacheTotals, GateId, GateReport, JobReport, Millis, Outcome, Plan, Report, Selected,
+    Timings, artifact, job_label,
 };
-use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
-
-/// The prefix of every timings entry; a push to the integration branch saves one under it.
-pub const TIMINGS: &str = "gatekeeper-timings-1-";
 
 /// `12.3s`.
 #[must_use]
 pub fn secs(t: Millis) -> String {
     format!("{}.{}s", t.0 / 1000, t.0 % 1000 / 100)
-}
-
-/// The host a platform's runner label names: self-hosted when the label is or lists `self-hosted`.
-#[must_use]
-pub fn host(runners: &Map<String, Value>, platform: Platform) -> Host {
-    let label = runners.get(platform.runner());
-    let listed = label.and_then(Value::as_array).into_iter().flatten();
-    if label.into_iter().chain(listed).any(|l| l == "self-hosted") {
-        Host::SelfHosted
-    } else {
-        Host::GithubHosted { warm_cache: true }
-    }
-}
-
-fn results(mode: &CacheMode, artifact: &str) -> Value {
-    let (read, write) = match mode {
-        CacheMode::Use { read, write } => (&read[..], *write),
-        CacheMode::Off(_) => (&[][..], None),
-    };
-    let prefix = |t: Tier| format!("gatekeeper-results-1-{t}-{artifact}-");
-    let own = read.iter().find(|t| matches!(t, Tier::PullRequest(_)));
-    json!({
-        "results-integration": if read.contains(&Tier::Integration) { prefix(Tier::Integration) } else { String::new() },
-        "results-own": own.map_or_else(String::new, |t| prefix(*t)),
-        "results-save": write.map_or_else(String::new, prefix),
-        "results-tier": write.map_or_else(String::new, |t| t.to_string()),
-    })
-}
-
-/// # Errors
-pub fn matrix(
-    plan: &Plan,
-    runners: &Map<String, Value>,
-    checkout: bool,
-    (mode, timings, save): (&CacheMode, &str, bool),
-) -> Result<String> {
-    let mut entries = Vec::new();
-    for job in &plan.jobs {
-        let key = job.platform.runner();
-        let runs_on = runners
-            .get(key)
-            .ok_or_else(|| Error(format!("runners: no label for {key}")))?;
-        let rust = checkout || job.setup.contains(&Toolchain::Rust);
-        let node = job.setup.contains(&Toolchain::Node);
-        let shard = (job.shard.of.get() > 1).then(|| job.shard.to_string());
-        let name = artifact(&job.leg, job.shard);
-        let mut entry = json!({
-            "leg": job.leg, "shard": shard.unwrap_or_default(), "artifact": name,
-            "after": job.after.clone().unwrap_or_default(), "runs-on": runs_on, "rust": rust, "node": node,
-        });
-        if let (Some(e), Value::Object(r)) = (entry.as_object_mut(), results(mode, &name)) {
-            e.extend(r);
-            let selects = job.gates.iter().any(|g| g.gate.select.is_some());
-            let covers = job.gates.iter().any(|g| g.gate.coverage.is_some());
-            if covers || selects && job.shard.of.get() > 1 {
-                e.insert("timings".into(), timings.into());
-            }
-            if covers {
-                e.insert("coverage".into(), true.into());
-            }
-        }
-        entries.push(entry);
-    }
-    let (after, first): (Vec<_>, Vec<_>) = entries.into_iter().partition(|e| e["after"] != "");
-    Ok(format!(
-        "matrix={}\nafter={}\ntimings-save={}",
-        json!({ "include": first }),
-        json!({ "include": after }),
-        if save { TIMINGS } else { "" }
-    ))
 }
 
 #[derive(Default)]
@@ -225,19 +151,6 @@ pub fn done(
     .ok();
     table.push_str(&selected);
     Ok((table, problems))
-}
-
-/// The full run's problems a body edit keeps: every line but those of a gate the edit ran again.
-#[must_use]
-pub fn kept(plan: &Plan, full: &str) -> Vec<String> {
-    let rerun: Vec<String> = (plan.jobs.iter().flat_map(|j| &j.gates))
-        .map(|p| format!("{}: ", p.gate.id))
-        .collect();
-    let stale = |l: &&str| l.is_empty() || rerun.iter().any(|r| l.starts_with(r.as_str()));
-    full.lines()
-        .filter(|l| !stale(l))
-        .map(str::to_owned)
-        .collect()
 }
 
 /// `2 of 4 gates cached · ran 1.0s · saved 41.0s (97 %) · 1 rechecked, 0 differed · 0 refused`, when the cache did anything.

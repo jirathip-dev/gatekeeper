@@ -26,10 +26,9 @@ each secret by name. `core/pin` checks the line.
 
 | Job | Runs on | What |
 |---|---|---|
-| `plan` | linux | `./.gatekeeper/run ci plan`: emits the matrix, one entry per planned leg and shard |
 | `leg` (matrix) | the leg's platform | stamps its start; provisions the leg's toolchains and cache; `./.gatekeeper/run check --leg <leg> [--shard i/n]`; uploads one artifact, `gates-<leg>[-<i>]`: `report.json`, the logs, the gates' kept files |
 | `leg-after` (matrix, G10) | the leg's platform | the legs that name an `after` leg, once that leg passed; its kept files are restored first |
-| `done` | linux | `./.gatekeeper/run ci done`: merges the reports, writes the summary table, fails on any `FAIL`, a planned job with no report, or a gate over budget on a GitHub-hosted runner |
+| `done` | linux | merges the reports, writes the summary table, fails on any `FAIL` or a planned job with no report |
 
 A leg is a pack (`core`, `rust`, …, and `local` for the repo's own gates) unless a gate names another.
 
@@ -133,7 +132,7 @@ enum Step {
 
 enum Scope { Always, Paths(Vec<Glob>), Projects(Vec<Glob>) }
 struct Upload { name: UploadName, paths: Vec<Glob> }
-struct Shards { hosted: NonZeroU32, self_hosted: NonZeroU32 }
+struct Shards(NonZeroU32)
 
 enum Platform { Any, Linux, Macos }
 enum Toolchain { Rust, Node, Swift }
@@ -207,7 +206,7 @@ struct JobReport { leg: LegId, shard: Option<Shard>, host: Host, setup: Secs, ga
 struct GateReport { id: GateId, outcome: Outcome, took: Secs, budget: Secs, log: PathBuf, kept: Vec<Kept> }
 struct Kept { name: UploadName, files: Vec<PathBuf> }
 
-enum Host { GithubHosted { warm_cache: bool }, SelfHosted, Lane }
+enum Host { Ci { warm_cache: bool }, Lane }
 enum BudgetMode { Enforce, Report }
 
 enum Outcome {
@@ -221,9 +220,9 @@ enum Failure { Exit(i32), Timeout, MissingTool(String), CannotRunHere(Platform) 
 ```
 
 `Plan` is a pure function of the config, the packs, the changed files, the project graph and the host. CI and a
-lane call the same function, so they plan the same gates; only the shard count differs (a lane's host plans every
-sharded gate as `1/1`). `BudgetMode` is `Enforce` for `GithubHosted { warm_cache: true }` and `Report` for every
-other host, so `OverBudget` exists only there; elsewhere a gate over budget is `Passed { slow: true }`.
+lane call the same function, so they plan the same gates and shards (`shards = N`). A run is `Ci` only with
+`check --ci`, warm when `target/` held an earlier run's output. `BudgetMode` is `Enforce` for
+`Ci { warm_cache: true }` and `Report` for every other host, so `OverBudget` exists only there; elsewhere a gate over budget is `Passed { slow: true }`.
 
 `setup` is the time from the job's start to its first gate: checkout, toolchains, cache restore, the fetch. The
 job's first step stamps the start; on a lane's host it is the fetch alone. `report.json` is the `Report`; the job
@@ -231,8 +230,8 @@ summary is one table of it:
 
 ```
 | job        | host          | setup | gate         | took | budget |        |
-| rust       | github-hosted |  38 s | rust/clippy  | 12 s |   90 s | ok     |
-| local 2/4  | self-hosted   |  95 s | local/unit   | 310 s|  300 s | slow   |
+| rust       | ci            |  38 s | rust/clippy  | 12 s |   90 s | ok     |
+| local 2/4  | lane          |  95 s | local/unit   | 310 s|  300 s | slow   |
 ```
 
 ## Verbs
@@ -241,13 +240,12 @@ Every verb is started through the wrapper: `./.gatekeeper/run <verb>`.
 
 | Verb | What |
 |---|---|
-| `check [--pack P] [--leg L] [--shard I/N] [--gate ID] [--base REV] [--pr-body FILE] [--after-reports DIR] [--all]` | plan and run; `--all` ignores scope; `--after-reports` holds the downloaded artifacts of the leg an `after` job waits for |
+| `check [--pack P] [--leg L] [--shard I/N] [--gate ID] [--base REV] [--pr-body FILE] [--after-reports DIR] [--all] [--nightly] [--ci [--pr N \| --push BRANCH]]` | plan and run; `--all` ignores scope; `--after-reports` holds the reports of the leg an `after` job waits for; `--ci` makes the run CI's |
 | `list [--json]` | the planned gates with their budgets |
 | `pin <version>` | check that release's signed list, then write `[pin]`, every `uses: …@<sha> # v<version>` line and the wrapper |
 | `baseline <gate>` | rewrite a gate's baseline; after the first write it only shrinks |
 | `skill --to <dir>` | write the usage skill of this version |
 | `selftest [--pack P]` | every gate against its fixtures |
-| `ci plan`, `ci done` | the workflow's two calls; `plan` prints `matrix=` (jobs that wait for none) and `after=` (jobs that wait for one leg) |
 | `release sign --identifier <bin> <file>` | codesign, notarize, verify (the release workflow's) |
 | `supabase status`, `supabase apply --target dev\|prod` | the migration ledger |
 

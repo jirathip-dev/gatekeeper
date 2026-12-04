@@ -1,7 +1,7 @@
 use crate::cli::{self, Args, say};
 use gatekeeper_engine::selftest::{self, Bench, GateResult};
 use gatekeeper_engine::{config, run};
-use gatekeeper_model::PackId;
+use gatekeeper_model::{Host, PackId};
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 
@@ -20,9 +20,11 @@ fn show(r: &GateResult) {
     }
 }
 
-/// `selftest [--pack P]`: every gate on its pack's base and on each of its cases.
+/// `selftest [--pack P] [--ci]`: every gate on its pack's base and on each of its cases.
 pub fn run(args: &[String]) -> ExitCode {
-    let filter = match Args::parse(args, &["--pack"], &[]).and_then(|a| a.filter()) {
+    let (filter, ci) = match Args::parse(args, &["--pack"], &["--ci"])
+        .and_then(|a| Ok((a.filter()?, a.has("--ci"))))
+    {
         Ok(f) => f,
         Err(e) => return cli::usage_error(&e),
     };
@@ -45,7 +47,11 @@ pub fn run(args: &[String]) -> ExitCode {
         Err(e) => return cli::usage_error(&e),
     };
     let bench = Bench {
-        host: cli::host(),
+        host: if ci {
+            Host::Ci { warm_cache: false }
+        } else {
+            Host::Lane
+        },
         platform: run::platform(),
         cache: cli::cache(),
         tools,

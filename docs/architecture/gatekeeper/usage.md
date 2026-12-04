@@ -216,7 +216,7 @@ after = "db-replay"
 about = "unit tests of the projects this change can reach"
 run = "pnpm vitest run --shard={shard} {projects}"
 projects = ["apps/*", "packages/*"]
-shards = { hosted = 4, self-hosted = 2 }
+shards = 4
 budget_secs = 300
 ```
 

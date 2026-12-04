@@ -21,7 +21,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         let text = fs::read_to_string(cx.root.join(p)).unwrap_or_default();
         rows.extend(hits(names, &text, p));
     }
-    if let Some(base) = cx.pushed.or(cx.base) {
+    if let Some(base) = cx.base {
         let range = format!("{base}..HEAD");
         let log = runner::ok("git", &["log", "-z", "--format=%H%n%B", &range], cx.root)?;
         for commit in log.split('\0') {

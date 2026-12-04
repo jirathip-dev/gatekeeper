@@ -1,4 +1,3 @@
-use crate::ci;
 use crate::support::{CONFIG, DB, OK, TS, binary_now_secs, gk, repo, three};
 use std::fs;
 
@@ -19,27 +18,6 @@ fn every_gate_runs_after_one_fails_and_the_failure_prints_its_fix_and_log() {
     }
     let log = fs::read_to_string(root.join("target/gatekeeper/local-a-bad.log")).expect("log");
     assert!(log.contains("boom"));
-}
-
-#[test]
-fn a_skip_prints_its_reason_and_ci_runs_what_a_lane_skips() {
-    let root = three("check-skip");
-    let (_, lane) = gk(&root, &["check"], &[]);
-    let skip = lane
-        .lines()
-        .find(|l| l.starts_with("skip  local/b-db"))
-        .expect("skip line");
-    assert!(
-        skip.ends_with("CI only on a lane's host: needs containers"),
-        "{skip}"
-    );
-    let ci = [
-        ("GITHUB_ACTIONS", "true"),
-        ("RUNNER_ENVIRONMENT", "github-hosted"),
-        ("GATEKEEPER_CACHE_HIT", "true"),
-    ];
-    let (_, hosted) = gk(&root, &["check"], &ci);
-    assert!(hosted.contains("ok    local/b-db"), "{hosted}");
 }
 
 #[test]
@@ -156,7 +134,7 @@ fn a_select_gate_is_refused_where_it_cannot_select() {
         ),
         (
             "select-sharded",
-            format!("{head}{run}shards = {{ hosted = 2, self-hosted = 1 }}\n{table}"),
+            format!("{head}{run}shards = 2\n{table}"),
             "needs `{report}`",
         ),
         (
@@ -185,61 +163,4 @@ fn list_prints_the_planned_gates_with_budgets() {
     assert_eq!(code, 0);
     let plan: serde_json::Value = serde_json::from_str(&json).expect("json");
     assert_eq!(plan["jobs"][0]["gates"].as_array().map(Vec::len), Some(3));
-}
-
-#[test]
-fn ci_plan_emits_one_leg_per_pack_and_done_fails_a_missing_or_failed_report() {
-    let root = repo("ci", CONFIG, &[("c-ok", OK)]);
-    let (code, plan) = gk(&root, &["ci", "plan"], &[]);
-    assert_eq!(code, 0);
-    assert_eq!(
-        plan.trim(),
-        "matrix={\"include\":[{\"after\":\"\",\"artifact\":\"gates-local\",\"leg\":\"local\",\"node\":false,\"results-integration\":\"\",\"results-own\":\"\",\"results-save\":\"\",\"results-tier\":\"\",\"runs-on\":\"ubuntu-latest\",\"rust\":true,\"shard\":\"\"}]}\nafter={\"include\":[]}\ntimings-save=\nbody-edit=false"
-    );
-    let ts = repo(
-        "ci-ts",
-        &format!("{}{TS}", CONFIG.replace("[]", "[\"ts\"]")),
-        &[],
-    );
-    let (code, plan) = gk(&ts, &["ci", "plan"], &[]);
-    assert_eq!(code, 0, "{plan}");
-    assert_eq!(
-        plan.trim(),
-        "matrix={\"include\":[{\"after\":\"\",\"artifact\":\"gates-ts\",\"leg\":\"ts\",\"node\":true,\"results-integration\":\"\",\"results-own\":\"\",\"results-save\":\"\",\"results-tier\":\"\",\"runs-on\":\"ubuntu-latest\",\"rust\":true,\"shard\":\"\"}]}\nafter={\"include\":[]}\ntimings-save=\nbody-edit=false"
-    );
-    let reports = root.join("reports");
-    let (code, out) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
-    assert_eq!(code, 1);
-    assert!(out.contains("job local: no report"), "{out}");
-    let start = binary_now_secs(&root) - 3;
-    let ci = [
-        ("GITHUB_ACTIONS", "true"),
-        ("GATEKEEPER_JOB_START", &start.to_string()),
-    ];
-    assert_eq!(gk(&root, &["check", "--pack", "local"], &ci).0, 0);
-    fs::create_dir_all(reports.join("gates-local")).expect("reports");
-    let report = fs::read_to_string(root.join("target/gatekeeper/report.json")).expect("report");
-    fs::write(reports.join("gates-local/report.json"), &report).expect("copy");
-    let (code, table) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
-    assert_eq!(code, 0, "{table}");
-    let row = table
-        .lines()
-        .find(|l| l.contains("local/c-ok"))
-        .expect("row");
-    let secs = row
-        .strip_prefix("| local | github-hosted (cold cache) | ")
-        .and_then(|rest| rest.split_once("s |"))
-        .and_then(|(secs, _)| secs.parse::<f64>().ok());
-    assert!(secs.is_some(), "{row}");
-    if ci::in_ci() {
-        assert!(secs.is_some_and(|s| (3.0..5.0).contains(&s)), "{row}");
-    } else {
-        eprintln!("ci done row: {row}; its 3 s start asserted in CI only");
-    }
-    let mut over: serde_json::Value = serde_json::from_str(&report).expect("json");
-    over["jobs"][0]["gates"][0]["outcome"] = "over-budget".into();
-    fs::write(reports.join("gates-local/report.json"), over.to_string()).expect("over");
-    let (code, out) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
-    assert_eq!(code, 1);
-    assert!(out.contains("FAIL local/c-ok: OVER"), "{out}");
 }

@@ -33,7 +33,6 @@ fn gk(root: &Path, args: &[&str]) -> (i32, String) {
         .args(args)
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join("cache"))
-        .env_remove("GITHUB_ACTIONS")
         .output()
         .expect("gatekeeper runs");
     let text =

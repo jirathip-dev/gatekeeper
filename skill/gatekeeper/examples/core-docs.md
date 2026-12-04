@@ -957,11 +957,7 @@ With the PR body (`{head}` is the case's commit, `{base}` its parent):
 Closes #1
 ```
 
-With the environment:
-
-```
-GITHUB_HEAD_REF=feature/release/x
-```
+On the branch `feature/release/x`.
 
 Writes `lib/cli.rs`:
 
@@ -996,11 +992,7 @@ With the PR body (`{head}` is the case's commit, `{base}` its parent):
 Closes #1
 ```
 
-With the environment:
-
-```
-GITHUB_HEAD_REF=release/abc123
-```
+On the branch `release/abc123`.
 
 Writes `lib/cli.rs`:
 
@@ -1032,16 +1024,12 @@ With the PR body (`{head}` is the case's commit, `{base}` its parent):
 no doc: release roll-up
 ```
 
+On the branch `release/abc123`.
+
 Writes `docs/b.md`:
 
 ```
 `lib/gone.rs`
-```
-
-With the environment:
-
-```
-GITHUB_HEAD_REF=release/abc123
 ```
 
 Writes `lib/cli.rs`:
@@ -1077,16 +1065,12 @@ With the PR body (`{head}` is the case's commit, `{base}` its parent):
 Closes #1
 ```
 
+On the branch `release/abc123`.
+
 Writes `docs/b.md`:
 
 ```
 `lib/gone.rs`
-```
-
-With the environment:
-
-```
-GITHUB_HEAD_REF=release/abc123
 ```
 
 Writes `lib/cli.rs`:

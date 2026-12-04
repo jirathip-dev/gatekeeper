@@ -26,14 +26,7 @@ fn gk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
     cmd.args(args)
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join("cache"));
-    for var in [
-        "GITHUB_ACTIONS",
-        "RUNNER_ENVIRONMENT",
-        "GATEKEEPER_CACHE_HIT",
-        "GATEKEEPER_JOB_START",
-    ] {
-        cmd.env_remove(var);
-    }
+    cmd.env_remove("GATEKEEPER_JOB_START");
     cmd.envs(env.iter().copied());
     let Output {
         status,
@@ -110,23 +103,10 @@ fn a_projects_gate_runs_over_the_affected_projects_and_a_file_outside_them_widen
         out.contains("      selected: crates/a crates/b crates/c"),
         "{out}"
     );
-    let reports = root.join("reports/gates-local");
-    fs::create_dir_all(&reports).expect("reports");
-    fs::copy(
-        root.join("target/gatekeeper/report.json"),
-        reports.join("report.json"),
-    )
-    .expect("copy");
-    let (code, done) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
-    assert_eq!(code, 0, "{done}");
-    assert!(done.contains(widened), "{done}");
-    assert!(
-        done.contains("- selected by local/unit in local: crates/a crates/b crates/c"),
-        "{done}"
-    );
 }
 
-const SHARDED: &str = "about = \"sharded\"\nfix = \"none\"\nbudget_secs = 5\nshards = { hosted = 3, self-hosted = 2 }\nrun = \"echo {shard}\"\n";
+const SHARDED: &str =
+    "about = \"sharded\"\nfix = \"none\"\nbudget_secs = 5\nshards = 3\nrun = \"echo {shard}\"\n";
 const DB_LEG: &str =
     "about = \"db\"\nfix = \"none\"\nbudget_secs = 5\nleg = \"db\"\nrun = \"true\"\n";
 const SEED_LEG: &str =
@@ -135,51 +115,23 @@ const LEGS: &str =
     "\n[legs.db]\nplatform = \"linux\"\n\n[legs.seed]\nplatform = \"linux\"\nafter = \"db\"\n";
 
 #[test]
-fn ci_plan_splits_a_sharded_gate_per_runner_kind_and_puts_after_legs_in_their_own_matrix() {
+fn shards_n_splits_a_gate_on_a_local_run_and_an_after_leg_runs_last() {
     let root = repo(
-        "ci-shards",
+        "local-shards",
         &format!("{CONFIG}{LEGS}"),
         &[("unit", SHARDED), ("db", DB_LEG), ("seed", SEED_LEG)],
     );
-    let (code, out) = gk(&root, &["ci", "plan"], &[]);
+    let (code, out) = gk(&root, &["check"], &[]);
     assert_eq!(code, 0, "{out}");
-    let (matrix, after) = out.trim().split_once('\n').expect("two lines");
-    let matrix: serde_json::Value =
-        serde_json::from_str(matrix.strip_prefix("matrix=").expect("matrix")).expect("json");
-    let jobs: Vec<String> = matrix["include"]
-        .as_array()
-        .expect("include")
-        .iter()
-        .map(|j| format!("{} {} {}", j["leg"], j["shard"], j["artifact"]))
-        .collect();
-    assert_eq!(
-        jobs,
-        [
-            r#""db" "" "gates-db""#,
-            r#""local" "1/3" "gates-local-1""#,
-            r#""local" "2/3" "gates-local-2""#,
-            r#""local" "3/3" "gates-local-3""#,
-        ]
-    );
     assert!(
-        after.contains(r#""after":"db""#) && after.contains(r#""leg":"seed""#),
-        "{after}"
-    );
-    let self_hosted = r#"{"linux": ["self-hosted", "linux"]}"#;
-    let (_, out) = gk(&root, &["ci", "plan", "--runners", self_hosted], &[]);
-    assert!(
-        out.contains(r#""shard":"2/2""#) && !out.contains("3/3"),
+        out.contains("· legs db local 1/3 local 2/3 local 3/3 seed ·"),
         "{out}"
     );
-    let (code, out) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
-    assert_eq!(code, 1);
-    assert!(out.contains("job local 3/3: no report"), "{out}");
-    let ci = [("GITHUB_ACTIONS", "true")];
-    let (code, out) = gk(&root, &["check", "--leg", "local", "--shard", "2/3"], &ci);
+    let (code, out) = gk(&root, &["check", "--leg", "local", "--shard", "2/3"], &[]);
     assert_eq!(code, 0, "{out}");
     let log = fs::read_to_string(root.join("target/gatekeeper/local-unit.log")).expect("log");
     assert!(log.contains("2/3\n"), "{log}");
-    let (code, out) = gk(&root, &["check", "--leg", "local", "--shard", "2/4"], &ci);
+    let (code, out) = gk(&root, &["check", "--leg", "local", "--shard", "2/4"], &[]);
     assert_eq!(code, 2);
     assert!(
         out.contains("--shard 2/4: leg local splits into 3 here"),
@@ -207,122 +159,6 @@ fn a_leg_the_config_does_not_back_is_a_config_error() {
     let (code, out) = gk(&root, &["check"], &[]);
     assert_eq!(code, 2);
     assert!(out.contains("[legs.late] after = `seed`"), "{out}");
-}
-
-#[test]
-fn ci_done_prints_each_legs_time_against_the_entry_and_writes_this_runs() {
-    let one = "about = \"one\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"true\"\n";
-    let root = repo("legs", CONFIG, &[("one", one)]);
-    let (code, out) = gk(&root, &["check"], &[]);
-    assert_eq!(code, 0, "{out}");
-    let text = fs::read_to_string(root.join("target/gatekeeper/report.json")).expect("report");
-    let mut report: serde_json::Value = serde_json::from_str(&text).expect("json");
-    report["jobs"][0]["setup"] = 10_000.into();
-    report["jobs"][0]["gates"][0]["took"] = 90_000.into();
-    let reports = root.join("reports/gates-local");
-    fs::create_dir_all(&reports).expect("reports");
-    fs::write(reports.join("report.json"), report.to_string()).expect("write");
-    let args = ["ci", "done", "--reports", "reports", "--timings-out", "out"];
-    let (code, done) = gk(&root, &args, &[]);
-    assert_eq!(code, 0, "{done}");
-    assert!(done.contains("\nlegs: local 1m40s\n"), "{done}");
-    let entry = root.join("entry");
-    fs::create_dir_all(&entry).expect("entry");
-    fs::write(
-        entry.join("health.json"),
-        r#"{"schema": 1, "legs": {"local": 60000}}"#,
-    )
-    .expect("health");
-    let mut args = args.to_vec();
-    args.extend(["--entry", "entry"]);
-    let (code, done) = gk(&root, &args, &[]);
-    assert_eq!(code, 0, "a slower leg only warns: {done}");
-    assert!(
-        done.contains("legs: local 1m40s (integration 1m00s) WARN +66%"),
-        "{done}"
-    );
-    fs::write(
-        entry.join("health.json"),
-        r#"{"schema": 1, "legs": {"local": 95000}}"#,
-    )
-    .expect("health");
-    let (_, done) = gk(&root, &args, &[]);
-    assert!(
-        done.contains("legs: local 1m40s (integration 1m35s)\n"),
-        "{done}"
-    );
-    let written: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(root.join("out/health.json")).expect("written"))
-            .expect("json");
-    assert_eq!(written["legs"]["local"], 100_000, "{written}");
-}
-
-fn legs_of(out: &str) -> Vec<String> {
-    out.lines()
-        .filter_map(|l| {
-            l.split_once('=')
-                .filter(|(k, _)| ["matrix", "after"].contains(k))
-        })
-        .flat_map(|(_, json)| {
-            let m: serde_json::Value = serde_json::from_str(json).expect("json");
-            m["include"].as_array().expect("include").clone()
-        })
-        .map(|j| j["leg"].as_str().expect("leg").to_owned())
-        .collect()
-}
-
-#[test]
-fn ci_plan_light_drops_the_legs_on_a_pull_request_only() {
-    let one = "about = \"one\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"true\"\n";
-    let root = repo(
-        "ci-light",
-        &format!("{CONFIG}{LEGS}"),
-        &[("one", one), ("db", DB_LEG), ("seed", SEED_LEG)],
-    );
-    let event = root.join("event.json");
-    fs::write(
-        &event,
-        r#"{"pull_request": {"head": {"repo": {"full_name": "o/r"}}}}"#,
-    )
-    .expect("event");
-    let event = event.to_string_lossy();
-    let pr = [
-        ("GITHUB_ACTIONS", "true"),
-        ("GITHUB_EVENT_NAME", "pull_request"),
-        ("GITHUB_REF", "refs/pull/41/merge"),
-        ("GITHUB_REPOSITORY", "o/r"),
-        ("GITHUB_EVENT_PATH", &event),
-    ];
-    let push = [
-        ("GITHUB_ACTIONS", "true"),
-        ("GITHUB_EVENT_NAME", "push"),
-        ("GITHUB_REF_NAME", "staging"),
-    ];
-    let all = ["db", "local", "seed"];
-    let (code, out) = gk(&root, &["ci", "plan", "--light"], &pr);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(legs_of(&out), ["local"]);
-    assert_eq!(legs_of(&gk(&root, &["ci", "plan"], &pr).1), all);
-    assert_eq!(
-        legs_of(&gk(&root, &["ci", "plan", "--light"], &push).1),
-        all
-    );
-    assert_eq!(legs_of(&gk(&root, &["ci", "plan", "--light"], &[]).1), all);
-    let (code, out) = gk(&root, &["check", "--leg", "local"], &[]);
-    assert_eq!(code, 0, "{out}");
-    let reports = root.join("reports/gates-local");
-    fs::create_dir_all(&reports).expect("reports");
-    fs::copy(
-        root.join("target/gatekeeper/report.json"),
-        reports.join("report.json"),
-    )
-    .expect("copy");
-    let done = ["ci", "done", "--reports", "reports", "--light"];
-    let (code, out) = gk(&root, &done, &pr);
-    assert_eq!(code, 0, "{out}");
-    let (code, out) = gk(&root, &done, &push);
-    assert_eq!(code, 1, "{out}");
-    assert!(out.contains("job db: no report"), "{out}");
 }
 
 const CRATES: &str = "about = \"unit tests of the affected crates\"\nfix = \"none\"\nbudget_secs = 5\nprojects = [\"crates/*\"]\nrun = \"echo ran {projects} with {cargo-packages}\"\n";
@@ -443,10 +279,7 @@ fn rust_gates_widen_to_the_workspace_on_the_lockfile_the_root_manifest_a_push_or
     for (args, env) in [
         (&["check", "--all", "--gate", "local/unit"][..], &[][..]),
         (&["check", "--gate", "local/unit"], &[]),
-        (
-            &["check", "--gate", "local/unit"],
-            &[("GITHUB_ACTIONS", "true")],
-        ),
+        (&["check", "--ci", "--gate", "local/unit"], &[]),
     ] {
         let (code, out) = gk(&root, args, env);
         assert_eq!(code, 0, "{out}");
@@ -482,7 +315,7 @@ fn a_baseline_line_of_a_crate_the_run_did_not_reach_is_not_stale() {
 }
 
 #[test]
-fn an_ignore_only_change_runs_only_the_cheap_core_gates_and_done_is_green() {
+fn an_ignore_only_change_runs_only_the_cheap_core_gates() {
     let (root, base) = rust_workspace("ignore-only", &format!("{RUST}{SCOPE}"));
     fs::write(root.join("README.md"), "# readme\n").expect("readme");
     let (code, out) = gk(&root, &["check", "--base", &base], &NAMES);
@@ -509,17 +342,6 @@ fn an_ignore_only_change_runs_only_the_cheap_core_gates_and_done_is_green() {
         let line = out.lines().find(|l| l.contains(gate)).unwrap_or_default();
         assert!(line.starts_with("skip") && line.ends_with(skipped), "{out}");
     }
-    let reports = root.join("reports");
-    for leg in ["core", "local", "rust"] {
-        fs::create_dir_all(reports.join(format!("gates-{leg}"))).expect("reports");
-        fs::copy(
-            root.join("target/gatekeeper/report.json"),
-            reports.join(format!("gates-{leg}/report.json")),
-        )
-        .expect("copy");
-    }
-    let (code, done) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
-    assert_eq!(code, 0, "{done}");
     fs::create_dir_all(root.join(".github/workflows")).expect("workflows");
     fs::write(root.join(".github/workflows/ci.yml"), "name: ci\n").expect("workflow");
     let (code, out) = gk(&root, &["check", "--base", &base], &NAMES);
@@ -552,308 +374,5 @@ fn without_scope_a_projects_gate_runs_over_the_whole_workspace() {
     assert!(
         clippy.contains("cargo clippy --workspace --all-features"),
         "{clippy}"
-    );
-}
-
-fn body_edit_repo(name: &str) -> PathBuf {
-    let lint = "about = \"lint\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"true\"\n";
-    let names = "about = \"names\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"test -f {pr-body}\"\n";
-    let root = repo(
-        name,
-        &format!("{CONFIG}{LEGS}"),
-        &[
-            ("lint", lint),
-            ("names", names),
-            ("db", DB_LEG),
-            ("seed", SEED_LEG),
-        ],
-    );
-    fs::write(root.join("body.md"), "fixed body\n").expect("body");
-    root
-}
-
-fn as_pr(root: &Path, action: &str, args: &[&str]) -> (i32, String) {
-    let event = root.join(format!("{action}.json"));
-    let payload = format!(
-        r#"{{"action": "{action}", "pull_request": {{"head": {{"repo": {{"full_name": "o/r"}}}}}}}}"#
-    );
-    fs::write(&event, payload).expect("event");
-    let event = event.to_string_lossy();
-    let env = [
-        ("GITHUB_ACTIONS", "true"),
-        ("GITHUB_EVENT_NAME", "pull_request"),
-        ("GITHUB_REF", "refs/pull/41/merge"),
-        ("GITHUB_REPOSITORY", "o/r"),
-        ("GITHUB_EVENT_PATH", &event),
-    ];
-    gk(root, args, &env)
-}
-
-const DONE: [&str; 6] = [
-    "ci",
-    "done",
-    "--reports",
-    "reports",
-    "--verdict",
-    "verdict.txt",
-];
-
-fn body_edit_reports(root: &Path) {
-    let check = ["check", "--leg", "local", "--pr-body", "body.md"];
-    let (code, out) = as_pr(root, "edited", &check);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("local/names"), "{out}");
-    assert!(
-        !out.contains("local/lint"),
-        "a body edit runs no tree gate: {out}"
-    );
-    let reports = root.join("reports/gates-local");
-    fs::create_dir_all(&reports).expect("reports");
-    fs::copy(
-        root.join("target/gatekeeper/report.json"),
-        reports.join("report.json"),
-    )
-    .expect("copy");
-}
-
-#[test]
-fn a_body_edit_plans_only_the_legs_of_gates_that_read_the_pr_body() {
-    let root = body_edit_repo("ci-body-edit-plan");
-    let (code, out) = as_pr(&root, "edited", &["ci", "plan"]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(legs_of(&out), ["local"], "{out}");
-    assert!(out.contains("\nbody-edit=true"), "{out}");
-    let (_, full) = as_pr(&root, "synchronize", &["ci", "plan"]);
-    assert_eq!(legs_of(&full), ["db", "local", "seed"], "{full}");
-    assert!(full.contains("\nbody-edit=false"), "{full}");
-}
-
-#[test]
-fn a_full_run_writes_its_verdict_and_a_body_edit_without_one_fails() {
-    let root = body_edit_repo("ci-body-edit-none");
-    body_edit_reports(&root);
-    let (code, out) = as_pr(&root, "edited", &DONE);
-    assert_eq!(code, 1, "no full verdict at the head never passes: {out}");
-    assert!(
-        out.contains("FAIL a body edit found no full run's verdict"),
-        "{out}"
-    );
-    let (code, out) = as_pr(&root, "synchronize", &DONE);
-    assert_eq!(code, 1, "{out}");
-    let verdict = fs::read_to_string(root.join("verdict.txt")).expect("the full run writes it");
-    assert!(verdict.starts_with("job db: no report ("), "{verdict}");
-}
-
-#[test]
-fn a_body_edit_keeps_the_full_runs_other_failures_and_drops_its_own_gates() {
-    let root = body_edit_repo("ci-body-edit-keep");
-    body_edit_reports(&root);
-    let verdict = root.join("verdict.txt");
-    fs::write(&verdict, "local/names: failed\nlocal/lint: failed\n").expect("verdict");
-    let (code, out) = as_pr(&root, "edited", &DONE);
-    assert_eq!(code, 1, "a red full run stays red: {out}");
-    assert!(out.contains("FAIL local/lint: failed"), "{out}");
-    assert!(!out.contains("FAIL local/names"), "{out}");
-    fs::write(&verdict, "local/names: failed\n").expect("verdict");
-    let (code, out) = as_pr(&root, "edited", &DONE);
-    assert_eq!(code, 0, "a body fix turns the head green: {out}");
-}
-
-#[derive(Clone, Debug, PartialEq)]
-enum Value {
-    Null,
-    Bool(bool),
-    Str(String),
-}
-
-impl Value {
-    fn truthy(&self) -> bool {
-        match self {
-            Value::Null => false,
-            Value::Bool(b) => *b,
-            Value::Str(s) => !s.is_empty(),
-        }
-    }
-
-    fn text(&self) -> String {
-        match self {
-            Value::Null => String::new(),
-            Value::Bool(b) => b.to_string(),
-            Value::Str(s) => s.clone(),
-        }
-    }
-}
-
-fn tokens(expr: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = expr.trim_start();
-    while let Some(c) = rest.chars().next() {
-        let len = if c == '\'' {
-            rest[1..].find('\'').expect("closed string") + 2
-        } else if ["==", "&&", "||"].iter().any(|op| rest.starts_with(op)) {
-            2
-        } else if "(),".contains(c) {
-            1
-        } else {
-            rest.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
-                .unwrap_or(rest.len())
-        };
-        assert!(len > 0, "unknown token at {rest}");
-        out.push(rest[..len].to_string());
-        rest = rest[len..].trim_start();
-    }
-    out
-}
-
-struct Eval<'a> {
-    tokens: Vec<String>,
-    at: usize,
-    ctx: &'a [(&'a str, &'a str)],
-}
-
-impl Eval<'_> {
-    fn next(&mut self) -> String {
-        self.at += 1;
-        self.tokens[self.at - 1].clone()
-    }
-
-    fn eat(&mut self, token: &str) -> bool {
-        let hit = self.tokens.get(self.at).is_some_and(|t| t == token);
-        self.at += usize::from(hit);
-        hit
-    }
-
-    fn or(&mut self) -> Value {
-        let mut left = self.and();
-        while self.eat("||") {
-            let right = self.and();
-            left = if left.truthy() { left } else { right };
-        }
-        left
-    }
-
-    fn and(&mut self) -> Value {
-        let mut left = self.eq();
-        while self.eat("&&") {
-            let right = self.eq();
-            left = if left.truthy() { right } else { left };
-        }
-        left
-    }
-
-    fn eq(&mut self) -> Value {
-        let left = self.primary();
-        if self.eat("==") {
-            return Value::Bool(left == self.primary());
-        }
-        left
-    }
-
-    fn primary(&mut self) -> Value {
-        let token = self.next();
-        if let Some(text) = token.strip_prefix('\'') {
-            return Value::Str(text.trim_end_matches('\'').to_string());
-        }
-        if self.eat("(") {
-            assert_eq!(token, "format", "only format() is used");
-            let mut args = vec![self.or()];
-            while self.eat(",") {
-                args.push(self.or());
-            }
-            assert!(self.eat(")"), "format( closes");
-            let template = args.remove(0).text();
-            return Value::Str(args.iter().enumerate().fold(template, |s, (i, a)| {
-                s.replace(&format!("{{{i}}}"), &a.text())
-            }));
-        }
-        self.ctx
-            .iter()
-            .find(|(k, _)| *k == token)
-            .map_or(Value::Null, |(_, v)| Value::Str((*v).to_string()))
-    }
-}
-
-fn expand(template: &str, ctx: &[(&str, &str)]) -> String {
-    let mut out = String::new();
-    let mut rest = template;
-    while let Some(start) = rest.find("${{") {
-        out.push_str(&rest[..start]);
-        let end = rest.find("}}").expect("closed expression");
-        let mut eval = Eval {
-            tokens: tokens(&rest[start + 3..end]),
-            at: 0,
-            ctx,
-        };
-        out.push_str(&eval.or().text());
-        assert_eq!(eval.at, eval.tokens.len(), "whole expression read");
-        rest = &rest[end + 2..];
-    }
-    out + rest
-}
-
-fn concurrency(path: &str) -> Vec<String> {
-    let text = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(path),
-    )
-    .expect("file");
-    let mut lines = text.lines().skip_while(|l| *l != "concurrency:");
-    let head = lines.next().expect("a concurrency block").to_string();
-    std::iter::once(head)
-        .chain(
-            lines
-                .take_while(|l| l.starts_with("  "))
-                .map(str::to_string),
-        )
-        .collect()
-}
-
-#[test]
-fn staging_pushes_share_one_uncancelled_group_main_and_schedule_run_alone_prs_cancel_the_older_head()
- {
-    let block = concurrency("docs/workflows.md");
-    let field = |key: &str| {
-        block
-            .iter()
-            .find_map(|l| l.trim().strip_prefix(key))
-            .expect("field")
-            .trim()
-            .to_string()
-    };
-    let (group, cancel) = (field("group:"), field("cancel-in-progress:"));
-    let run = |event: &str, ref_name: &str, run_id: &str, action: &str| {
-        let ctx = [
-            ("github.workflow", "ci"),
-            ("github.event_name", event),
-            ("github.ref_name", ref_name),
-            ("github.run_id", run_id),
-            ("github.event.action", action),
-            ("github.event.pull_request.number", "42"),
-        ];
-        (expand(&group, &ctx), expand(&cancel, &ctx))
-    };
-    let staging = run("push", "staging", "101", "");
-    assert_eq!(staging, ("ci-push-staging".into(), "false".into()));
-    assert_eq!(
-        run("push", "staging", "102", ""),
-        staging,
-        "one shared group"
-    );
-    assert_eq!(
-        run("push", "main", "103", ""),
-        ("ci-103".into(), "false".into())
-    );
-    assert_eq!(
-        run("schedule", "staging", "104", ""),
-        ("ci-104".into(), "false".into())
-    );
-    assert_eq!(
-        run("pull_request", "42/merge", "105", "synchronize"),
-        ("ci-pr-42-head".into(), "true".into())
-    );
-    assert_eq!(
-        run("pull_request", "42/merge", "106", "edited"),
-        ("ci-pr-42-body".into(), "true".into())
     );
 }

@@ -1,0 +1,4 @@
+host = { kind = "lane" }
+jobs = ["local 1/2", "local 2/2"]
+outcomes = { "local/unit" = "ok" }
+logs = { "local/unit" = "shard 2/2" }

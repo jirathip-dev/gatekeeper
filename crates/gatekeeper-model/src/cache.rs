@@ -131,38 +131,30 @@ pub struct Record {
     pub took: Millis,
 }
 
-/// The run that proved a pass: `commit` is `None` for a dirty tree, `run` on a lane's host.
+/// The run that proved a pass: `commit` is `None` for a dirty tree.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proof {
     pub tier: Tier,
     pub at: u64,
     pub commit: Option<String>,
-    pub run: Option<RunRef>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunRef {
-    pub repo: String,
-    pub run: u64,
-    pub attempt: u32,
 }
 
 impl fmt::Display for Proof {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let commit = self.commit.as_deref();
         let commit = commit.map_or("a dirty tree", |c| c.get(..7).unwrap_or(c));
-        match &self.run {
-            None => write!(f, "lane run at {commit}"),
-            Some(r) => write!(f, "run {} · {} · {commit}", r.run, self.tier),
+        match self.tier {
+            Tier::Host => write!(f, "lane run at {commit}"),
+            tier => write!(f, "{tier} run at {commit}"),
         }
     }
 }
 
-/// Which CI or lane run this is, read once at the edge.
+/// Which CI or lane run this is: `check --ci` with `--pr N` or `--push BRANCH`, or a lane's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Lane,
-    PullRequest { number: u64, fork: bool },
+    PullRequest { number: u64 },
     Push { branch: String },
     Other,
 }
@@ -180,7 +172,6 @@ pub enum CacheMode {
 pub enum Off {
     NotConfigured,
     Flag,
-    Fork,
     NotAPullRequest,
 }
 
@@ -190,7 +181,6 @@ impl fmt::Display for CacheMode {
         match self {
             CacheMode::Off(Off::NotConfigured) => f.write_str("cache off"),
             CacheMode::Off(Off::Flag) => f.write_str("cache off: --no-cache"),
-            CacheMode::Off(Off::Fork) => f.write_str("cache off: a fork"),
             CacheMode::Off(Off::NotAPullRequest) => f.write_str("cache off: not a pull request"),
             CacheMode::Use { read, write } => write!(
                 f,

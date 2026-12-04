@@ -1,4 +1,0 @@
-about = "reads the PR body"
-fix = "none"
-budget_secs = 5
-run = "echo body {pr-body}"

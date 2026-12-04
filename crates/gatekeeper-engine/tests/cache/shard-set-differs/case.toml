@@ -1,4 +1,4 @@
-gate = { run = "true", projects = ["pkgs/*"], versions = ["echo 1"], shards = { hosted = 2, self-hosted = 2 } }
+gate = { run = "true", projects = ["pkgs/*"], versions = ["echo 1"], shards = 2 }
 cache = {}
 scope = { graphs = ["pnpm"], ignore = ["docs/**"] }
 

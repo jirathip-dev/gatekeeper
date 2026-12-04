@@ -32,12 +32,10 @@ fn a_gate_with_no_changed_file_in_its_paths_is_skipped_unless_all_or_no_base() {
     git(&root, &["update-ref", "refs/remotes/origin/staging", &base]);
     let (_, lane) = gk(&root, &["check"], &[]);
     assert!(lane.contains("skip  local/web"), "{lane}");
-    let ci = [("GITHUB_ACTIONS", "true")];
-    let all = ["check", "--all"];
-    for (args, env) in [(&all[..], &[][..]), (&["check"][..], &ci[..])] {
-        let (code, out) = gk(&root, args, env);
+    for args in [&["check", "--all"][..], &["check", "--ci"]] {
+        let (code, out) = gk(&root, args, &[]);
         assert_eq!(code, 0, "{out}");
-        assert!(out.contains("ok    local/web"), "{args:?} {env:?}\n{out}");
+        assert!(out.contains("ok    local/web"), "{args:?}\n{out}");
         assert!(out.contains("· every gate ·"), "{out}");
     }
     git(&root, &["update-ref", "-d", "refs/remotes/origin/staging"]);

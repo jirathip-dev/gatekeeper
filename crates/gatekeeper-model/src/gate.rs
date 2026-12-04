@@ -95,16 +95,6 @@ pub struct Gate {
 }
 
 impl Gate {
-    /// Whether its result can change with the PR body alone: a body edit reruns only these.
-    #[must_use]
-    pub fn reads_pr_body(&self) -> bool {
-        self.steps.iter().any(|s| match s {
-            Step::Tool { args, .. } => args.iter().any(|a| a == "{--pr-body}"),
-            Step::Run { run } => run.contains("{pr-body}") || run.contains("{--pr-body}"),
-            Step::Check { check } => ["docs", "hygiene", "pr-body"].contains(&check.as_str()),
-        })
-    }
-
     /// Whether a change to `file` can change this gate's result: path scope and the cache's inputs alike.
     #[must_use]
     pub fn reads(&self, file: &str) -> bool {
@@ -133,7 +123,7 @@ impl Gate {
         });
         if file.run.iter().chain(runs).any(|r| reads_ci(r)) {
             return Err(
-                "`run` reads `CI` or `GITHUB_ACTIONS` to skip itself on a lane's host: give the gate `needs = [\"quiet-host\"]` instead, or read `GATEKEEPER_HOST`",
+                "`run` reads `CI` or `GITHUB_ACTIONS` to skip itself on a lane's host: give the gate `needs = [\"quiet-host\"]` instead, or read the host kind from `GATEKEEPER_HOST`: `lane` or `ci`",
             );
         }
         if file.when == When::Nightly && (file.timed.is_some() || file.coverage.is_some()) {
@@ -193,7 +183,7 @@ fn select_refusal(file: &GateFile) -> Result<(), &'static str> {
     if !run.contains("{files}") {
         return Err("[select] needs `{files}` in `run`: the selected test files go there");
     }
-    let sharded = file.shards.hosted.get() > 1 || file.shards.self_hosted.get() > 1;
+    let sharded = file.shards.0.get() > 1;
     if sharded && !run.contains("{report}") {
         return Err("a sharded [select] gate needs `{report}` in `run`: shards are split by time");
     }

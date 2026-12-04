@@ -1,6 +1,0 @@
-packs = []
-integration = "staging"
-pin = "checkout"
-
-[legs.ui]
-platform = "linux"

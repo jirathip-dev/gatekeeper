@@ -26,10 +26,10 @@ fix = "fix the failing test the log names"
 run = "cargo nextest run {cargo-packages} --partition count:{shard}"
 budget_secs = 600
 projects = ["crates/*"]
-shards = { hosted = 4, self-hosted = 2 }
+shards = 4
 setup = ["rust"]
 ```
 
 Other keys: `[[step]]` instead of `run`, `setup` (`rust`, `node`), `needs` (`containers`, `private-names`),
 `platform`, `leg` (whose `[legs.<name>]` may set `after`), `shards` and `cache`. Kept files land in
-`target/gatekeeper/files/<name>/` and, in CI, in the job's `gates-<leg>` artifact.
+`target/gatekeeper/files/<name>/`.

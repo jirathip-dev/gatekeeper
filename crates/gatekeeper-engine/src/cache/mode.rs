@@ -21,8 +21,7 @@ pub fn mode(
             read: reads(vec![Tier::Host]),
             write: Some(Tier::Host),
         },
-        Event::PullRequest { fork: true, .. } => CacheMode::Off(Off::Fork),
-        Event::PullRequest { number, .. } => {
+        Event::PullRequest { number } => {
             let own = Tier::PullRequest(*number);
             match config.pull_requests {
                 PullRequests::Own => CacheMode::Use {

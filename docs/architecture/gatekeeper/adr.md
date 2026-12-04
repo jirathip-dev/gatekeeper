@@ -33,7 +33,7 @@ a fix lands once, a lane sees locally exactly what CI will see, and each repo ge
 - No repo checks CI wall time. Perf budgets are hard asserts in tests, with a table in the job summary.
 - The private-names list sits inside two of the repos.
 - One large monorepo runs a 2,000-line workflow: a scope job that picks the affected projects, unit tests in 4
-  shards (2 on its self-hosted runner), and database jobs that restore a snapshot an earlier job made.
+  shards, and database jobs that restore a snapshot an earlier job made.
 
 ## Options
 
@@ -73,7 +73,7 @@ a fix lands once, a lane sees locally exactly what CI will see, and each repo ge
 | Option | Verdict |
 |---|---|
 | A. `timeout-minutes` on jobs | No. It includes setup, kills without a number, and is invisible locally. |
-| B. The program times each gate against a budget in the gate's file | **Yes.** Same number everywhere, a table in the summary, a fail on a GitHub-hosted runner. |
+| B. The program times each gate against a budget in the gate's file | **Yes.** Same number everywhere, a table in the summary, a fail in a warm CI run. |
 
 **6. How a host gets the program**
 
@@ -122,8 +122,8 @@ a fix lands once, a lane sees locally exactly what CI will see, and each repo ge
 6. **Wall-time budgets.** Each gate file carries `budget_secs`; a pack's budget is the sum (core 68 s, rust 240 s,
    ts 180 s, swift 400 s, supabase 10 s plus 300 s for pgTAP). The program measures each gate's own wall time and
    each job's setup time (job start to the first gate) and writes `report.json`; `done` prints both in one table.
-   A gate over budget fails only on a GitHub-hosted runner with a warm cache. A self-hosted runner, a cold cache
-   and a lane's host report the same numbers and never fail on them. Setup time is reported, not budgeted. A repo
+   A gate over budget fails only in a `check --ci` run with a warm cache. A cold `--ci` run and a lane's host
+   report the same numbers and never fail on them. Setup time is reported, not budgeted. A repo
    may set a gate's budget in `[budgets]`, in a diff the reviewer sees. Per gate: `packs.md`.
 7. **gatekeeper gates itself.** Its `ci.yml` calls `./.github/workflows/gates.yml` at the same commit, and its pin
    is `checkout`, so each PR is gated by the gatekeeper that PR builds. It runs the core and rust packs with no
@@ -158,7 +158,7 @@ a fix lands once, a lane sees locally exactly what CI will see, and each repo ge
 | 2. A skill | `skill/gatekeeper/`, generated from each gate's `about` and `fix`; `gatekeeper skill --to <dir>` | arch-check `generated`: a gate changed without `just gen` fails |
 | 3. Fix once | no pack file is copied into a consumer; each adoption PR deletes the copies in `inventory.md` | the adoption issue's AC lists the files to delete; rev checks the diff |
 | 4. Smaller blast radius | `ci.yml` falls to about 14 lines and the justfile's gate recipes to one; a repo's gates are one file each | `[[collect]] dir = ".gatekeeper/gates"` in each consumer |
-| 5. Fast | a budget per gate, timed by the program, failed on a GitHub-hosted runner; setup time shown per job; pinned tools download in seconds, none is built from source; a gate no changed file reaches is skipped | `gatekeeper ci done`; the engine's own 200 ms perf assert |
+| 5. Fast | a budget per gate, timed by the program, failed in a warm CI run; setup time shown per job; pinned tools download in seconds, none is built from source; a gate no changed file reaches is skipped | `report.json`; the engine's own 200 ms perf assert |
 
 ## Consequences
 
@@ -172,9 +172,8 @@ a fix lands once, a lane sees locally exactly what CI will see, and each repo ge
   itself, from its checkout. The owner adds the release secrets to gatekeeper's `release` environment before G2.
 - A check on a host of the wrong platform fails for an in-scope gate instead of skipping it. Swift issues must be
   queued to a macOS host.
-- A sharded gate runs unsharded on a lane's host: the same tests, a longer run. Affected scope keeps it short.
-- A repo on a self-hosted runner gets its times reported and never failed. Its budgets bind only if it moves to
-  GitHub-hosted runners.
+- A sharded gate runs all its shards on a lane's host, one after another. Affected scope keeps it short.
+- A CI run with a cold cache gets its times reported and never failed.
 - A repo's other pull-request workflows fold into `.gatekeeper/gates/` on adoption. Scheduled, pages and deploy
   workflows stay.
 - Screenshots and other kept files sit in the job's one artifact (`gates-<leg>`, under `files/<name>/`), not in an

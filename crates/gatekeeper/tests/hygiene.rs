@@ -16,45 +16,12 @@ fn gk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
     cmd.args(args)
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join("cache"));
-    for var in [
-        "GITHUB_ACTIONS",
-        "GITHUB_EVENT_PATH",
-        "GITHUB_EVENT_NAME",
-        "RUNNER_ENVIRONMENT",
-    ] {
-        cmd.env_remove(var);
-    }
     let out = cmd
         .envs(env.iter().copied())
         .output()
         .expect("gatekeeper runs");
     let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
     (out.status.code().expect("exit code"), text.into_owned())
-}
-
-#[test]
-fn off_for_core_hygiene_is_refused_in_a_public_repos_ci_run_only() {
-    let root = dir("hygiene-off");
-    fs::create_dir_all(root.join(".gatekeeper")).expect("dir");
-    let config = "packs = [\"core\"]\nintegration = \"staging\"\npin = \"checkout\"\n\n[off]\n\"core/hygiene\" = \"private repo: nothing here is published\"\n";
-    fs::write(root.join(".gatekeeper/config.toml"), config).expect("config");
-    let private = root.join("event.json");
-    fs::write(&private, r#"{"repository":{"private":true}}"#).expect("event");
-    let private = private.to_str().expect("utf8");
-    let says =
-        "[off] `core/hygiene`: a public repo's CI run checks it; only a private repo turns it off";
-    let (code, out) = gk(&root, &["list"], &[("GITHUB_ACTIONS", "true")]);
-    assert_eq!(code, 2, "public CI: {out}");
-    assert!(out.contains(says), "public CI: {out}");
-    let private_ci = [("GITHUB_ACTIONS", "true"), ("GITHUB_EVENT_PATH", private)];
-    for (run, env) in [("lane", &[][..]), ("private CI", &private_ci[..])] {
-        let (code, out) = gk(&root, &["list"], env);
-        assert_eq!(code, 0, "{run}: {out}");
-        assert!(
-            out.contains("private repo: nothing here is published"),
-            "{run}: {out}"
-        );
-    }
 }
 
 #[test]
@@ -106,31 +73,18 @@ fn commit(root: &Path, message: &str) -> String {
     git(root, &["rev-parse", "HEAD"])
 }
 
-fn hygiene_on(root: &Path, event: &str, before: &str) -> (i32, String) {
-    let path = root.join("event.json");
-    let payload = format!(
-        r#"{{"before":"{before}","repository":{{"private":false}},"pull_request":{{"head":{{"repo":{{"full_name":"o/r"}}}}}}}}"#
-    );
-    fs::write(&path, payload).expect("event");
-    let ci = [
-        ("GITHUB_ACTIONS", "true"),
-        ("GITHUB_EVENT_NAME", event),
-        ("GITHUB_EVENT_PATH", path.to_str().expect("utf8")),
-        ("GITHUB_REF", "refs/pull/7/merge"),
-        ("GITHUB_REPOSITORY", "o/r"),
-        ("DROVER_PRIVATE_NAMES", "acme-secret"),
-    ];
-    let env = if event == "lane" { &ci[4..] } else { &ci[..] };
-    gk(root, &["check", "--gate", "core/hygiene"], env)
+fn hygiene(root: &Path, flags: &[&str]) -> (i32, String) {
+    let args = [&["check", "--gate", "core/hygiene"][..], flags].concat();
+    gk(root, &args, &[("DROVER_PRIVATE_NAMES", "acme-secret")])
 }
 
 #[test]
-fn a_push_run_scans_only_the_pushed_commit_messages() {
+fn a_ci_push_run_scans_only_the_commit_messages_since_its_base() {
     let root = dir("hygiene-push");
     fs::create_dir_all(root.join(".gatekeeper")).expect("dir");
     let config = "packs = [\"core\"]\nintegration = \"staging\"\npin = \"checkout\"\n";
     fs::write(root.join(".gatekeeper/config.toml"), config).expect("config");
-    fs::write(root.join(".gitignore"), "cache/\ntarget/\nevent.json\n").expect("ignore");
+    fs::write(root.join(".gitignore"), "cache/\ntarget/\n").expect("ignore");
     git(&root, &["init", "-q"]);
     git(&root, &["add", "-A"]);
     let base = commit(&root, "init");
@@ -139,29 +93,25 @@ fn a_push_run_scans_only_the_pushed_commit_messages() {
     let before = commit(&root, "clean one");
     commit(&root, "clean two");
     let old_hit = format!("private-name #1 at commit {} message", &old[..7]);
-    let (code, out) = hygiene_on(&root, "push", &before);
+    let push = ["--ci", "--push", "staging", "--base"];
+    let (code, out) = hygiene(&root, &[&push[..], &[&before]].concat());
     assert_eq!(code, 0, "clean push: {out}");
     assert!(!out.contains(&old_hit), "clean push: {out}");
     let pushed = git(&root, &["rev-parse", "HEAD"]);
     let leak = commit(&root, "leak acme-secret");
     let leak_hit = format!("private-name #1 at commit {} message", &leak[..7]);
-    let (code, out) = hygiene_on(&root, "push", &pushed);
+    let (code, out) = hygiene(&root, &[&push[..], &[&pushed]].concat());
     assert_ne!(code, 0, "leaky push: {out}");
     assert!(out.contains(&leak_hit), "leaky push: {out}");
     assert!(!out.contains(&old_hit), "leaky push: {out}");
-    let orphan = git(&root, &["commit-tree", "-m", "elsewhere", "HEAD^{tree}"]);
-    let zeros = "0".repeat(40);
-    let today = [
-        ("push", zeros.as_str()),
-        ("push", orphan.as_str()),
-        ("push", ""),
-        ("pull_request", before.as_str()),
-        ("lane", before.as_str()),
-    ];
-    for (event, before) in today {
-        let (code, out) = hygiene_on(&root, event, before);
-        assert_ne!(code, 0, "{event} {before}: {out}");
-        assert!(out.contains(&old_hit), "{event} {before}: {out}");
-        assert!(out.contains(&leak_hit), "{event} {before}: {out}");
+    for flags in [
+        &["--ci", "--push", "staging"][..],
+        &["--ci", "--pr", "7"],
+        &[],
+    ] {
+        let (code, out) = hygiene(&root, flags);
+        assert_ne!(code, 0, "{flags:?}: {out}");
+        assert!(out.contains(&old_hit), "{flags:?}: {out}");
+        assert!(out.contains(&leak_hit), "{flags:?}: {out}");
     }
 }

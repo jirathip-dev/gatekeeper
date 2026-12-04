@@ -19,7 +19,7 @@ fn write(args: &[String]) -> Result<baseline::Written, Error> {
         .find(|g| g.id == id)
         .ok_or_else(|| Error(format!("{id}: no such gate")))?;
     let mut cx = RunCtx::lane(&root, &cli::cache());
-    cx.facts = cli::facts()?;
+    cx.facts = cli::facts(&root)?;
     cx.tools = config::tools(&config, &root);
     cx.config = config;
     baseline::write(gate, &cx)

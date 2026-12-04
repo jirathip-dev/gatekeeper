@@ -20,8 +20,7 @@ impl From<Duration> for Millis {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Host {
-    GithubHosted { warm_cache: bool },
-    SelfHosted,
+    Ci { warm_cache: bool },
     Lane,
 }
 
@@ -29,7 +28,7 @@ impl Host {
     #[must_use]
     pub fn budget_mode(self) -> BudgetMode {
         match self {
-            Host::GithubHosted { warm_cache: true } => BudgetMode::Enforce,
+            Host::Ci { warm_cache: true } => BudgetMode::Enforce,
             _ => BudgetMode::Report,
         }
     }
@@ -37,9 +36,8 @@ impl Host {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Host::GithubHosted { warm_cache: true } => "github-hosted",
-            Host::GithubHosted { warm_cache: false } => "github-hosted (cold cache)",
-            Host::SelfHosted => "self-hosted",
+            Host::Ci { warm_cache: true } => "ci",
+            Host::Ci { warm_cache: false } => "ci (cold cache)",
             Host::Lane => "lane",
         }
     }

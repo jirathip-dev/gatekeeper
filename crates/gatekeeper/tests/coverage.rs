@@ -55,12 +55,9 @@ fn gk(root: &Path, args: &[&str], ci: bool) -> (i32, String) {
     cmd.args(args)
         .current_dir(root)
         .env("XDG_CACHE_HOME", root.join("cache"));
-    for var in ["GITHUB_ACTIONS", "RUNNER_ENVIRONMENT", "GATEKEEPER_HEAD"] {
-        cmd.env_remove(var);
-    }
+    cmd.env_remove("GATEKEEPER_HEAD");
     if ci {
-        cmd.env("GITHUB_ACTIONS", "true")
-            .env("GATEKEEPER_HEAD", "abc");
+        cmd.arg("--ci").env("GATEKEEPER_HEAD", "abc");
     }
     let out = cmd.output().expect("gatekeeper runs");
     let text =
@@ -184,44 +181,4 @@ fn a_coverage_table_without_the_capability_is_refused() {
     let (code, out) = gk(&root, &["check", "--gate", "local/coverage"], false);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("needs `needs = [\"coverage\"]`"), "{out}");
-}
-
-#[test]
-fn ci_done_keeps_the_integration_number_and_the_matrix_asks_for_the_entry() {
-    let (root, base) = repo("coverage-done", LLVM, Some(716));
-    let (code, out) = gk(
-        &root,
-        &["ci", "plan", "--timings", "gatekeeper-timings-1-9"],
-        true,
-    );
-    assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains(r#""coverage":true"#) && out.contains(r#""timings":"gatekeeper-timings-1-9""#),
-        "{out}"
-    );
-    let (code, out) = pr(&root, &base, &llvm(720, 1000));
-    assert_eq!(code, 0, "{out}");
-    let reports = root.join("reports/gates-local");
-    fs::create_dir_all(&reports).expect("reports");
-    fs::copy(
-        root.join("target/gatekeeper/report.json"),
-        reports.join("report.json"),
-    )
-    .expect("report");
-    let args = ["ci", "done", "--reports", "reports", "--entry", "entry"];
-    let mut args = args.to_vec();
-    args.extend(["--timings-out", "out"]);
-    let (code, done) = gk(&root, &args, true);
-    assert_eq!(code, 0, "{done}");
-    assert!(
-        done.contains("coverage: local/coverage 72.0 % (integration 71.6 %)"),
-        "{done}"
-    );
-    let written = fs::read_to_string(root.join("out/health.json")).expect("written");
-    let written: serde_json::Value = serde_json::from_str(&written).expect("json");
-    assert_eq!(
-        written["coverage"][0]["gate"], "local/coverage",
-        "{written}"
-    );
-    assert_eq!(written["coverage"][0]["lines"], 720, "{written}");
 }

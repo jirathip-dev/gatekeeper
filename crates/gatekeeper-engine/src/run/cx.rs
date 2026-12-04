@@ -15,7 +15,6 @@ pub struct CheckCx<'a> {
     pub config: &'a Config,
     pub facts: &'a Facts,
     pub base: Option<&'a str>,
-    pub pushed: Option<&'a str>,
     pub pr_body: Option<&'a Path>,
     pub note: &'a OnceCell<String>,
     /// The project roots this run covers; empty for every project.
@@ -54,8 +53,6 @@ pub struct RunCtx {
     /// What the environment says; a fixture case's from its `env`.
     pub facts: Facts,
     pub base: Option<String>,
-    /// A push run's `before` sha when it is an ancestor of HEAD: core/hygiene scans the commit messages since it.
-    pub pushed: Option<String>,
     pub pr_body: Option<PathBuf>,
     pub host: Host,
     pub job_start: Option<SystemTime>,
@@ -90,7 +87,6 @@ impl RunCtx {
             config: &self.config,
             facts: &self.facts,
             base: self.base.as_deref(),
-            pushed: self.pushed.as_deref(),
             pr_body: self.pr_body.as_deref(),
             note,
             projects,
@@ -120,7 +116,6 @@ impl RunCtx {
             config: Config::default(),
             facts: Facts::on(Date::utc(SystemTime::now())),
             base: None,
-            pushed: None,
             pr_body: None,
             host: Host::Lane,
             job_start: None,
@@ -157,10 +152,9 @@ pub fn default_base(root: &Path, integration: &str) -> Option<String> {
     Some(out.trim().to_owned())
 }
 
-/// A push's `before` sha when it is an ancestor of HEAD; `None` for a new branch or a force push.
+/// The checked-out branch; `None` on a detached head.
 #[must_use]
-pub fn pushed_base(root: &Path, before: &str) -> Option<String> {
-    let args = ["merge-base", "--is-ancestor", before, "HEAD"];
-    let new_branch = before.bytes().all(|b| b == b'0');
-    (!new_branch && runner::ok("git", &args, root).is_ok()).then(|| before.to_owned())
+pub fn head_ref(root: &Path) -> Option<String> {
+    let out = runner::ok("git", &["symbolic-ref", "--short", "-q", "HEAD"], root).ok()?;
+    Some(out.trim().to_owned()).filter(|b| !b.is_empty())
 }

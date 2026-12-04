@@ -1,6 +1,0 @@
-host = { kind = "github-hosted", warm_cache = true }
-body_edit = true
-jobs = ["local"]
-outcomes = { "local/names" = "ok" }
-full_verdict = "local/names: failed\nlocal/lint: failed\njob ui: no report\n"
-kept = ["local/lint: failed", "job ui: no report"]

@@ -14,19 +14,7 @@ pub struct Filter {
     pub leg: Option<String>,
     pub shard: Option<Shard>,
     pub trigger: Trigger,
-    pub repo: RepoRun,
     pub when: When,
-    /// A pull request's title or body edit: only the gates that read the PR body run.
-    pub body_edit: bool,
-}
-
-/// Whose run this is, for a gate that needs the repo's secrets.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RepoRun {
-    #[default]
-    Own,
-    Private,
-    Fork,
 }
 
 #[derive(Debug, Serialize)]
@@ -93,8 +81,6 @@ pub enum Skip {
     NoAffectedProject,
     AfterFailed,
     CiOnly(Capability),
-    PrivateRepo,
-    ForkPullRequest,
     EmptyShard,
     Nightly,
     NotNightly,
@@ -108,15 +94,9 @@ impl fmt::Display for Skip {
             Skip::NoAffectedProject => f.write_str("no affected project matches its projects"),
             Skip::AfterFailed => f.write_str("the leg it runs after failed or left no report"),
             Skip::CiOnly(c) => write!(f, "CI only on a lane's host: needs {c}"),
-            Skip::PrivateRepo => f.write_str("a private repo has no public text to guard"),
-            Skip::ForkPullRequest => {
-                f.write_str("a fork's pull request has no secrets; it runs on the merge push")
-            }
             Skip::EmptyShard => f.write_str("no selected test file fell in this shard"),
-            Skip::Nightly => {
-                f.write_str("a nightly gate: it runs on the workflow's schedule event")
-            }
-            Skip::NotNightly => f.write_str("a scheduled run runs nightly gates only"),
+            Skip::Nightly => f.write_str("a nightly gate: it runs with `check --nightly`"),
+            Skip::NotNightly => f.write_str("a `--nightly` run runs nightly gates only"),
             Skip::IgnoredOnly => f.write_str("every changed file matches [scope] ignore"),
         }
     }

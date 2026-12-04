@@ -39,9 +39,8 @@ fn grown_deps_repo(name: &str) -> (PathBuf, String) {
 fn deps_fails_lockfile_growth_alike_on_a_lane_and_in_ci_checks_only_the_list_on_a_push_and_notes_the_count()
  {
     let (root, base) = grown_deps_repo("deps");
-    let ci = [("GITHUB_ACTIONS", "true")];
     let (lane_code, lane) = gk(&root, &["check"], &[]);
-    let (ci_code, in_ci) = gk(&root, &["check", "--base", &base], &ci);
+    let (ci_code, in_ci) = gk(&root, &["check", "--ci", "--base", &base], &[]);
     for (code, out) in [(lane_code, &lane), (ci_code, &in_ci)] {
         assert_eq!(code, 1, "{out}");
         assert!(
@@ -53,25 +52,8 @@ fn deps_fails_lockfile_growth_alike_on_a_lane_and_in_ci_checks_only_the_list_on_
             "{out}"
         );
     }
-    let reports = root.join("reports/gates-local");
-    fs::create_dir_all(&reports).expect("reports");
-    fs::copy(
-        root.join("target/gatekeeper/report.json"),
-        reports.join("report.json"),
-    )
-    .expect("copy");
-    let (code, table) = gk(&root, &["ci", "done", "--reports", "reports"], &[]);
-    assert_eq!(code, 1, "{table}");
-    let row = table
-        .lines()
-        .find(|l| l.contains("local/deps"))
-        .expect("row");
-    assert!(
-        row.ends_with("| FAIL | lockfiles: Cargo.lock 1 -> 12 (+11) |  |"),
-        "{row}"
-    );
     git(&root, &["update-ref", "-d", "refs/remotes/origin/staging"]);
-    let (code, push) = gk(&root, &["check"], &ci);
+    let (code, push) = gk(&root, &["check", "--ci"], &[]);
     assert_eq!(code, 0, "{push}");
     assert!(push.contains("      lockfiles: Cargo.lock 12\n"), "{push}");
     fs::write(
@@ -79,7 +61,7 @@ fn deps_fails_lockfile_growth_alike_on_a_lane_and_in_ci_checks_only_the_list_on_
         "[package]\nname = \"app\"\nversion = \"0.1.0\"\n",
     )
     .expect("dropped");
-    let (code, push) = gk(&root, &["check"], &ci);
+    let (code, push) = gk(&root, &["check", "--ci"], &[]);
     assert_eq!(code, 1, "{push}");
     assert!(push.contains("[cargo] p0: stale"), "{push}");
 }
@@ -94,12 +76,11 @@ fn deps_passes_a_release_pr_of_growth_already_on_the_integration_branch_and_stil
         &root,
         &["update-ref", "refs/remotes/origin/staging", &staging],
     );
-    let ci = [("GITHUB_ACTIONS", "true")];
-    let (code, release) = gk(&root, &["check", "--base", "origin/main"], &ci);
+    let (code, release) = gk(&root, &["check", "--ci", "--base", "origin/main"], &[]);
     assert_eq!(code, 0, "{release}");
     fs::write(root.join("Cargo.lock"), cargo_lock(24)).expect("feature");
     git(&root, &["commit", "-q", "-am", "add a dependency"]);
-    let (code, feature) = gk(&root, &["check", "--base", "origin/staging"], &ci);
+    let (code, feature) = gk(&root, &["check", "--ci", "--base", "origin/staging"], &[]);
     assert_eq!(code, 1, "{feature}");
     assert!(
         feature.contains("lockfiles grew by 12 packages, over the limit of 10"),
