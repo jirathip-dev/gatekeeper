@@ -96,6 +96,61 @@ The gate fails and its log prints `crates/a/Cargo.toml: ignored for cargo-machet
 
 Fix: write pub(crate), and the compiler then says whether it is dead; delete an unused dependency or its machete ignore; a crate others build against goes under [rust.exported] with its reason; once one is fixed, shrink the list: ./.gatekeeper/run baseline rust/dead-code. Rerun: `./.gatekeeper/run check --gate rust/dead-code`
 
+## mixed-workspace
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[scope]
+graphs = ["cargo", "pnpm"]
+```
+
+Writes `Cargo.toml`:
+
+```
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+```
+
+Writes `apps/web/package.json`:
+
+```
+{
+  "name": "web",
+  "private": true
+}
+```
+
+Writes `crates/a/Cargo.toml`:
+
+```
+[package]
+name = "a"
+version = "0.1.0"
+edition = "2021"
+publish = false
+```
+
+Writes `crates/a/src/main.rs`:
+
+```
+fn main() {}
+```
+
+Writes `pnpm-workspace.yaml`:
+
+```
+packages:
+  - "apps/*"
+```
+
+The gate passes.
+
 ## named-by-another-crate
 
 Writes `Cargo.toml`:

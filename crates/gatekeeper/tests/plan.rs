@@ -376,3 +376,45 @@ fn without_scope_a_projects_gate_runs_over_the_whole_workspace() {
         "{clippy}"
     );
 }
+
+const MACHETE: &str = "#!/bin/sh\necho \"$@\" > bin/args\nfor a in \"$@\"; do\n  case $a in --*) ;; *) [ -f \"$a/Cargo.toml\" ] || { echo \"found no Cargo.toml in $a\" >&2; exit 2; } ;; esac\ndone\n";
+
+#[test]
+fn dead_code_gives_cargo_machete_only_the_cargo_projects_of_a_mixed_workspace() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("machete-mixed");
+    let to = root.to_string_lossy().into_owned();
+    let case = "rust/dead-code/mixed-workspace";
+    let (code, out) = gk(Path::new("."), &["fixture", case, "--to", &to], &[]);
+    assert_eq!(code, 0, "{out}");
+    let config = root.join(".gatekeeper/config.toml");
+    let text = fs::read_to_string(&config).expect("config");
+    fs::write(
+        &config,
+        format!("{text}\n[tools]\ncargo-machete = \"bin/fake\"\n"),
+    )
+    .expect("tools");
+    fs::write(root.join(".gitignore"), "target/\ncache/\nbin/args\n").expect("ignore");
+    fs::create_dir_all(root.join("bin")).expect("bin");
+    let fake = root.join("bin/fake");
+    fs::write(&fake, MACHETE).expect("fake machete");
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("chmod");
+    git(&root, &["init", "-q"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    let gate = ["check", "--gate", "rust/dead-code"];
+    let (code, out) = gk(&root, &[&gate[..], &["--all"]].concat(), &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("selected: apps/web crates/a\n"), "{out}");
+    let args = fs::read_to_string(root.join("bin/args")).expect("machete ran");
+    assert_eq!(args, "--with-metadata crates/a\n");
+    fs::remove_file(root.join("bin/args")).expect("reset");
+    fs::write(root.join("apps/web/index.js"), "").expect("change web");
+    let (code, out) = gk(&root, &[&gate[..], &["--base", &base]].concat(), &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("selected: apps/web\n"), "{out}");
+    assert!(
+        !root.join("bin/args").exists(),
+        "machete ran on no cargo project"
+    );
+}

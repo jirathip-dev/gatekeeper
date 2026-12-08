@@ -1,0 +1,1 @@
+a pnpm app beside the Cargo workspace is no cargo project: cargo-machete never sees it

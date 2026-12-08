@@ -36,13 +36,16 @@ fn ignored(dir: &Path, member: &str) -> Result<Vec<String>> {
 /// Pinned cargo-machete with `--with-metadata`; each unused dependency, and each name in a manifest's machete `ignored` list, is a finding.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let (dir, prefix) = workspace(cx);
+    let inside = format!("{prefix}/");
+    let cargo = (cx.projects.iter()).filter(|p| cx.root.join(p).join("Cargo.toml").is_file());
+    let dirs: Vec<&str> = cargo
+        .map(|p| p.strip_prefix(&inside).unwrap_or(p))
+        .collect();
+    if dirs.is_empty() && !cx.projects.is_empty() {
+        return Ok(Vec::new());
+    }
     let bin = cx.tool("cargo-machete")?;
     let mut args = vec!["--with-metadata"];
-    let inside = format!("{prefix}/");
-    let dirs = cx
-        .projects
-        .iter()
-        .map(|p| p.strip_prefix(&inside).unwrap_or(p));
     args.extend(dirs);
     let out = runner::capture(&bin.to_string_lossy(), &args, &dir)?;
     let mut found = reports::machete(&String::from_utf8_lossy(&out.stdout));
