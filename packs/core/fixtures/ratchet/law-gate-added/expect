@@ -1,0 +1,1 @@
+.gatekeeper/gates/law-new.toml: a law changed; a law changes with the owner's decision (a commit carries `Law: local/law-new (#issue, q<N>)`)

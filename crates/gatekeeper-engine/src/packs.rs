@@ -1,4 +1,4 @@
-use crate::{Error, Result, check, fetch};
+use crate::{Error, Result, check, fetch, kept};
 use gatekeeper_model::{Config, Gate, GateFile, GateId, PackFile, PackId, Platform, Step, is_name};
 use std::collections::BTreeSet;
 use std::fs;
@@ -49,6 +49,11 @@ pub(crate) fn materialize(prefix: &str, dest: &Path) -> Result<()> {
 fn parse_gate(id: GateId, path: &str, text: &str, pack: &PackFile) -> Result<Gate> {
     let file: GateFile = toml::from_str(text).map_err(|e| Error(format!("{path}: {e}")))?;
     let gate = Gate::from_file(id, file, pack).map_err(|e| Error(format!("{path}: {e}")))?;
+    if gate.law.as_ref().is_some_and(|l| l.holds.is_empty()) {
+        return Err(Error(format!(
+            "{path}: [law] needs `holds`: the files the law's proof lives in"
+        )));
+    }
     for (i, upload) in gate.uploads.iter().enumerate() {
         let twice = gate
             .uploads
@@ -125,14 +130,28 @@ pub(crate) fn local_gates(root: &Path) -> Result<Vec<Gate>> {
         .filter(|p| p.extension().is_some_and(|x| x == "toml"))
         .collect();
     paths.sort();
-    paths
+    let gates: Vec<Gate> = paths
         .iter()
         .map(|path| {
             let text = fs::read_to_string(path).map_err(|e| Error::at(path, e))?;
             let shown = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
             parse_gate(gate_id(PackId::Local, &shown)?, &shown, &text, &pack)
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    for gate in &gates {
+        for glob in gate.law.iter().flat_map(|l| &l.holds) {
+            let dir = glob.dir();
+            let mut found = Vec::new();
+            kept::walk(&root.join(&dir), &dir, &root.join(".git"), &mut found)?;
+            if !found.iter().any(|f| glob.matches(f)) {
+                return Err(Error(format!(
+                    ".gatekeeper/gates/{}.toml: [law] holds `{glob}`, which matches no file",
+                    gate.id.name()
+                )));
+            }
+        }
+    }
+    Ok(gates)
 }
 
 /// # Errors

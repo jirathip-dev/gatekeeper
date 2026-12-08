@@ -1,0 +1,7 @@
+about = "L1: the sample never changes"
+fix = "keep the sample as it is"
+budget_secs = 6
+run = "true"
+
+[law]
+holds = ["laws/*.txt"]

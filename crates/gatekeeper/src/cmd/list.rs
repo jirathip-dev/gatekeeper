@@ -76,8 +76,9 @@ pub fn run(args: &[String]) -> ExitCode {
             Decision::Off(why) => format!("  (off: {why})"),
         };
         let key = keys.next().unwrap_or_default();
+        let law = if p.gate.law.is_some() { "  law" } else { "" };
         say(&format!(
-            "{:<18} {:>4}s  {}{skip}{key}",
+            "{:<18} {:>4}s  {}{law}{skip}{key}",
             p.gate.id, p.gate.budget.0, p.gate.about
         ));
     }

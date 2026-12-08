@@ -1,5 +1,7 @@
 use crate::ratchet::{folder, judge};
 use crate::{Result, config, runner};
+use gatekeeper_model::Glob;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const LISTS: &str = ".gatekeeper/baseline";
@@ -100,6 +102,80 @@ pub(crate) fn touched(root: &Path, base: &str) -> Result<Vec<Touched>> {
             count: count.to_owned(),
             why,
         });
+    }
+    Ok(out)
+}
+
+const GATES: &str = ".gatekeeper/gates/";
+
+pub(crate) struct Changed {
+    pub(crate) file: String,
+    pub(crate) why: String,
+    pub(crate) law: String,
+}
+
+fn show(root: &Path, rev: &str, path: &str) -> Option<toml::Table> {
+    let text = runner::ok("git", &["show", &format!("{rev}:{path}")], root).ok()?;
+    toml::from_str(&text).ok()
+}
+
+fn laws_at(root: &Path, rev: &str, laws: &mut BTreeMap<String, (String, Vec<Glob>)>) -> Result<()> {
+    let files = runner::ok("git", &["ls-tree", "--name-only", rev, GATES], root)?;
+    for file in files.lines() {
+        let Some(name) = file
+            .strip_prefix(GATES)
+            .and_then(|f| f.strip_suffix(".toml"))
+        else {
+            continue;
+        };
+        let Some(law) = show(root, rev, file).and_then(|t| t.get("law").cloned()) else {
+            continue;
+        };
+        let holds = law.get("holds").and_then(toml::Value::as_array);
+        let globs = holds.into_iter().flatten().filter_map(|v| v.as_str());
+        let entry = laws.entry(format!("local/{name}"));
+        let (_, held) = entry.or_insert_with(|| (file.to_owned(), Vec::new()));
+        held.extend(globs.filter_map(|g| Glob::try_from(g.to_owned()).ok()));
+    }
+    Ok(())
+}
+
+fn off(root: &Path, rev: &str) -> BTreeSet<String> {
+    let config = show(root, rev, config::PATH).unwrap_or_default();
+    let off = config.get("off").and_then(toml::Value::as_table);
+    off.into_iter().flat_map(|t| t.keys().cloned()).collect()
+}
+
+pub(crate) fn laws(root: &Path, base: &str) -> Result<Vec<Changed>> {
+    let mut laws = BTreeMap::new();
+    laws_at(root, base, &mut laws)?;
+    laws_at(root, "HEAD", &mut laws)?;
+    if laws.is_empty() {
+        return Ok(Vec::new());
+    }
+    let args = ["diff", "--name-status", "--no-renames", base, "HEAD"];
+    let diff = runner::ok("git", &args, root)?;
+    let entries: Vec<(&str, &str)> = diff.lines().filter_map(|l| l.split_once('\t')).collect();
+    let (before, now) = (off(root, base), off(root, "HEAD"));
+    let mut out = Vec::new();
+    let mut push = |file: &str, why: String, law: &str| {
+        out.push(Changed {
+            file: file.to_owned(),
+            why,
+            law: law.to_owned(),
+        });
+    };
+    for (law, (gate, holds)) in &laws {
+        if entries.iter().any(|(_, f)| f == gate) {
+            push(gate, "a law changed".into(), law);
+        }
+        let edited = entries.iter().filter(|(s, _)| *s != "A").map(|(_, f)| *f);
+        for file in edited.filter(|f| holds.iter().any(|g| g.matches(f))) {
+            push(file, format!("held by law {law}"), law);
+        }
+        if now.contains(law) && !before.contains(law) {
+            push(config::PATH, format!("[off] names law {law}"), law);
+        }
     }
     Ok(out)
 }

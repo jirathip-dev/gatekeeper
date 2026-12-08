@@ -14,7 +14,7 @@ Removes `ci/ratchet/duplication.d/2026-11-26-0.toml`.
 
 The gate fails and its log prints `ci/ratchet/duplication.d/2026-11-26-0.toml: a ceiling file is never edited or deleted`.
 
-Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
 
 ## ceiling-edited
 
@@ -32,7 +32,255 @@ duplication: raise the ceiling by hand
 
 The gate fails and its log prints `ci/ratchet/duplication.d/2026-11-26-0.toml: a ceiling file is never edited or deleted`.
 
-Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## held-at-head-edited
+
+Writes `.gatekeeper/gates/law-new.toml`:
+
+```
+about = "L2: a new law"
+fix = "keep it"
+budget_secs = 5
+run = "true"
+
+[law]
+holds = ["lib/cli.rs"]
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    old_flag: bool,
+}
+// edited
+```
+
+Commits with the message:
+
+```
+laws: add a law over the cli and edit it
+```
+
+The gate fails and its log prints `lib/cli.rs: held by law local/law-new`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## held-file-deleted
+
+Writes `laws/other.txt`:
+
+```
+another proof
+```
+
+Commits with the message:
+
+```
+laws: drop the proof
+```
+
+Removes `laws/sample.txt`.
+
+The gate fails and its log prints `laws/sample.txt: held by law local/law-sample`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## held-file-edited
+
+Writes `laws/sample.txt`:
+
+```
+a reworded proof
+```
+
+Commits with the message:
+
+```
+laws: reword the proof
+```
+
+The gate fails and its log prints `laws/sample.txt: held by law local/law-sample`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## law-changed-with-pin-moved
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+
+[pin]
+version = "1.10.1"
+aarch64-apple-darwin = "0000000000000000000000000000000000000000000000000000000000000000"
+x86_64-unknown-linux-gnu = "0000000000000000000000000000000000000000000000000000000000000000"
+```
+
+Writes `laws/sample.txt`:
+
+```
+a reworded proof
+```
+
+Commits with the message:
+
+```
+pin: bump gatekeeper and reword the proof
+```
+
+The gate fails and its log prints `laws/sample.txt: held by law local/law-sample`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## law-changed-with-trailer
+
+Writes `.gatekeeper/gates/law-sample.toml`:
+
+```
+about = "L1: the sample never changes"
+fix = "keep the sample as it is"
+budget_secs = 6
+run = "true"
+
+[law]
+holds = ["laws/*.txt"]
+```
+
+Writes `laws/sample.txt`:
+
+```
+a reworded proof
+```
+
+Commits with the message:
+
+```
+laws: the owner reworded the sample law
+
+Law: local/law-sample (#314, q1)
+```
+
+The gate passes.
+
+## law-gate-added
+
+Writes `.gatekeeper/gates/law-new.toml`:
+
+```
+about = "L2: a new law"
+fix = "keep it"
+budget_secs = 5
+run = "true"
+
+[law]
+holds = ["lib/cli.rs"]
+```
+
+Commits with the message:
+
+```
+laws: add a law
+```
+
+The gate fails and its log prints `.gatekeeper/gates/law-new.toml: a law changed; a law changes with the owner's decision (a commit carries `Law: local/law-new (#issue, q<N>)`)`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## law-gate-deleted
+
+Commits with the message:
+
+```
+laws: drop the sample law
+```
+
+Removes `.gatekeeper/gates/law-sample.toml`.
+
+The gate fails and its log prints `.gatekeeper/gates/law-sample.toml: a law changed`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## law-gate-edited
+
+Writes `.gatekeeper/gates/law-sample.toml`:
+
+```
+about = "L1: the sample never changes"
+fix = "keep the sample as it is"
+budget_secs = 6
+run = "true"
+
+[law]
+holds = ["laws/*.txt"]
+```
+
+Commits with the message:
+
+```
+laws: loosen the sample law
+```
+
+The gate fails and its log prints `.gatekeeper/gates/law-sample.toml: a law changed`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## law-trailer-clears-only-its-law
+
+Writes `.gatekeeper/gates/law-new.toml`:
+
+```
+about = "L2: a new law"
+fix = "keep it"
+budget_secs = 5
+run = "true"
+
+[law]
+holds = ["lib/cli.rs"]
+```
+
+Writes `laws/sample.txt`:
+
+```
+a reworded proof
+```
+
+Commits with the message:
+
+```
+laws: reword the sample and add a law
+
+Law: local/law-sample (#314, q1)
+```
+
+The gate fails and its log prints `.gatekeeper/gates/law-new.toml: a law changed`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## law-turned-off
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[off]
+"local/law-sample" = "too slow"
+```
+
+Commits with the message:
+
+```
+laws: turn the sample law off
+```
+
+The gate fails and its log prints `.gatekeeper/config.toml: [off] names law local/law-sample`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
 
 ## list-grew
 
@@ -50,7 +298,7 @@ dead code: list a new finding
 
 The gate fails and its log prints `.gatekeeper/baseline/rust-dead-code.txt: 1 line added; a list only shrinks`.
 
-Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
 
 ## list-grew-with-pin-moved
 
@@ -130,7 +378,7 @@ duplication: a higher ceiling beside the old one
 
 The gate fails and its log prints `ci/ratchet/duplication.d/2026-11-27-10.toml: ceiling 10 is not under the base's ceiling 0: a ceiling only falls`.
 
-Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
 
 ## old-cap-files-are-ignored
 
@@ -217,7 +465,7 @@ Removes `ci/ratchet/surface-verb.d/2026-11-26-2.toml`.
 
 The gate fails and its log prints `ci/ratchet/surface-verb.d/2026-11-26-2.toml: a ceiling file is never edited or deleted; lower it with a new file (a raise carries `Ratchet: surface-verb <old> → <new> (#issue, q<N>)`)`.
 
-Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
 
 ## trailer-names-another-count
 
@@ -237,4 +485,4 @@ Ratchet: rust/complexity 0 → 1 (#5, q7)
 
 The gate fails and its log prints `.gatekeeper/baseline/rust-dead-code.txt: 1 line added; a list only shrinks`.
 
-Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`

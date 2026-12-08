@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-fn walk(dir: &Path, rel: &str, skip: &Path, out: &mut Vec<String>) -> Result<()> {
+pub(crate) fn walk(dir: &Path, rel: &str, skip: &Path, out: &mut Vec<String>) -> Result<()> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Ok(());
     };

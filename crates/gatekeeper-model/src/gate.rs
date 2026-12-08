@@ -53,6 +53,15 @@ pub struct GateFile {
     pub timed: Option<Timed>,
     #[serde(default)]
     pub when: When,
+    #[serde(default)]
+    pub law: Option<Law>,
+}
+
+/// `[law]`: the gate is a law; it and the files it holds change only with a `Law:` trailer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Law {
+    pub holds: Vec<Glob>,
 }
 
 fn yes() -> bool {
@@ -92,6 +101,8 @@ pub struct Gate {
     pub timed: Option<Timed>,
     #[serde(default)]
     pub when: When,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub law: Option<Law>,
 }
 
 impl Gate {
@@ -159,6 +170,7 @@ impl Gate {
             coverage: file.coverage,
             timed: file.timed,
             when: file.when,
+            law: file.law,
         })
     }
 }

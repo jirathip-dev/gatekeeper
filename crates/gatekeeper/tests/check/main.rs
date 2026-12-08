@@ -12,6 +12,7 @@ mod check_ci;
 mod check_deps;
 mod check_kani;
 mod check_kept;
+mod check_law;
 mod check_off;
 mod check_scope;
 mod check_surface;
