@@ -1,0 +1,6 @@
+about = "cargo nextest against the real pinned Kani: on a fixture crate a true harness is green, a false one red with its counterexample, a missing one red, and a second run prints the same rows"
+fix = "the log names the gate row or log line that differs: fix packs/rust/tools/kani.toml (its bundle, its setup's cargo-kani) or the tool fetch"
+budget_secs = 600
+setup = ["rust"]
+paths = ["packs/rust/tools/kani.toml", "crates/gatekeeper-engine/src/fetch.rs", "crates/gatekeeper/tests/check/check_kani.rs"]
+run = "{tool:cargo-nextest} nextest run -p gatekeeper --test check --locked --run-ignored only -E 'test(/^check_kani::/)'"

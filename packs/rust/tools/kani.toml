@@ -1,0 +1,30 @@
+version = "0.68.0"
+setup = """
+cat > kani-0.68.0/bin/cargo-kani <<'EOF'
+#!/bin/sh
+set -eu
+bin=$(cd "$(dirname "$0")" && pwd)
+toolchain=$(cat "$bin/../rust-toolchain-version")
+if [ ! -d "$bin/../toolchain/lib" ]; then
+  rustup toolchain install --no-self-update --profile minimal "$toolchain" >&2
+  ln -sfn "$(rustup run "$toolchain" rustc --print sysroot)" "$bin/../toolchain"
+fi
+unset LD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+PATH="$bin:$PATH" RUSTUP_TOOLCHAIN=$toolchain exec "$bin/kani-driver" "$@"
+EOF
+"""
+
+[asset.aarch64-apple-darwin]
+url = "https://github.com/model-checking/kani/releases/download/kani-0.68.0/kani-0.68.0-aarch64-apple-darwin.tar.gz"
+sha256 = "a5d39a5d5e748253a553aa62f295c6c397287927a28e5e32691d7ff2eda0c398"
+bin = "kani-0.68.0/bin/cargo-kani"
+
+[asset.x86_64-unknown-linux-gnu]
+url = "https://github.com/model-checking/kani/releases/download/kani-0.68.0/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3"
+bin = "kani-0.68.0/bin/cargo-kani"
+
+[asset.aarch64-unknown-linux-gnu]
+url = "https://github.com/model-checking/kani/releases/download/kani-0.68.0/kani-0.68.0-aarch64-unknown-linux-gnu.tar.gz"
+sha256 = "0042d2688bf1550270def4a79c96aaeea138631818cb4ab5480120f2d51a942c"
+bin = "kani-0.68.0/bin/cargo-kani"

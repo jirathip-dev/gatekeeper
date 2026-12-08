@@ -25,7 +25,7 @@ fn a_download_whose_sha256_differs_from_the_pin_is_refused_and_not_cached() {
         bin: None,
     };
     let cache = dir.join("cache");
-    let err = asset_path(&asset, &cache).expect_err("a wrong checksum must be refused");
+    let err = asset_path(&asset, None, &cache).expect_err("a wrong checksum must be refused");
     assert!(err.0.contains("refused"), "{err}");
     assert!(
         !cache
@@ -48,11 +48,11 @@ fn a_download_with_the_pinned_sha256_is_cached_and_runnable() {
         bin: None,
     };
     let cache = dir.join("cache");
-    let got = asset_path(&asset, &cache).expect("fetched");
+    let got = asset_path(&asset, None, &cache).expect("fetched");
     assert_eq!(fs::read(&got).expect("cached"), bytes);
     fs::remove_file(&file).expect("drop the source");
     assert_eq!(
-        asset_path(&asset, &cache).expect("served from the cache"),
+        asset_path(&asset, None, &cache).expect("served from the cache"),
         got
     );
 }
@@ -169,7 +169,7 @@ fn a_built_tools_archive_is_fetched_by_its_pin_and_refused_with_a_wrong_checksum
         sha256: "f".repeat(64),
         bin: Some("bin/sqlx".into()),
     };
-    let err = asset_path(&wrong, &cache).expect_err("a wrong checksum must be refused");
+    let err = asset_path(&wrong, None, &cache).expect_err("a wrong checksum must be refused");
     assert!(err.0.contains("refused"), "{err}");
     assert!(
         !cache
@@ -183,7 +183,7 @@ fn a_built_tools_archive_is_fetched_by_its_pin_and_refused_with_a_wrong_checksum
         sha256: sha256_hex(&bytes),
         bin: Some("bin/sqlx".into()),
     };
-    let bin = asset_path(&right, &cache).expect("fetched");
+    let bin = asset_path(&right, None, &cache).expect("fetched");
     let out = Command::new(&bin).output().expect("the bin runs");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "built\n");
 }

@@ -22,6 +22,8 @@ pub struct BinaryTool {
     pub asset: BTreeMap<String, Asset>,
     #[serde(default)]
     pub build: Option<Build>,
+    #[serde(default)]
+    pub setup: Option<String>,
 }
 
 /// `[build]`: a tool with no upstream binary, built once per version by `tools.yml` into `$OUT`, archived per target.
@@ -114,17 +116,22 @@ fn parsed(name: &str) -> Result<(ToolFile, &'static str)> {
 pub(crate) fn pin(name: &str) -> Result<String> {
     let (file, target) = parsed(name)?;
     Ok(match file {
-        ToolFile::Binary(f) => f
-            .asset
-            .get(target)
-            .map_or_else(String::new, |a| a.sha256.clone()),
-        ToolFile::Node(f) => f
-            .package
-            .iter()
-            .filter(|p| p.target.as_deref().is_none_or(|t| t == target))
-            .map(|p| p.sha256.as_str())
-            .collect::<Vec<_>>()
-            .join(" "),
+        ToolFile::Binary(f) => {
+            let sha256 = f.asset.get(target).map_or("", |a| a.sha256.as_str());
+            format!("{} {sha256}", f.version)
+        }
+        ToolFile::Node(f) => {
+            let shas = f
+                .package
+                .iter()
+                .filter(|p| p.target.as_deref().is_none_or(|t| t == target))
+                .map(|p| p.sha256.as_str());
+            [f.version.as_str()]
+                .into_iter()
+                .chain(shas)
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
     })
 }
 
@@ -136,7 +143,7 @@ pub(crate) fn tool(name: &str, cache: &Path) -> Result<PathBuf> {
                 .asset
                 .get(target)
                 .ok_or_else(|| Error(format!("{name} {}: no asset for {target}", file.version)))?;
-            asset_path(asset, cache)
+            asset_path(asset, file.setup.as_deref(), cache)
         }
         ToolFile::Node(file) => node_path(&file, target, cache),
     }
@@ -207,7 +214,7 @@ pub fn node_path(tool: &NodeTool, target: &str, cache: &Path) -> Result<PathBuf>
 }
 
 /// # Errors
-pub fn asset_path(asset: &Asset, cache: &Path) -> Result<PathBuf> {
+pub fn asset_path(asset: &Asset, setup: Option<&str>, cache: &Path) -> Result<PathBuf> {
     let dir = cache.join("tools").join(&asset.sha256);
     let bin = dir.join(asset.bin.as_deref().unwrap_or("tool"));
     if bin.is_file() {
@@ -224,6 +231,9 @@ pub fn asset_path(asset: &Asset, cache: &Path) -> Result<PathBuf> {
             cache,
         )?;
         fs::remove_file(&part).map_err(|e| Error::at(&part, e))?;
+        if let Some(script) = setup {
+            runner::ok("sh", &["-euc", script], &dir)?;
+        }
     } else {
         fs::rename(&part, &bin).map_err(|e| Error::at(&bin, e))?;
     }

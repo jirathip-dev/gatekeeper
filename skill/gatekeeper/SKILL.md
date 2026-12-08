@@ -20,6 +20,8 @@ A `projects` gate keeps one record per project, over that project, every project
 A sharded job keeps one record for its whole set of projects and is cached only while that set and its files are unchanged.
 A lane reads and writes this host's records; `check --ci --pr N --results DIR` reads the `integration` and `pr-N` records in `DIR` and writes `pr-N`, `check --ci --push <integration> --results DIR` writes `integration`, and any other `--ci` run has the cache off.
 
+A law is one gate file, `.gatekeeper/gates/law-<name>.toml`, its `about` the law's sentence, `run = "{tool:kani} kani -p <crate> --exact --harness <module>::<harness>"`, `setup = ["rust"]` and `paths` on the code it holds; the proof beside that code is a `#[cfg(kani)]` module (`cfg(kani)` in the crate's `check-cfg`) whose `#[kani::proof]` calls the real function on `kani::any()` inputs and asserts the law, its `#[kani::unwind(N)]` in the proof, not the gate; `{tool:kani}` is the rust pack's pinned Kani, fetched into gatekeeper's cache with its nightly toolchain by rustup, never installed by hand; a missing harness or a broken law is red with Kani's failed check in the log, and `-Z concrete-playback --concrete-playback=print` adds the counterexample's values.
+
 Pin bump (drover files it when `./.gatekeeper/run pin --outdated` exits 1): run `./.gatekeeper/run pin latest`, then `./.gatekeeper/run check`; fix each new finding where the fix is in reach, else run `./.gatekeeper/run baseline <pack>/<gate>` for it (a PR that moves `[pin]` may grow a baseline, see `core/ratchet`); never add an `[off]` line without its reason.
 
 The code ratchets only fall: `rust/dead-code`, `rust/complexity`, `rust/test-runner`, `ts/complexity` and `ts/knip` keep a list in `.gatekeeper/baseline/<pack>-<gate>.txt`; `core/duplication`, `core/surface` and `rust/build-shape` (one count per crate, `build-shape-<crate>`) keep a ceiling, one file per lowering in `ci/ratchet/<count>.d/<date>-<n>.toml`, the lowest wins.
@@ -33,7 +35,6 @@ No key changes a threshold, a clone's minimum size or a step: those are the pack
 
 A gate with `[select]` runs only the test files a change can reach, passed to its `run` line in place of `{files}`.
 Its row prints `selected N of M test files in Xs:` with a count per rule (closure, always, readers, project-readers, widened), or `selected all M test files:` and why, then `list: target/gatekeeper/<pack>-<gate>.selection.json`.
-Why did a test run, or not?
 That file names each selected file with every rule that selected it: `closure` (vitest lists its imports reaching a changed file), `always`, `reads` (its code names a changed file's path or basename, or it walks that file's project or a directory above it), `names-project`, `widened` (a deleted file's project or import specifier).
 Rerun a failing test with the same command: the same tree and base select the same files.
 A selection that cannot be computed fails the gate with its `.select.log`; it never runs fewer tests.
@@ -52,7 +53,6 @@ A gate with `[coverage]` (`tool` is `llvm-cov` or `vitest`, `summary` the file i
 A run is `lane` unless the caller passes `check --ci`; a lane never asserts a time (perf, soak, bench and wall-clock limits are CI's), and a gate over its `budget_secs` fails only in a `--ci` run whose `target/` held an earlier run's output (a warm cache): a cold `--ci` run and a lane print `slow`.
 A gate that measures time gives `needs = ["quiet-host"]`: a lane's host skips it with `CI only on a lane's host: needs a quiet host`, and CI runs it.
 A test inside an ordinary gate reads `GATEKEEPER_HOST`, `lane` or `ci`: on `lane` it asserts the outcome and prints the time, on `ci` it asserts the limit too.
-A gate's `run` that reads `CI` or `GITHUB_ACTIONS` to skip itself is a config error: use `needs = ["quiet-host"]`, or read the host kind from `GATEKEEPER_HOST`.
 
 ## Packs
 
@@ -75,6 +75,7 @@ A gate's `run` line names one as `{tool:<name>}`: gatekeeper fetches it by versi
 - `cargo-llvm-cov` 0.9.2
 - `cargo-machete` 0.10.1
 - `cargo-nextest` 0.9.152
+- `kani` 0.68.0
 - `supabase` 3.2.0
 - `anti-slop-swift` 1.0.0, built by gatekeeper for aarch64-apple-darwin (`bin/anti-slop`)
 - `knip` 6.47.0

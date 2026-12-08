@@ -10,6 +10,7 @@ mod check_budget;
 mod check_build_shape;
 mod check_ci;
 mod check_deps;
+mod check_kani;
 mod check_kept;
 mod check_off;
 mod check_scope;
