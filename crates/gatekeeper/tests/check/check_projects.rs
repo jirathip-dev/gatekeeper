@@ -1,46 +1,9 @@
-mod common;
-
-use common::git;
+use crate::common::git;
+use crate::support::{CONFIG, gk, repo};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-
-const CONFIG: &str = "packs = []\nintegration = \"staging\"\npin = \"checkout\"\n";
-
-fn repo(name: &str, config: &str, gates: &[(&str, &str)]) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if root.exists() {
-        fs::remove_dir_all(&root).expect("clean");
-    }
-    fs::create_dir_all(root.join(".gatekeeper/gates")).expect("gates dir");
-    fs::write(root.join(".gatekeeper/config.toml"), config).expect("config");
-    for (gate, text) in gates {
-        fs::write(root.join(format!(".gatekeeper/gates/{gate}.toml")), text).expect("gate");
-    }
-    root
-}
-
-fn gk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gatekeeper"));
-    cmd.args(args)
-        .current_dir(root)
-        .env("XDG_CACHE_HOME", root.join("cache"));
-    cmd.env_remove("GATEKEEPER_JOB_START");
-    cmd.envs(env.iter().copied());
-    let Output {
-        status,
-        stdout,
-        stderr,
-        ..
-    } = cmd.output().expect("gatekeeper runs");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&stdout),
-        String::from_utf8_lossy(&stderr)
-    );
-    (status.code().expect("exit code"), text)
-}
+use std::process::Command;
 
 const UNIT: &str = "about = \"unit tests per project\"\nfix = \"none\"\nbudget_secs = 5\nprojects = [\"crates/*\"]\nrun = \"echo ran {projects}\"\n";
 
@@ -103,62 +66,6 @@ fn a_projects_gate_runs_over_the_affected_projects_and_a_file_outside_them_widen
         out.contains("      selected: crates/a crates/b crates/c"),
         "{out}"
     );
-}
-
-const SHARDED: &str =
-    "about = \"sharded\"\nfix = \"none\"\nbudget_secs = 5\nshards = 3\nrun = \"echo {shard}\"\n";
-const DB_LEG: &str =
-    "about = \"db\"\nfix = \"none\"\nbudget_secs = 5\nleg = \"db\"\nrun = \"true\"\n";
-const SEED_LEG: &str =
-    "about = \"seed\"\nfix = \"none\"\nbudget_secs = 5\nleg = \"seed\"\nrun = \"true\"\n";
-const LEGS: &str =
-    "\n[legs.db]\nplatform = \"linux\"\n\n[legs.seed]\nplatform = \"linux\"\nafter = \"db\"\n";
-
-#[test]
-fn shards_n_splits_a_gate_on_a_local_run_and_an_after_leg_runs_last() {
-    let root = repo(
-        "local-shards",
-        &format!("{CONFIG}{LEGS}"),
-        &[("unit", SHARDED), ("db", DB_LEG), ("seed", SEED_LEG)],
-    );
-    let (code, out) = gk(&root, &["check"], &[]);
-    assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("· legs db local 1/3 local 2/3 local 3/3 seed ·"),
-        "{out}"
-    );
-    let (code, out) = gk(&root, &["check", "--leg", "local", "--shard", "2/3"], &[]);
-    assert_eq!(code, 0, "{out}");
-    let log = fs::read_to_string(root.join("target/gatekeeper/local-unit.log")).expect("log");
-    assert!(log.contains("2/3\n"), "{log}");
-    let (code, out) = gk(&root, &["check", "--leg", "local", "--shard", "2/4"], &[]);
-    assert_eq!(code, 2);
-    assert!(
-        out.contains("--shard 2/4: leg local splits into 3 here"),
-        "{out}"
-    );
-}
-
-#[test]
-fn a_leg_the_config_does_not_back_is_a_config_error() {
-    let nowhere = repo("leg-missing", CONFIG, &[("db", DB_LEG)]);
-    let (code, out) = gk(&nowhere, &["check"], &[]);
-    assert_eq!(code, 2);
-    assert!(
-        out.contains("local/db: leg `db` has no [legs.db] in the config"),
-        "{out}"
-    );
-    let chained = format!("{CONFIG}{LEGS}\n[legs.late]\nplatform = \"linux\"\nafter = \"seed\"\n");
-    let late =
-        "about = \"late\"\nfix = \"none\"\nbudget_secs = 5\nleg = \"late\"\nrun = \"true\"\n";
-    let root = repo(
-        "legs-chained",
-        &chained,
-        &[("db", DB_LEG), ("seed", SEED_LEG), ("late", late)],
-    );
-    let (code, out) = gk(&root, &["check"], &[]);
-    assert_eq!(code, 2);
-    assert!(out.contains("[legs.late] after = `seed`"), "{out}");
 }
 
 const CRATES: &str = "about = \"unit tests of the affected crates\"\nfix = \"none\"\nbudget_secs = 5\nprojects = [\"crates/*\"]\nrun = \"echo ran {projects} with {cargo-packages}\"\n";
