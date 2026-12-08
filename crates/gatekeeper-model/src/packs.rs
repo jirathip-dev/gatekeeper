@@ -9,6 +9,8 @@ pub struct RustPack {
     pub unsafe_crates: Vec<String>,
     pub exported: Excuses,
     pub own_process: Excuses,
+    #[serde(rename = "machete-ignored")]
+    pub machete_ignored: Excuses,
     #[serde(deserialize_with = "reason")]
     pub full_dev_debug: Option<String>,
 }
@@ -28,6 +30,7 @@ impl Default for RustPack {
             unsafe_crates: Vec::new(),
             exported: Excuses::default(),
             own_process: Excuses::default(),
+            machete_ignored: Excuses::default(),
             full_dev_debug: None,
         }
     }

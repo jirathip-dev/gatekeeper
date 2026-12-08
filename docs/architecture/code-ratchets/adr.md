@@ -140,7 +140,7 @@ The owner's four decisions, each with what this ADR settles.
    `core/ratchet` like every other.
 5. **Dead code, Rust** (owner 3, option 2C). `rust/dead-code` has two steps and one list.
    cargo-machete runs pinned with `--with-metadata`; each unused dependency is a finding, and so is each name
-   in a manifest's machete `ignored` list, so that list is on the ratchet too. The scan reads every workspace
+   in a manifest's machete `ignored` list, so that list is on the ratchet too, unless `[rust.machete-ignored]` names it with a reason (a build-dependency only `build.rs` uses, which machete cannot see); that table never clears machete's own unused-dependency finding. The scan reads every workspace
    member: a `pub fn`, `const` or `static` that no other crate names is a finding whose fix is `pub(crate)`;
    an item only tests name is a finding; a type nothing names is a finding. Binaries and libraries follow one
    rule. A crate that is published, and a file under `[rust.exported]`, are exempt.

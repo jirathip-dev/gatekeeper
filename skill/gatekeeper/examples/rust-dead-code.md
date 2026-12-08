@@ -96,6 +96,73 @@ The gate fails and its log prints `crates/a/Cargo.toml: ignored for cargo-machet
 
 Fix: write pub(crate), and the compiler then says whether it is dead; delete an unused dependency or its machete ignore; a crate others build against goes under [rust.exported] with its reason; once one is fixed, shrink the list: ./.gatekeeper/run baseline rust/dead-code. Rerun: `./.gatekeeper/run check --gate rust/dead-code`
 
+## ignored-with-reason
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.machete-ignored]
+b = "a build-dependency used only by build.rs, which machete cannot see"
+```
+
+Writes `Cargo.toml`:
+
+```
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+```
+
+Writes `crates/a/Cargo.toml`:
+
+```
+[package]
+name = "a"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+b = { path = "../b" }
+
+[package.metadata.cargo-machete]
+ignored = ["b"]
+```
+
+Writes `crates/a/build.rs`:
+
+```
+fn main() {}
+```
+
+Writes `crates/a/src/main.rs`:
+
+```
+fn main() {}
+```
+
+Writes `crates/b/Cargo.toml`:
+
+```
+[package]
+name = "b"
+version = "0.1.0"
+edition = "2021"
+publish = false
+```
+
+Writes `crates/b/src/lib.rs`:
+
+```
+
+```
+
+The gate passes.
+
 ## mixed-workspace
 
 Writes `.gatekeeper/config.toml`:
@@ -513,6 +580,17 @@ fn main() {
 The gate passes.
 
 ## unused-dependency
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.machete-ignored]
+b = "a reason does not hide machete's own unused dependency finding"
+```
 
 Writes `Cargo.toml`:
 

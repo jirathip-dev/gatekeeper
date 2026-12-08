@@ -1,0 +1,6 @@
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.machete-ignored]
+b = "a reason does not hide machete's own unused dependency finding"

@@ -27,7 +27,7 @@ place of a ratio.
 struct RustPack {
     manifest: String,
     unsafe_crates: Vec<String>,
-    exported: Excuses,          // `[rust.exported]`: files whose `pub` items are used from outside the workspace
+    exported: Excuses, machete_ignored: Excuses, // `[rust.exported]`: files whose `pub` items are used from outside the workspace; `[rust.machete-ignored]`: machete-ignored dependency names that are not dead, each with its reason
 }
 
 /// `[duplication]`: every key optional, the gate on without the table.
@@ -71,7 +71,7 @@ const DUPLICATION_IGNORED: [&str; 9] = [
 |---|---|---|
 | `ts/knip` | one knip issue, as today | `src/a.ts: exports: old` |
 | `rust/dead-code` (machete) | one dependency of one manifest that machete calls unused | `crates/core/Cargo.toml: unused dependency: anyhow` |
-| | one name in a manifest's machete `ignored` list (`package.metadata` or `workspace.metadata`) | `crates/core/Cargo.toml: ignored for cargo-machete: prost` |
+| | one name in a manifest's machete `ignored` list (`package.metadata` or `workspace.metadata`) that `[rust.machete-ignored]` does not name with a reason | `crates/core/Cargo.toml: ignored for cargo-machete: prost` |
 | `rust/dead-code` (the scan) | one `pub fn`, `const` or `static` that no other crate names | `crates/core/src/hosts.rs: pub fn held_slots: no other crate names it` |
 | | one `pub` item that only test code names | `crates/sys/src/lib.rs: pub fn rusage: only tests name it` |
 | | one `pub` type that nothing names | `crates/model/src/old.rs: pub struct Old: nothing names it` |

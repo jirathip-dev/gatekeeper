@@ -2,6 +2,7 @@ use crate::config::read_toml;
 use crate::ratchet::reports;
 use crate::run::CheckCx as Cx;
 use crate::{Error, Result, graph, runner};
+use gatekeeper_model::Glob;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -20,7 +21,7 @@ pub(crate) fn at(prefix: &str, rel: &str) -> String {
     }
 }
 
-fn ignored(dir: &Path, member: &str) -> Result<Vec<String>> {
+fn ignored(dir: &Path, member: &str, excused: &[Glob]) -> Result<Vec<String>> {
     let manifest = at(if member == "." { "" } else { member }, "Cargo.toml");
     let table = read_toml(&dir.join(&manifest))?;
     let lists = ["package", "workspace"].into_iter().filter_map(|k| {
@@ -28,12 +29,13 @@ fn ignored(dir: &Path, member: &str) -> Result<Vec<String>> {
         machete.get("ignored")?.as_array()
     });
     let names = lists.flatten().filter_map(toml::Value::as_str);
+    let names = names.filter(|n| !excused.iter().any(|g| g.matches(n)));
     Ok(names
         .map(|n| format!("{manifest}: ignored for cargo-machete: {n}"))
         .collect())
 }
 
-/// Pinned cargo-machete with `--with-metadata`; each unused dependency, and each name in a manifest's machete `ignored` list, is a finding.
+/// Pinned cargo-machete with `--with-metadata`; each unused dependency, and each name in a manifest's machete `ignored` list that `[rust.machete-ignored]` does not excuse, is a finding.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let (dir, prefix) = workspace(cx);
     let inside = format!("{prefix}/");
@@ -62,7 +64,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         .collect();
     members.insert(".".into());
     for m in &members {
-        found.extend(ignored(&dir, m)?);
+        found.extend(ignored(&dir, m, &cx.config.rust.machete_ignored.0)?);
     }
     Ok(found.into_iter().map(|f| at(&prefix, &f)).collect())
 }

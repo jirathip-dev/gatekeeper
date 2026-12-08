@@ -95,7 +95,7 @@ not lower.
 
 | What | Where | How |
 |---|---|---|
-| `rust/dead-code` | `packs/rust/fixtures/dead-code/<case>/` | selftest with the real pinned machete: `unused-dependency`, `ignored-dependency`, `pub-no-other-crate`, `pub-only-tests`, `pub-type-unnamed`, `pub-in-a-binary`; passing: `exported-file`, `published-crate`, `named-by-another-crate`, `type-used-through-a-field` |
+| `rust/dead-code` | `packs/rust/fixtures/dead-code/<case>/` | selftest with the real pinned machete: `unused-dependency`, `ignored-dependency`, `pub-no-other-crate`, `pub-only-tests`, `pub-type-unnamed`, `pub-in-a-binary`; passing: `exported-file`, `ignored-with-reason`, `published-crate`, `named-by-another-crate`, `type-used-through-a-field` |
 | `rust/complexity` | `packs/rust/fixtures/complexity/<case>/` | selftest with real clippy: `too-many-lines`, `under-an-allow-still-counts`, `cognitive` |
 | `ts/complexity` | `packs/ts/fixtures/complexity/<case>/` | selftest with the pinned oxlint: `complexity`, `max-lines`, `second-unnamed-function` |
 | `core/duplication` | `packs/core/fixtures/duplication/<case>/` | selftest with the pinned jscpd: `over-ceiling`, `no-ceiling`, `a-step-under`, `ignore-comment`; passing: `under-the-minimum-size`, `ignored-with-a-reason`, `generated-file`, `fixture-folder` |

@@ -1,0 +1,6 @@
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.machete-ignored]
+b = "a build-dependency used only by build.rs, which machete cannot see"
