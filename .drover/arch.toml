@@ -160,7 +160,7 @@ max_file_lines = 150
 
 [[size]]
 paths = ["Cargo.toml"]
-max_file_lines = 40
+max_file_lines = 41
 
 [[size]]
 paths = [".gatekeeper/config.toml", "crates/gatekeeper-model/src/config.rs"]

@@ -29,3 +29,9 @@ let_underscore_must_use = "deny"
 
 [profile.test]
 lto = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

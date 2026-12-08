@@ -1,5 +1,6 @@
 use crate::Excuses;
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -8,6 +9,16 @@ pub struct RustPack {
     pub unsafe_crates: Vec<String>,
     pub exported: Excuses,
     pub own_process: Excuses,
+    #[serde(deserialize_with = "reason")]
+    pub full_dev_debug: Option<String>,
+}
+
+fn reason<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let why = String::deserialize(d)?;
+    if why.trim().is_empty() {
+        return Err(D::Error::custom("`full_dev_debug` needs a reason"));
+    }
+    Ok(Some(why))
 }
 
 impl Default for RustPack {
@@ -17,6 +28,7 @@ impl Default for RustPack {
             unsafe_crates: Vec::new(),
             exported: Excuses::default(),
             own_process: Excuses::default(),
+            full_dev_debug: None,
         }
     }
 }

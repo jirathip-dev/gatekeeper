@@ -1,0 +1,6 @@
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust]
+full_dev_debug = "firmware: GDB over JTAG needs full debug info"

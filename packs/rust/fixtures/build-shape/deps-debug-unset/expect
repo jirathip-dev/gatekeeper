@@ -1,0 +1,1 @@
+Cargo.toml: [profile.dev.package."*"] debug = unset: dev and test builds keep line tables only and no dependency debug info; set debug = false

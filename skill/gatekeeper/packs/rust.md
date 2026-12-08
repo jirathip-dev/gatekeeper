@@ -19,9 +19,9 @@ the 12 clippy denies, unsafe_code forbid and pedantic warn are in [workspace.lin
 
 ## rust/build-shape
 
-each crate builds at most one integration-test binary (tests/*.rs, tests/*/main.rs and [[test]] targets, autotests = false respected), or no more than its ceiling, and no dev or test profile enables LTO
+each crate builds at most one integration-test binary (tests/*.rs, tests/*/main.rs and [[test]] targets, autotests = false respected), or no more than its ceiling, no dev or test profile enables LTO, and the root Cargo.toml keeps dev and test debug info at most line tables ([profile.dev] debug = "line-tables-only", false, 0 or "none"; [profile.test] never above it) and none for dependencies ([profile.dev.package."*"] debug = false)
 
-- fix: fold the crate's tests into one tests/main.rs with a mod per area and a shared tests/support module; a target that needs its own process (harness = false, global env or signal state) goes under [rust.own_process] with its reason; once the count falls, lower the ceiling: ./.gatekeeper/run baseline rust/build-shape; drop lto from [profile.dev] and [profile.test]
+- fix: fold the crate's tests into one tests/main.rs with a mod per area and a shared tests/support module; a target that needs its own process (harness = false, global env or signal state) goes under [rust.own_process] with its reason; once the count falls, lower the ceiling: ./.gatekeeper/run baseline rust/build-shape; drop lto from [profile.dev] and [profile.test]; set debug = "line-tables-only" in [profile.dev] and debug = false in [profile.dev.package."*"] and drop debug from [profile.test]; a repo that needs full dev debug info (firmware debugged over JTAG) sets [rust] full_dev_debug = "<reason>" instead
 - budget: 10s
 - cached: yes
 - rerun: `./.gatekeeper/run check --gate rust/build-shape`

@@ -30,3 +30,9 @@ let_underscore_must_use = "deny"
 [[test]]
 name = "smoke"
 path = "checks/smoke.rs"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

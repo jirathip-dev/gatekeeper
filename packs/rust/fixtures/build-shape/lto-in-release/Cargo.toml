@@ -32,3 +32,7 @@ lto = true
 
 [profile.dev]
 lto = "off"
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

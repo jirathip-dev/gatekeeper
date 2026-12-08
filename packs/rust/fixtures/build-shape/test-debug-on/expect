@@ -1,0 +1,1 @@
+Cargo.toml: [profile.test] debug = true: dev and test builds keep line tables only and no dependency debug info; drop the key

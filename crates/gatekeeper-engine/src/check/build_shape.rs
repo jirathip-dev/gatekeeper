@@ -61,9 +61,65 @@ fn lto(manifest: &Table, prefix: &str) -> Vec<String> {
     each.collect()
 }
 
+fn debug_off(value: &Value, line_tables: bool) -> bool {
+    match value {
+        Value::Boolean(b) => !b,
+        Value::Integer(n) => *n == 0,
+        Value::String(s) => s == "none" || (line_tables && s == "line-tables-only"),
+        _ => false,
+    }
+}
+
+fn debug(manifest: &Table, prefix: &str) -> Vec<String> {
+    let profile = |p: &str| manifest.get("profile")?.get(p);
+    let dev = profile("dev");
+    let deps = dev.and_then(|d| d.get("package")?.get("*"));
+    let rules = [
+        (
+            "[profile.dev]",
+            dev,
+            true,
+            true,
+            "set debug = \"line-tables-only\"",
+        ),
+        (
+            "[profile.dev.package.\"*\"]",
+            deps,
+            false,
+            true,
+            "set debug = false",
+        ),
+        (
+            "[profile.test]",
+            profile("test"),
+            true,
+            false,
+            "drop the key",
+        ),
+    ];
+    let each = rules.into_iter().filter_map(|(table, t, lines, needed, fix)| {
+        let found = t.and_then(|t| t.get("debug"));
+        let found = match found {
+            Some(v) if debug_off(v, lines) => return None,
+            None if !needed => return None,
+            Some(v) => v.to_string(),
+            None => "unset".to_owned(),
+        };
+        Some(format!(
+            "{}: {table} debug = {found}: dev and test builds keep line tables only and no dependency debug info; {fix}",
+            at(prefix, "Cargo.toml")
+        ))
+    });
+    each.collect()
+}
+
 pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
     let (dir, prefix) = workspace(cx);
-    let out = lto(&read_toml(&dir.join("Cargo.toml"))?, &prefix);
+    let manifest = read_toml(&dir.join("Cargo.toml"))?;
+    let mut out = lto(&manifest, &prefix);
+    if cx.config.rust.full_dev_debug.is_none() {
+        out.extend(debug(&manifest, &prefix));
+    }
     let mut counts = Vec::new();
     for m in graph::cargo::read(&dir)? {
         let root = dir.join(&m.root);
@@ -84,7 +140,7 @@ pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
     Ok((counts, out))
 }
 
-/// Each crate's integration-test binaries, but `[rust.own_process]` targets, at most 1 or under its lowest ceiling in `ci/ratchet/build-shape-<crate>.d`; no LTO in the dev or test profile.
+/// Each crate's integration-test binaries, but `[rust.own_process]` targets, at most 1 or under its lowest ceiling in `ci/ratchet/build-shape-<crate>.d`; no LTO in the dev or test profile; unless `[rust] full_dev_debug`, dev and test debug info at most line tables and none for dependencies.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let (counts, mut out) = measure(cx)?;
     let mut notes = Vec::new();

@@ -29,3 +29,7 @@ let_underscore_must_use = "deny"
 
 [profile.dev]
 lto = "thin"
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
