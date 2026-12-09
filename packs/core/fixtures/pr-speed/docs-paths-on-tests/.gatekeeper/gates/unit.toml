@@ -1,0 +1,5 @@
+about = "unit gate"
+fix = "none"
+budget_secs = 60
+paths = ["src/**", "docs/**"]
+run = "cargo nextest run --workspace"

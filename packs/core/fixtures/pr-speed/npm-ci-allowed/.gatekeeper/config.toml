@@ -1,0 +1,6 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[core.pr_speed]
+allow = [{ gate = "lint", rule = "npm-ci", why = "lint runs on another host with its own node_modules" }]

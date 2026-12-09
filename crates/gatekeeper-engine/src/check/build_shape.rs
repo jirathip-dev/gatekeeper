@@ -11,6 +11,7 @@ use std::path::Path;
 use toml::{Table, Value};
 
 const GATE: &str = "rust/build-shape";
+const HARNESS: &str = "set autotests = false in its [package] and group the tests into one harness, tests/<name>/main.rs with a module each and one [[test]] target";
 
 fn auto_tests(dir: &Path) -> impl Iterator<Item = String> {
     let entries = fs::read_dir(dir.join("tests"))
@@ -147,12 +148,21 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     for c in &counts {
         let files = folder::read::<u32>(cx.root, &c.name.dir())?;
         let lowest = folder::lowest(&files).map(|(_, n)| *n);
-        match lowest {
-            None => out.push(format!("{}: {} {}, over 1", c.name, c.n, c.unit)),
-            Some(_) => out.extend(judge::ceiling(c, lowest)),
-        }
+        let found = match lowest {
+            None => vec![format!("{}: {} {}, over 1", c.name, c.n, c.unit)],
+            Some(_) => judge::ceiling(c, lowest),
+        };
+        let hint = (c.n > 4).then_some(HARNESS);
         let ceiling = lowest.map_or_else(|| "none".to_owned(), |n| n.to_string());
-        notes.push(format!("{} {} / ceiling {ceiling}", c.name, c.n));
+        let note = format!("{} {} / ceiling {ceiling}", c.name, c.n);
+        match hint {
+            Some(h) if found.is_empty() => notes.push(format!("{note}: {h}")),
+            _ => notes.push(note),
+        }
+        out.extend(found.into_iter().map(|f| match hint {
+            Some(h) => format!("{f}: {h}"),
+            None => f,
+        }));
     }
     if !notes.is_empty() {
         cx.note.set(notes.join(", ")).ok();

@@ -1,0 +1,1 @@
+build-shape-fixture: 5 integration-test binaries, over 1: set autotests = false in its [package]

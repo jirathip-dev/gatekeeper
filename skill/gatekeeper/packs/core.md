@@ -88,6 +88,16 @@ the PR body names the head, has `## For humans`, has no "Generated with" line
 - rerun: `./.gatekeeper/run check --gate core/pr-body`
 - what a failure looks like: [core-pr-body](../examples/core-pr-body.md)
 
+## core/pr-speed
+
+the repo's PR-head gates stay fast: no cargo release build, no second toolchain, no test run on a docs change, bare npm ci in one gate at most
+
+- fix: move release, perf, soak and second-toolchain steps to when = "nightly", drop docs/ globs from a test gate's paths, install npm once in a step cached on the lockfile hash; a gate that must keep one goes in [core.pr_speed] allow with its gate, rule and why
+- budget: 5s
+- cached: no, cache = false
+- rerun: `./.gatekeeper/run check --gate core/pr-speed`
+- what a failure looks like: [core-pr-speed](../examples/core-pr-speed.md)
+
 ## core/ratchet
 
 against the base, no pack gate's baseline list grew (an entry that moved with its function to another file is no growth), unless a commit carries its Ratchet: trailer or the change moves [pin]; no law gate, file it holds or [off] entry for it changed, unless a commit carries its Law: trailer

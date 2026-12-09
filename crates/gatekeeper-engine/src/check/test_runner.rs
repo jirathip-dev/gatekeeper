@@ -15,33 +15,67 @@ struct Runs {
     doc: bool,
 }
 
-fn commands(text: &str) -> impl Iterator<Item = Vec<&str>> {
+pub(crate) fn commands(text: &str) -> impl Iterator<Item = Vec<&str>> {
     let parts = text.split(['\n', ';', '|', '&']);
     parts.map(|p| p.split_whitespace().collect())
 }
 
-fn read_runs(gates: &[Gate]) -> Runs {
+pub(crate) fn run_lines(gate: &Gate) -> Vec<String> {
+    let lines = gate.steps.iter().filter_map(|s| match s {
+        Step::Run { run } => Some(run.clone()),
+        Step::Tool { tool, args } => Some(format!("{tool} {}", args.join(" "))),
+        Step::Check { .. } => None,
+    });
+    lines.collect()
+}
+
+impl Runs {
+    fn scan(&mut self, at: &str, words: &[&str]) {
+        let cargo_test = words.windows(2).any(|w| w == ["cargo", "test"]);
+        self.nextest |= words.windows(2).any(|w| w == ["nextest", "run"]);
+        if cargo_test && words.contains(&"--doc") {
+            self.doc = true;
+        } else if cargo_test {
+            self.plain.push(format!(
+                "{at}: runs cargo test without --doc: run the tests with cargo nextest run and the doctests with cargo test --doc"
+            ));
+        }
+    }
+}
+
+fn script<'a>(root: &Path, words: &[&'a str]) -> Option<(&'a str, String)> {
+    let mut rest = words.iter().skip_while(|w| w.contains('='));
+    let first = rest.next()?;
+    let path = match *first {
+        "bash" | "sh" | "zsh" | "source" | "." => rest.next()?,
+        w => w,
+    };
+    let path = path.trim_start_matches("./");
+    let local =
+        path.contains('/') && !path.starts_with(['/', '~', '-', '.']) && !path.contains(['$', '{']);
+    let file = root.join(path).canonicalize().ok()?;
+    let inside = file.starts_with(root.canonicalize().ok()?);
+    let text = fs::read_to_string(&file).ok().filter(|_| local && inside)?;
+    Some((path, text))
+}
+
+fn read_runs(root: &Path, gates: &[Gate]) -> Runs {
     let mut runs = Runs::default();
     for gate in gates {
-        let lines = gate.steps.iter().filter_map(|s| match s {
-            Step::Run { run } => Some(run.clone()),
-            Step::Tool { tool, args } => Some(format!("{tool} {}", args.join(" "))),
-            Step::Check { .. } => None,
-        });
-        for line in lines.collect::<Vec<_>>() {
+        let file = match gate.id.pack {
+            PackId::Local => format!(".gatekeeper/gates/{}.toml", gate.id.name()),
+            _ => gate.id.to_string(),
+        };
+        for line in run_lines(gate) {
             for words in commands(&line) {
-                let cargo_test = words.windows(2).any(|w| w == ["cargo", "test"]);
-                runs.nextest |= words.windows(2).any(|w| w == ["nextest", "run"]);
-                if cargo_test && words.contains(&"--doc") {
-                    runs.doc = true;
-                } else if cargo_test {
-                    let file = match gate.id.pack {
-                        PackId::Local => format!(".gatekeeper/gates/{}.toml", gate.id.name()),
-                        _ => gate.id.to_string(),
-                    };
-                    runs.plain.push(format!(
-                        "{file}: runs cargo test without --doc: run the tests with cargo nextest run and the doctests with cargo test --doc"
-                    ));
+                runs.scan(&file, &words);
+                let Some((path, text)) = script(root, &words) else {
+                    continue;
+                };
+                for (l, n) in text.lines().zip(1..) {
+                    for words in commands(l) {
+                        runs.scan(&format!("{path}:{n}"), &words);
+                    }
                 }
             }
         }
@@ -125,7 +159,7 @@ fn lib_src(root: &Path, manifest: &Table) -> Option<PathBuf> {
 
 /// The Rust tests run under `cargo nextest run`, never plain `cargo test`; a crate with a fenced Rust block in its library's doc comments has a gate running `cargo test --doc`.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    let runs = read_runs(&gates(cx)?);
+    let runs = read_runs(cx.root, &gates(cx)?);
     let mut out = runs.plain;
     let (dir, _) = workspace(cx);
     let (mut tested, mut doc_crates) = (false, Vec::new());

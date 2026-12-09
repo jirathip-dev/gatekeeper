@@ -1,4 +1,4 @@
-about = "the tests run on cargo nextest run, never plain cargo test, and a crate whose doc comments hold a Rust code block has a gate running cargo test --doc"
+about = "the tests run on cargo nextest run, never plain cargo test, in a gate's run line or a repo script it calls (one level deep, named script:line), and a crate whose doc comments hold a Rust code block has a gate running cargo test --doc"
 fix = "run the tests with {tool:cargo-nextest} nextest run (the pack's rust/test) and the doctests with cargo test --doc --workspace (the pack's rust/doctest), or drop the repo's own gate of that name; a repo that cannot move yet lists today's findings: ./.gatekeeper/run baseline rust/test-runner, and drops each once fixed"
 budget_secs = 5
 

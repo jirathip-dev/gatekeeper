@@ -1,0 +1,4 @@
+about = "msrv gate"
+fix = "none"
+budget_secs = 60
+run = "RUSTUP_TOOLCHAIN=1.80 cargo check --workspace"

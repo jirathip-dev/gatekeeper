@@ -67,3 +67,47 @@ pub struct XcodeProject {
     #[serde(default)]
     pub destination: Option<String>,
 }
+
+/// `[core]`: settings of the core pack's gates.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CorePack {
+    pub pr_speed: PrSpeed,
+}
+
+/// `[core.pr_speed]`: the PR-head gates exempt from one `core/pr-speed` rule, each with its reason.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PrSpeed {
+    pub allow: Vec<SpeedExemption>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpeedExemption {
+    pub gate: String,
+    pub rule: SpeedRule,
+    pub why: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SpeedRule {
+    Release,
+    Toolchain,
+    DocsPaths,
+    NpmCi,
+}
+
+impl SpeedRule {
+    /// The rule's name as `[core.pr_speed] allow` writes it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            SpeedRule::Release => "release",
+            SpeedRule::Toolchain => "toolchain",
+            SpeedRule::DocsPaths => "docs-paths",
+            SpeedRule::NpmCi => "npm-ci",
+        }
+    }
+}

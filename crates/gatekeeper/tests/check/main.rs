@@ -15,6 +15,7 @@ mod check_kept;
 mod check_law;
 mod check_legs;
 mod check_off;
+mod check_pr_speed;
 mod check_projects;
 mod check_scope;
 mod check_surface;

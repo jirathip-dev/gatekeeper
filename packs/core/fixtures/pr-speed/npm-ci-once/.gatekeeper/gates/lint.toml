@@ -1,0 +1,4 @@
+about = "lint gate"
+fix = "none"
+budget_secs = 60
+run = "npx oxlint"

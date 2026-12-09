@@ -1,0 +1,7 @@
+about = "the repo's PR-head gates stay fast: no cargo release build, no second toolchain, no test run on a docs change, bare npm ci in one gate at most"
+fix = "move release, perf, soak and second-toolchain steps to when = \"nightly\", drop docs/ globs from a test gate's paths, install npm once in a step cached on the lockfile hash; a gate that must keep one goes in [core.pr_speed] allow with its gate, rule and why"
+budget_secs = 5
+cache = false
+
+[[step]]
+check = "pr-speed"

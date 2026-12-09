@@ -1,0 +1,4 @@
+about = "msrv gate"
+fix = "none"
+budget_secs = 60
+run = "cargo +1.80 check --workspace"

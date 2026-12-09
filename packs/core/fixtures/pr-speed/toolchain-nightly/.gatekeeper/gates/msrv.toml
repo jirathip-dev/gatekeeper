@@ -1,0 +1,5 @@
+about = "msrv gate"
+fix = "none"
+budget_secs = 60
+when = "nightly"
+run = "RUSTUP_TOOLCHAIN=stable cargo check --workspace"

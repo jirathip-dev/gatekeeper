@@ -1,0 +1,4 @@
+about = "bench gate"
+fix = "none"
+budget_secs = 60
+run = "cargo nextest run --profile release"

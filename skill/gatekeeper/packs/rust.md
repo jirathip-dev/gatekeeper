@@ -21,7 +21,7 @@ the 12 clippy denies, unsafe_code forbid and pedantic warn are in [workspace.lin
 
 each crate builds at most one integration-test binary (tests/*.rs, tests/*/main.rs and [[test]] targets, autotests = false respected), or no more than its ceiling, no dev or test profile enables LTO, and the root Cargo.toml keeps dev and test debug info at most line tables ([profile.dev] debug = "line-tables-only", false, 0 or "none"; [profile.test] never above it) and none for dependencies ([profile.dev.package."*"] debug = false)
 
-- fix: fold the crate's tests into one tests/main.rs with a mod per area and a shared tests/support module; a target that needs its own process (harness = false, global env or signal state) goes under [rust.own_process] with its reason; once the count falls, lower the ceiling: ./.gatekeeper/run baseline rust/build-shape; drop lto from [profile.dev] and [profile.test]; set debug = "line-tables-only" in [profile.dev] and debug = false in [profile.dev.package."*"] and drop debug from [profile.test]; a repo that needs full dev debug info (firmware debugged over JTAG) sets [rust] full_dev_debug = "<reason>" instead
+- fix: fold the crate's tests into one harness: set autotests = false in its [package], one tests/<name>/main.rs with a mod per area and a shared support module, one [[test]] target (the finding names this for a crate over 4 binaries); a target that needs its own process (harness = false, global env or signal state) goes under [rust.own_process] with its reason; once the count falls, lower the ceiling: ./.gatekeeper/run baseline rust/build-shape; drop lto from [profile.dev] and [profile.test]; set debug = "line-tables-only" in [profile.dev] and debug = false in [profile.dev.package."*"] and drop debug from [profile.test]; a repo that needs full dev debug info (firmware debugged over JTAG) sets [rust] full_dev_debug = "<reason>" instead
 - budget: 10s
 - cached: yes
 - rerun: `./.gatekeeper/run check --gate rust/build-shape`
@@ -89,7 +89,7 @@ cargo fmt --check under the repo's rustfmt.toml
 
 ## rust/test-runner
 
-the tests run on cargo nextest run, never plain cargo test, and a crate whose doc comments hold a Rust code block has a gate running cargo test --doc
+the tests run on cargo nextest run, never plain cargo test, in a gate's run line or a repo script it calls (one level deep, named script:line), and a crate whose doc comments hold a Rust code block has a gate running cargo test --doc
 
 - fix: run the tests with {tool:cargo-nextest} nextest run (the pack's rust/test) and the doctests with cargo test --doc --workspace (the pack's rust/doctest), or drop the repo's own gate of that name; a repo that cannot move yet lists today's findings: ./.gatekeeper/run baseline rust/test-runner, and drops each once fixed
 - budget: 5s

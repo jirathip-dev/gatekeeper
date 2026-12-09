@@ -1,6 +1,6 @@
 use crate::{
-    CacheConfig, DocsConfig, DuplicationConfig, GateId, Leg, PackId, RustPack, ScopeConfig, Secs,
-    SurfaceConfig, SwiftPack, TestsConfig, TsPack,
+    CacheConfig, CorePack, DocsConfig, DuplicationConfig, GateId, Leg, PackId, RustPack,
+    ScopeConfig, Secs, SurfaceConfig, SwiftPack, TestsConfig, TsPack,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +16,8 @@ pub struct Config {
     pub budgets: BTreeMap<GateId, Secs>,
     #[serde(default)]
     pub off: BTreeMap<GateId, String>,
+    #[serde(default)]
+    pub core: CorePack,
     #[serde(default)]
     pub rust: RustPack,
     #[serde(default)]

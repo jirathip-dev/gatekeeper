@@ -137,3 +137,37 @@ fn full_dev_debug_skips_the_debug_checks_but_not_lto_and_needs_a_reason() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("`full_dev_debug` needs a reason"), "{out}");
 }
+
+#[test]
+fn build_shape_takes_dev_debug_false_and_names_both_lines_when_neither_table_is_set() {
+    let off = "[profile.dev]\ndebug = false\n\n[profile.dev.package.\"*\"]\ndebug = false\n";
+    let root = debug_repo("build-shape-off", CONFIG, off);
+    let (code, out) = gk(&root, &["check"], &[]);
+    assert_eq!(code, 0, "{out}");
+
+    let root = debug_repo("build-shape-neither", CONFIG, "");
+    let (code, out) = gk(&root, &["check"], &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("[profile.dev] debug = unset"), "{out}");
+    assert!(
+        out.contains("[profile.dev.package.\"*\"] debug = unset"),
+        "{out}"
+    );
+}
+
+#[test]
+fn build_shape_notes_the_one_harness_fix_for_a_crate_held_under_its_ceiling() {
+    let root = debug_repo("build-shape-hint", CONFIG, FAST);
+    fs::create_dir_all(root.join("tests")).expect("tests");
+    for name in ["a", "b", "c", "d", "e"] {
+        fs::write(root.join("tests").join(format!("{name}.rs")), "").expect("test file");
+    }
+    let today = [("GATEKEEPER_TODAY", "2026-12-09")];
+    assert_eq!(gk(&root, &["baseline", "local/build-shape"], &today).0, 0);
+    let (code, out) = gk(&root, &["check"], &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("build-shape-a 5 / ceiling 5: set autotests = false in its [package]"),
+        "{out}"
+    );
+}

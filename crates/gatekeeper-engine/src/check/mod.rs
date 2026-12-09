@@ -15,6 +15,7 @@ pub mod oxlint;
 pub mod oxlint_complexity;
 pub mod pin;
 pub mod pr_body;
+pub mod pr_speed;
 pub mod ratchet;
 pub mod rules;
 pub mod surface;
@@ -48,6 +49,7 @@ pub const NAMES: &[&str] = &[
     "oxlint-complexity",
     "pin",
     "pr-body",
+    "pr-speed",
     "ratchet",
     "rules",
     "surface",
@@ -79,6 +81,7 @@ pub fn run(name: &str, cx: &CheckCx) -> Result<Vec<String>> {
         "oxlint-complexity" => oxlint_complexity::run(cx),
         "pin" => pin::run(cx),
         "pr-body" => pr_body::run(cx),
+        "pr-speed" => pr_speed::run(cx),
         "ratchet" => ratchet::run(cx),
         "rules" => rules::run(cx),
         "surface" => surface::run(cx),

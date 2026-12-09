@@ -1,0 +1,6 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[core.pr_speed]
+allow = [{ gate = "e2e", rule = "docs-paths", why = "web/docs holds the pages the e2e tests open" }]

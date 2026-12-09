@@ -1,0 +1,4 @@
+about = "the repo own doctest"
+fix = "none"
+budget_secs = 60
+run = "./ci/doc.sh"

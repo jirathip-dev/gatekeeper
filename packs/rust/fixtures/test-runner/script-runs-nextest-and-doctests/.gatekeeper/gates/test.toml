@@ -1,0 +1,4 @@
+about = "the repo own test"
+fix = "none"
+budget_secs = 60
+run = "sh scripts/test.sh && ci/gone.sh"
