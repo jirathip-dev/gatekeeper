@@ -26,7 +26,7 @@ pub struct BinaryTool {
     pub setup: Option<String>,
 }
 
-/// `[build]`: a tool with no upstream binary, built once per version by `tools.yml` into `$OUT`, archived per target.
+/// `[build]`: a tool with no upstream binary, built once per version by `scripts/tools.sh` into `$OUT`, given `$VERSION` and the checkout in `$REPO_ROOT`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Build {

@@ -1,5 +1,7 @@
 #[path = "scripts/release.rs"]
 mod release;
+#[path = "scripts/tools.rs"]
+mod tools;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;

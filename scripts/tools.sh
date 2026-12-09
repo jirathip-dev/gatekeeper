@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+root=$(pwd -P)
 api=https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages/generic
 forge=$HOME/forge/releases/gatekeeper/tools
 host=aarch64-apple-darwin
@@ -20,7 +21,8 @@ for path in sorted(glob.glob("packs/*/tools/*.toml")):
     if "build" not in tool:
         continue
     name = os.path.basename(path)[: -len(".toml")]
-    key = hashlib.sha256(json.dumps([tool["version"], tool["build"]], sort_keys=True).encode()).hexdigest()[:12]
+    recipe = dict(tool["build"], script=tool["build"]["script"].replace("$REPO_ROOT", "$GITHUB_WORKSPACE"))
+    key = hashlib.sha256(json.dumps([tool["version"], recipe], sort_keys=True).encode()).hexdigest()[:12]
     print("\t".join([f"tool-{name}-{tool['version']}-{key}", name, tool["version"], path, tool["build"]["bin"], " ".join(tool["build"]["targets"])]))
 EOF
 }
@@ -43,7 +45,7 @@ build)
     out="$dir/$tag/out"
     mkdir -p "$out" "$dir/$tag/work" "dist/$tag"
     "$py" -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["build"]["script"])' "$path" > "$dir/$tag/build.sh"
-    (cd "$dir/$tag/work" && OUT="$out" VERSION="$version" bash -euo pipefail "$dir/$tag/build.sh")
+    (cd "$dir/$tag/work" && OUT="$out" VERSION="$version" REPO_ROOT="$root" bash -euo pipefail "$dir/$tag/build.sh")
     tar -czf "dist/$tag/$name-$version-$host.tar.gz" -C "$out" .
     printf '%s %s %s\n' "$name" "$version" "$bin" > "dist/$tag/meta"
   done < "$dir/plan"
