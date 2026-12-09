@@ -1,0 +1,10 @@
+{
+  "name": "gatekeeper-ts-fixture",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "devDependencies": {
+    "@playwright/test": "1.57.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -14,7 +14,7 @@ pinned oxlint with the pack's complexity config alone: no function over complexi
 
 ## ts/knip
 
-pinned knip with the repo's own knip config: no unused file, export or dependency beyond the baseline
+after the [ts] install, pinned knip with the repo's own knip config: no unused file, export or dependency beyond the baseline
 
 - fix: delete the unused file, export or dependency knip names; once one is fixed, shrink the list: ./.gatekeeper/run baseline ts/knip
 - budget: 60s

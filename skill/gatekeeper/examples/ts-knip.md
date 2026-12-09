@@ -2,6 +2,49 @@
 
 Each case is one change on the pack's fixture repo. `gatekeeper selftest` runs every case and fails unless the gate fails on it printing the line shown, so these examples cannot go stale.
 
+## plugin-config-needs-the-install
+
+Writes `e2e/home.e2e.ts`:
+
+```
+import { expect, test } from "@playwright/test";
+import { quadruple } from "../src/index";
+
+test("quadruple", () => {
+  expect(quadruple(1)).toBe(4);
+});
+```
+
+Writes `package-lock.json` (not shown).
+
+Writes `package.json`:
+
+```
+{
+  "name": "gatekeeper-ts-fixture",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "devDependencies": {
+    "@playwright/test": "1.57.0",
+    "typescript": "5.9.3"
+  }
+}
+```
+
+Writes `playwright.config.ts`:
+
+```
+import { defineConfig } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "e2e",
+  testMatch: "*.e2e.ts",
+});
+```
+
+The gate passes.
+
 ## stale
 
 Writes `.gatekeeper/baseline/ts-knip.txt`:
@@ -15,6 +58,8 @@ The gate fails and its log prints `stale: shrink the baseline`.
 Fix: delete the unused file, export or dependency knip names; once one is fixed, shrink the list: ./.gatekeeper/run baseline ts/knip. Rerun: `./.gatekeeper/run check --gate ts/knip`
 
 ## unused-dependency
+
+Writes `package-lock.json` (not shown).
 
 Writes `package.json`:
 

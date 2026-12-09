@@ -1,0 +1,1 @@
+a playwright config only loads after the [ts] install; it names e2e/home.e2e.ts, so knip finds no unused file

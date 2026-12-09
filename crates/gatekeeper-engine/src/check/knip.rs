@@ -35,9 +35,9 @@ fn issues(issue: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Pinned knip with the repo's own knip config; each unused file, export or dependency is a finding.
+/// After `[ts] install`, pinned knip with the repo's own knip config; each unused file, export or dependency is a finding.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    cx.ts()?;
+    cx.ts_installed()?;
     let bin = cx.tool("knip")?;
     let out = runner::capture(
         &bin.to_string_lossy(),

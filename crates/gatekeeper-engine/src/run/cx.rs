@@ -29,6 +29,19 @@ impl CheckCx<'_> {
         })
     }
 
+    pub(crate) fn ts_installed(&self) -> Result<&TsPack> {
+        let ts = self.ts()?;
+        let install = runner::capture("sh", &["-c", &ts.install], self.root)?;
+        if !install.status.success() {
+            return Err(Error(format!(
+                "[ts] install `{}` failed: {}",
+                ts.install,
+                String::from_utf8_lossy(&install.stderr).trim()
+            )));
+        }
+        Ok(ts)
+    }
+
     /// # Errors
     pub fn swift(&self) -> Result<&SwiftPack> {
         self.config.swift.as_ref().ok_or_else(|| {

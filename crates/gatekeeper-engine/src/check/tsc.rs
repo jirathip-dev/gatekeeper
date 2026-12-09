@@ -46,15 +46,7 @@ fn floor(project: &str, shown: &[u8]) -> Vec<String> {
 
 /// After `[ts] install`, each project's tsconfig holds the strict floor and `tsc --noEmit -p` passes.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    let ts = cx.ts()?;
-    let install = runner::capture("sh", &["-c", &ts.install], cx.root)?;
-    if !install.status.success() {
-        return Err(Error(format!(
-            "[ts] install `{}` failed: {}",
-            ts.install,
-            String::from_utf8_lossy(&install.stderr).trim()
-        )));
-    }
+    let ts = cx.ts_installed()?;
     let mut findings = Vec::new();
     for project in &ts.projects {
         let tsc = tsc(cx.root, project).ok_or_else(|| {
