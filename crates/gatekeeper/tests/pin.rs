@@ -8,12 +8,13 @@ const OLD: &str = "0123456789abcdef0123456789abcdef01234567";
 const SUM_LINUX: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const SUM_MAC: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 const CURL: &str = "#!/bin/sh\necho \"$4\" >> \"$FAKE_RELEASE/fetched\"\n\
-                    case \"$4\" in https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages*) ;; \
+                    case \"$4\" in https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages* | \
+                    https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages*) ;; \
                     *) echo \"curl: (6) Could not resolve host\" >&2; exit 6 ;; esac\n\
                     url=${4%%\\?*}\ncp \"$FAKE_RELEASE/$(basename \"$url\")\" \"$3\"\n";
 const WRAPPER: &str = ".gatekeeper/run";
-const TOOLS: &str =
-    "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic/tool-";
+const NEW: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages";
+const LEGACY: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages";
 const FARRIER: &str = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_RELEASE/farrier.args\"\n\
                        for a in \"$@\"; do [ -f \"$a\" ] && cat \"$a\" >> \"$FAKE_RELEASE/farrier.keys\"; done\n\
                        [ -f \"$FAKE_RELEASE/refuse\" ] && { echo 'Signature: no key verifies SHA256SUMS' >&2; exit 1; }\n\
@@ -145,10 +146,39 @@ fn pin_writes_the_pin_the_uses_lines_and_the_wrapper_of_a_verified_release() {
         .map(|p| fs::read_to_string(p).expect("key"))
         .concat();
     assert_eq!(keys, compiled);
+    let fetched = read(&release, "fetched");
+    assert!(
+        fetched
+            .lines()
+            .all(|url| url.starts_with(&format!("{LEGACY}/generic/gatekeeper/1.2.3/"))),
+        "{fetched}"
+    );
 
     let (code, again) = pin(&root, &release);
     assert_eq!(code, 0, "{again}");
     assert_eq!(again.matches(": unchanged").count(), 3, "{again}");
+}
+
+#[test]
+fn pin_fetches_a_version_after_1_10_from_the_gatekeeper_project() {
+    let (root, release) = setup(
+        "pin-new-project",
+        &format!("jirathip-dev/gatekeeper v1.11.0 {SHA}"),
+    );
+    let (code, out) = gatekeeper(&root, &release, "1.11.0");
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains(&format!("release v1.11.0: signature ok, commit {SHA}")),
+        "{out}"
+    );
+    let fetched = read(&release, "fetched");
+    assert_eq!(fetched.lines().count(), 5, "{fetched}");
+    assert!(
+        fetched
+            .lines()
+            .all(|url| url.starts_with(&format!("{NEW}/generic/gatekeeper/1.11.0/"))),
+        "{fetched}"
+    );
 }
 
 #[test]
@@ -239,8 +269,16 @@ fn outdated_exits_1_with_one_line_when_a_newer_signed_release_verifies() {
     assert_eq!(code, 1, "{out}");
     assert_eq!(out, "pinned 1.0.0, latest 1.2.3\n");
     let fetched = read(&release, "fetched");
+    for project in [NEW, LEGACY] {
+        assert!(
+            fetched.contains(&format!("{project}?package_type=generic")),
+            "{fetched}"
+        );
+    }
     assert!(
-        fetched.contains("/packages/generic/gatekeeper/1.3.0/SHA256SUMS.minisig"),
+        fetched.contains(&format!(
+            "{LEGACY}/generic/gatekeeper/1.3.0/SHA256SUMS.minisig"
+        )),
         "{fetched}"
     );
     for skipped in ["/9.0.0/", "/8.0.0/", "/7.0/", "/1.1.0/"] {
@@ -315,7 +353,13 @@ fn every_tool_gatekeeper_builds_downloads_from_the_gitlab_releases_project() {
             }
             for url in text.lines().filter_map(|l| l.strip_prefix("url = \"")) {
                 urls += 1;
-                assert!(url.starts_with(TOOLS), "{}: {url}", tool.path().display());
+                assert!(
+                    [NEW, LEGACY]
+                        .iter()
+                        .any(|p| url.starts_with(&format!("{p}/generic/tool-"))),
+                    "{}: {url}",
+                    tool.path().display()
+                );
             }
         }
     }

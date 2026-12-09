@@ -1,3 +1,6 @@
+#[path = "scripts/release.rs"]
+mod release;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -18,6 +21,10 @@ fn sha256(path: &Path) -> String {
 }
 
 fn consumer(name: &str) -> (PathBuf, PathBuf, String) {
+    consumer_of(name, "9.9.9")
+}
+
+fn consumer_of(name: &str, version: &str) -> (PathBuf, PathBuf, String) {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     if root.exists() {
         fs::remove_dir_all(&root).expect("clean");
@@ -29,7 +36,7 @@ fn consumer(name: &str) -> (PathBuf, PathBuf, String) {
     fs::write(&fake, FAKE).expect("fake");
     let sum = sha256(&fake);
     let config = format!(
-        "packs = [\"core\"]\nintegration = \"staging\"\n\n[pin]\nversion = \"9.9.9\"\n\
+        "packs = [\"core\"]\nintegration = \"staging\"\n\n[pin]\nversion = \"{version}\"\n\
          x86_64-unknown-linux-gnu = \"{sum}\"\naarch64-apple-darwin = \"{sum}\"\n"
     );
     fs::write(root.join(".gatekeeper/config.toml"), config).expect("config");
@@ -38,7 +45,8 @@ fn consumer(name: &str) -> (PathBuf, PathBuf, String) {
     (root, cached.join("gatekeeper"), sum)
 }
 
-const URL: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic/gatekeeper/9.9.9/gatekeeper-";
+const URL: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages/generic/gatekeeper/9.9.9/gatekeeper-";
+const OLD_URL: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic/gatekeeper/1.10.3/gatekeeper-";
 const CURL: &str = "#!/bin/sh\necho \"$4\" >> \"$FAKE/fetched\"\n\
                     case \"$4\" in https://gitlab.com/*) cp \"$FAKE/served\" \"$3\" ;; \
                     *) echo \"curl: (6) Could not resolve host\" >&2; exit 6 ;; esac\n";
@@ -117,6 +125,24 @@ fn the_wrapper_fetches_the_pinned_binary_from_gitlab_with_github_unreachable() {
 }
 
 #[test]
+fn the_wrapper_fetches_a_version_up_to_1_10_from_the_old_release_project() {
+    let (root, bin, _) = consumer_of("wrapper-fetch-old", "1.10.3");
+    let net = offline_github(&root, FAKE);
+    let (code, out) = wrapper(&root);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("fetched gatekeeper 1.10.3 (sha256 ok)"),
+        "{out}"
+    );
+    let fetched = fs::read_to_string(net.join("fetched")).expect("fetched");
+    assert!(
+        fetched.starts_with(OLD_URL) && fetched.lines().count() == 1,
+        "{fetched}"
+    );
+    assert_eq!(fs::read(&bin).expect("cached"), FAKE);
+}
+
+#[test]
 fn the_wrapper_refuses_a_fetched_binary_whose_sha256_differs_and_caches_nothing() {
     let (root, bin, _) = consumer("wrapper-fetch-tampered");
     offline_github(&root, b"#!/bin/sh\necho tampered\n");
@@ -135,5 +161,4 @@ fn the_wrapper_names_no_github_download_url() {
     let run = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/core/files/run");
     let text = fs::read_to_string(run).expect("wrapper");
     assert!(!text.contains("github"), "{text}");
-    assert!(text.contains(&URL.replace("9.9.9", "$version")), "{text}");
 }

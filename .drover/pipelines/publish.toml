@@ -17,10 +17,9 @@ run = "scripts/release.sh sign"
 keep = ["dist/*"]
 
 [[step]]
-name = "publish"
+name = "stage"
 needs = ["mac"]
 approve = true
 heavy = false
 timeout = "15m"
-secrets = ["GITLAB_TOKEN"]
-run = "scripts/release.sh publish"
+run = "scripts/release.sh stage"

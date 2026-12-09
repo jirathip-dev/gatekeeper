@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-project=${GITLAB_PROJECT:-guyjrt%2Fgatekeeper-releases}
-api=https://gitlab.com/api/v4/projects/$project
+api=https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages/generic
+forge=$HOME/forge/releases/gatekeeper/tools
 host=aarch64-apple-darwin
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
@@ -26,11 +26,11 @@ EOF
 }
 
 published() {
-  curl -fsS -o /dev/null "$api/packages/generic/$tag/1/SHA256SUMS" 2> /dev/null
+  for p in "$api" https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic; do
+    curl -fsS -o /dev/null "$p/$tag/1/SHA256SUMS" 2> /dev/null && return 0
+  done
+  return 1
 }
-
-: "${GITLAB_TOKEN:?}"
-(umask 077 && printf 'PRIVATE-TOKEN: %s\n' "$GITLAB_TOKEN" > "$dir/auth")
 
 case "${1:-}" in
 build)
@@ -48,26 +48,30 @@ build)
     printf '%s %s %s\n' "$name" "$version" "$bin" > "dist/$tag/meta"
   done < "$dir/plan"
   ;;
-publish)
+stage)
   for d in dist/tool-*/; do
-    [ -d "$d" ] || { echo "no tool to publish"; exit 0; }
+    [ -d "$d" ] || { echo "no tool to stage"; exit 0; }
     tag=$(basename "$d")
     if published; then echo "$tag: published already, never replaced"; continue; fi
+    out=$forge/$tag
+    if [ -f "$out/SHA256SUMS" ]; then echo "$tag: staged already in $out, not replaced"; continue; fi
     read -r name version bin < "$d/meta"
     (cd "$d" && shasum -a 256 -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
-    for f in "$d"*.tar.gz "$d"SHA256SUMS; do
-      curl -fsS -o /dev/null -H @"$dir/auth" --upload-file "$f" "$api/packages/generic/$tag/1/$(basename "$f")"
-    done
+    mkdir -p "$out"
+    cp "$d"*.tar.gz "$out/"
+    cp "$d"SHA256SUMS "$out/.SHA256SUMS.part"
+    mv "$out/.SHA256SUMS.part" "$out/SHA256SUMS"
+    echo "$tag: staged in $out for the GitLab tools job"
     while read -r sum file; do
       [ "$file" = SHA256SUMS ] && continue
       target=${file#"$name-$version-"}
       echo "pin for $name.toml:"
-      printf '[asset.%s]\nurl = "%s"\nsha256 = "%s"\nbin = "%s"\n' "${target%.tar.gz}" "$api/packages/generic/$tag/1/$file" "$sum" "$bin"
+      printf '[asset.%s]\nurl = "%s"\nsha256 = "%s"\nbin = "%s"\n' "${target%.tar.gz}" "$api/$tag/1/$file" "$sum" "$bin"
     done < "$d/SHA256SUMS"
   done
   ;;
 *)
-  echo "usage: scripts/tools.sh build|publish" >&2
+  echo "usage: scripts/tools.sh build|stage" >&2
   exit 2
   ;;
 esac

@@ -226,12 +226,14 @@ fn every_pack_tool_with_a_build_recipe_pins_an_asset_for_each_build_target() {
 
 #[test]
 fn every_built_tool_downloads_only_from_the_public_gitlab_project() {
-    let gitlab =
-        "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic/tool-";
+    let gitlab = [
+        "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages/generic/tool-",
+        "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic/tool-",
+    ];
     let elsewhere: Vec<String> = built_tools()
         .iter()
         .flat_map(|(_, tool)| tool.asset.values().map(|a| a.url.clone()))
-        .filter(|url| !url.starts_with(gitlab))
+        .filter(|url| !gitlab.iter().any(|p| url.starts_with(p)))
         .collect();
     assert!(elsewhere.is_empty(), "not on GitLab: {elsewhere:#?}");
 }

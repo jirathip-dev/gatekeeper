@@ -2,8 +2,6 @@
 set -eu
 cd "$(dirname "$0")/.."
 repo=jirathip-dev/gatekeeper
-project=${GITLAB_PROJECT:-guyjrt%2Fgatekeeper-releases}
-api=https://gitlab.com/api/v4/projects/$project
 farrier_git=https://github.com/jirathip-dev/farrier
 farrier_rev=04d7a80c55bee4082cb6dd985b71db18d482158f
 triple=aarch64-apple-darwin
@@ -55,22 +53,21 @@ sign)
   minisign -S -s "$dir/release.key" -m dist/SHA256SUMS -t "$repo $tag $sha" < /dev/null
   verify
   ;;
-publish)
-  : "${GITLAB_TOKEN:?}"
-  (umask 077 && printf 'PRIVATE-TOKEN: %s\n' "$GITLAB_TOKEN" > "$dir/auth")
-  base=$api/packages/generic/gatekeeper/$version
-  if curl -fsS -o /dev/null "$base/SHA256SUMS.minisig" 2> /dev/null; then
-    echo "$tag: published already, not replaced"
+stage)
+  out=$HOME/forge/releases/gatekeeper/$tag
+  if [ -f "$out/SHA256SUMS.minisig" ]; then
+    echo "$tag: staged already in $out, not replaced"
     exit 0
   fi
   verify
-  for f in dist/SHA256SUMS dist/gatekeeper-* dist/run dist/SHA256SUMS.minisig; do
-    curl -fsS -o /dev/null -H @"$dir/auth" --upload-file "$f" "$base/$(basename "$f")"
-  done
-  echo "$tag: published at $sha to $base"
+  mkdir -p "$out"
+  cp dist/SHA256SUMS dist/gatekeeper-* dist/run "$out/"
+  cp dist/SHA256SUMS.minisig "$out/.SHA256SUMS.minisig.part"
+  mv "$out/.SHA256SUMS.minisig.part" "$out/SHA256SUMS.minisig"
+  echo "$tag: signed at $sha, staged in $out for the GitLab release job"
   ;;
 *)
-  echo "usage: scripts/release.sh build|sign|publish" >&2
+  echo "usage: scripts/release.sh build|sign|stage" >&2
   exit 2
   ;;
 esac

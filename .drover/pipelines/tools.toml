@@ -5,15 +5,13 @@ branch = ["main"]
 name = "build"
 needs = ["mac"]
 timeout = "90m"
-secrets = ["GITLAB_TOKEN"]
 run = "scripts/tools.sh build"
 keep = ["dist/**"]
 
 [[step]]
-name = "publish"
+name = "stage"
 needs = ["mac"]
 approve = true
 heavy = false
 timeout = "15m"
-secrets = ["GITLAB_TOKEN"]
-run = "scripts/tools.sh publish"
+run = "scripts/tools.sh stage"
