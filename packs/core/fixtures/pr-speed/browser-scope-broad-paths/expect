@@ -1,0 +1,1 @@
+.gatekeeper/gates/ui.toml: browser gate on the PR head has overly broad paths

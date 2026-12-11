@@ -90,9 +90,9 @@ the PR body names the head, has `## For humans`, has no "Generated with" line
 
 ## core/pr-speed
 
-the repo's PR-head gates stay fast: no cargo release build, no second toolchain, no test run on a docs change, bare npm ci in one gate at most
+the repo's PR-head gates stay fast (no cargo release build, no second toolchain, no test run on a docs change, bare npm ci in one gate at most, no coverage, no budget over 600s, at most one scoped browser smoke gate) and .drover/pipelines/ runs no code checks or tests on head/merge
 
-- fix: move release, perf, soak and second-toolchain steps to when = "nightly", drop docs/ globs from a test gate's paths, install npm once in a step cached on the lockfile hash; a gate that must keep one goes in [core.pr_speed] allow with its gate, rule and why
+- fix: move release, perf, soak, coverage, over-600s, extra browser and second-toolchain steps to when = "nightly", drop docs/ globs from a test gate's paths, scope browser paths to UI/server/web/assets, install npm once in a step cached on the lockfile hash, and move pipeline tests/lints into .gatekeeper/gates/ (.drover/pipelines/ is for release, promotion, deploy and ops only); a gate or pipeline that must keep one goes in [core.pr_speed] allow with its gate, rule and why
 - budget: 5s
 - cached: no, cache = false
 - rerun: `./.gatekeeper/run check --gate core/pr-speed`

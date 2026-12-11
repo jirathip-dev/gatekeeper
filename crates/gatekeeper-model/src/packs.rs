@@ -97,6 +97,10 @@ pub enum SpeedRule {
     Toolchain,
     DocsPaths,
     NpmCi,
+    Coverage,
+    MaxBudget,
+    BrowserScope,
+    PipelineTests,
 }
 
 impl SpeedRule {
@@ -108,6 +112,10 @@ impl SpeedRule {
             SpeedRule::Toolchain => "toolchain",
             SpeedRule::DocsPaths => "docs-paths",
             SpeedRule::NpmCi => "npm-ci",
+            SpeedRule::Coverage => "coverage",
+            SpeedRule::MaxBudget => "max-budget",
+            SpeedRule::BrowserScope => "browser-scope",
+            SpeedRule::PipelineTests => "pipeline-tests",
         }
     }
 }

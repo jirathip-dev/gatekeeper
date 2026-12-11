@@ -1,6 +1,7 @@
 about = "line coverage of the workspace's tests is not under the integration branch's"
 fix = "cover the lines the change added, or delete the dead code"
 budget_secs = 900
+when = "nightly"
 needs = ["coverage"]
 leg = "coverage"
 setup = ["rust"]

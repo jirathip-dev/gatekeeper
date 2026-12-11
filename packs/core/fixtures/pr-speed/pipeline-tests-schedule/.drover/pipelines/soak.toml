@@ -1,0 +1,5 @@
+on = ["schedule"]
+
+[[step]]
+name = "soak"
+run = "cargo test --release --locked"

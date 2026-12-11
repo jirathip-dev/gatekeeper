@@ -1,0 +1,6 @@
+on = ["merge"]
+branch = ["staging"]
+
+[[step]]
+name = "lint"
+run = "cargo clippy --workspace --locked -- -D warnings"

@@ -1,0 +1,6 @@
+on = ["merge"]
+branch = ["staging"]
+
+[[step]]
+name = "smoke"
+run = "npx playwright test"

@@ -1,0 +1,6 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[core.pr_speed]
+allow = [{ gate = "smoke", rule = "pipeline-tests", why = "post-deploy smoke runs against the live staging URL" }]

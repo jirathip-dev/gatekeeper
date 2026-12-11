@@ -137,8 +137,8 @@ impl Gate {
                 "`run` reads `CI` or `GITHUB_ACTIONS` to skip itself on a lane's host: give the gate `needs = [\"quiet-host\"]` instead, or read the host kind from `GATEKEEPER_HOST`: `lane` or `ci`",
             );
         }
-        if file.when == When::Nightly && (file.timed.is_some() || file.coverage.is_some()) {
-            return Err("a nightly gate runs soak files: give it no [timed] or [coverage]");
+        if file.when == When::Nightly && file.timed.is_some() {
+            return Err("a nightly gate runs soak files: give it no [timed]");
         }
         let steps = match (file.run, file.step) {
             (Some(run), s) if s.is_empty() => vec![Step::Run { run }],

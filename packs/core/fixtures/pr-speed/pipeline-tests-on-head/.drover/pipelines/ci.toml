@@ -1,0 +1,5 @@
+on = ["head"]
+
+[[step]]
+name = "test"
+run = "cargo test --workspace --locked"

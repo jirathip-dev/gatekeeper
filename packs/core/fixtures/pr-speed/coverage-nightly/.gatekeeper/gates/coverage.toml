@@ -1,0 +1,5 @@
+about = "coverage gate"
+fix = "none"
+budget_secs = 900
+when = "nightly"
+run = "cargo llvm-cov --workspace"

@@ -1,0 +1,5 @@
+about = "soak gate"
+fix = "none"
+budget_secs = 1800
+when = "nightly"
+run = "cargo nextest run --workspace"

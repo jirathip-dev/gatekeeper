@@ -1,0 +1,6 @@
+on = ["merge"]
+branch = ["main"]
+
+[[step]]
+name = "build"
+run = "cargo build --release --locked"

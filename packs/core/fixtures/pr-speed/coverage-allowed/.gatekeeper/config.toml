@@ -1,0 +1,6 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[core.pr_speed]
+allow = [{ gate = "coverage", rule = "coverage", why = "tiny crate whose coverage runs in 5s" }]

@@ -1,0 +1,6 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[core.pr_speed]
+allow = [{ gate = "slow", rule = "max-budget", why = "monolithic migration check pending sharding" }]

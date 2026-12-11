@@ -1,0 +1,5 @@
+about = "webkit smoke gate"
+fix = "none"
+budget_secs = 300
+paths = ["web/**", "assets/**", "crates/server/**"]
+run = "scripts/webkit.sh cargo nextest run --test ui"

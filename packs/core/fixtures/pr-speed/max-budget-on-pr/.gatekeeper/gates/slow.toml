@@ -1,0 +1,4 @@
+about = "slow gate"
+fix = "none"
+budget_secs = 900
+run = "cargo nextest run --workspace"

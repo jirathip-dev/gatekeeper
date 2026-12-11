@@ -1,0 +1,6 @@
+about = "chrome full gate"
+fix = "none"
+budget_secs = 600
+when = "nightly"
+paths = ["crates/**", "web/**"]
+run = "scripts/chrome.sh cargo nextest run --test ui"

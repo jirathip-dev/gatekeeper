@@ -43,7 +43,7 @@ impl Runs {
     }
 }
 
-fn script<'a>(root: &Path, words: &[&'a str]) -> Option<(&'a str, String)> {
+pub(crate) fn script<'a>(root: &Path, words: &[&'a str]) -> Option<(&'a str, String)> {
     let mut rest = words.iter().skip_while(|w| w.contains('='));
     let first = rest.next()?;
     let path = match *first {

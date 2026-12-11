@@ -1,0 +1,1 @@
+.drover/pipelines/ci.toml: pipeline runs `cargo test` on head/merge

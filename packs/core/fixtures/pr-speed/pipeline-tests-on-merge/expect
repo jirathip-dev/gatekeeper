@@ -1,0 +1,1 @@
+.drover/pipelines/api.toml: pipeline runs `cargo clippy` on head/merge

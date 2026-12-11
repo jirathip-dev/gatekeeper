@@ -1,0 +1,6 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[core.pr_speed]
+allow = [{ gate = "chrome", rule = "browser-scope", why = "Chrome and WebKit cover distinct engines on every PR" }]

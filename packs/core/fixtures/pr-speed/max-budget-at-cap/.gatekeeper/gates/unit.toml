@@ -1,0 +1,4 @@
+about = "unit gate"
+fix = "none"
+budget_secs = 600
+run = "cargo nextest run --workspace"

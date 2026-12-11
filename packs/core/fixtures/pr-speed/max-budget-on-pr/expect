@@ -1,0 +1,1 @@
+.gatekeeper/gates/slow.toml: budget_secs is 900s, over the 600s PR-head cap
