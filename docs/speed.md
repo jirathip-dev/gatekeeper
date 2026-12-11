@@ -39,3 +39,9 @@ PR body, keeps files, or has a `run` step with no `setup` or `versions`.
 earlier run's output); a cold `--ci` run and a lane mark it `slow` and it passes. An over-budget fail prints the
 budget and the `[budgets]` key to raise, never the gate's fix line. A repo may override one in `[budgets]`
 (`"rust/clippy" = 240`).
+
+**Three-tier split (PR vs cloud nightly vs release).** Keep `.gatekeeper/gates/` strictly for code verification and separate fast PR feedback from heavy suites:
+
+- **PR gates (`core/pr-speed`).** Every default PR gate must stay within its PR speed budget so PR checks finish in minutes on a single host. Use `[scope]`, `[select]`, and `[cache]` to keep touched-package unit tests fast without dropping PR test coverage.
+- **Nightly gates (`when = "nightly"`).** Move full-matrix test runs, coverage (`llvm-cov`), soak/fuzz/sim suites, perf benchmarks, and multi-browser audits to `when = "nightly"` and run them on scheduled cloud CI (`check --ci --nightly`).
+- **Release and deploy.** Keep packaging, publishing, promotion, and deploy steps out of `.gatekeeper/gates/`; gate promotions on a green nightly rather than slowing down every PR.
