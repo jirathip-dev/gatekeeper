@@ -48,3 +48,7 @@ skill = ["skill/gatekeeper/SKILL.md", "skill/gatekeeper/packs/*.md"]
 
 [off]
 "core/actionlint" = "no .github/workflows: gatekeeper's CI and releases run as drover pipelines (#300)"
+
+[scope]
+graphs = ["cargo"]
+ignore = ["docs/**", "**/*.md"]
