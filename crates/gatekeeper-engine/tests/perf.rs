@@ -1,7 +1,9 @@
 use gatekeeper_engine::cache::{self, Ident, Results};
 use gatekeeper_engine::run::{self, RunCtx};
 use gatekeeper_engine::{packs, plan};
-use gatekeeper_model::{CacheConfig, Config, Filter, Graph, Host, Outcome, Report, Step, Tier};
+use gatekeeper_model::{
+    CacheConfig, Config, Filter, Graph, Host, Outcome, Report, Step, Tier, When,
+};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,8 +94,10 @@ fn check(root: &Path, cached: bool) -> (Duration, Report, usize) {
     .expect("config");
     let start = Instant::now();
     let mut gates = packs::configured(&config, root).expect("gates");
+    gates.retain(|g| g.when == When::Always);
     for gate in &mut gates {
         gate.steps = vec![Step::Run { run: "true".into() }];
+        gate.timed = None;
         gate.versions = vec!["echo 1".into()];
         gate.cache = true;
     }
