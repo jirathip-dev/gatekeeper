@@ -44,6 +44,12 @@ fn decide(gate: &Gate, host: Host, cx: &Scoped, projects: &[String]) -> Decision
         (When::Always, When::Nightly) => return Decision::Skip(Skip::NotNightly),
         _ => {}
     }
+    if let Some(day) = gate.weekday
+        && filter.gate.is_none()
+        && filter.today.is_some_and(|t| t.weekday() != day)
+    {
+        return Decision::Skip(Skip::NotItsDay(day));
+    }
     if ignored_only(gate, cx) {
         return Decision::Skip(Skip::IgnoredOnly);
     }

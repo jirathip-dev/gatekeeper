@@ -98,6 +98,7 @@ impl Args {
             } else {
                 When::Always
             },
+            today: Some(read_facts()?.today),
         })
     }
 
@@ -141,9 +142,13 @@ fn var(name: &str) -> String {
 
 /// What the process environment says, read once, and the checked-out branch from git.
 pub fn facts(root: &Path) -> Result<Facts, Error> {
-    let mut facts = Facts::read(&|name| env::var(name).ok(), SystemTime::now()).map_err(Error)?;
+    let mut facts = read_facts()?;
     facts.head_ref = gatekeeper_engine::run::head_ref(root);
     Ok(facts)
+}
+
+fn read_facts() -> Result<Facts, Error> {
+    Facts::read(&|name| env::var(name).ok(), SystemTime::now()).map_err(Error)
 }
 
 /// When the job started: `GATEKEEPER_JOB_START`, epoch seconds, stamped by the job's first step or the wrapper.

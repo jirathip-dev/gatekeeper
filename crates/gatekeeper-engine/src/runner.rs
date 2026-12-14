@@ -1,8 +1,9 @@
 use crate::{Error, Result};
 use std::fs::File;
 use std::io::Write as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -34,21 +35,57 @@ pub fn logged(
         .stderr(err)
         .spawn()
         .map_err(|e| Error(format!("{}: {e}", program.display())))?;
+    let ended = until(&mut child, deadline)?;
+    if ended == Ended::Timeout {
+        child.kill().map_err(|e| Error(e.to_string()))?;
+        child.wait().map_err(|e| Error(e.to_string()))?;
+        writeln!(log, "killed: over five times the budget").map_err(|e| Error(e.to_string()))?;
+    }
+    Ok(ended)
+}
+
+fn until(child: &mut Child, deadline: Instant) -> Result<Ended> {
     let mut pause = Duration::from_millis(1);
     loop {
         if let Some(status) = child.try_wait().map_err(|e| Error(e.to_string()))? {
             return Ok(Ended::Exit(status.code().unwrap_or(-1)));
         }
         if Instant::now() >= deadline {
-            child.kill().map_err(|e| Error(e.to_string()))?;
-            child.wait().map_err(|e| Error(e.to_string()))?;
-            writeln!(log, "killed: over five times the budget")
-                .map_err(|e| Error(e.to_string()))?;
             return Ok(Ended::Timeout);
         }
         sleep(pause);
         pause = (pause * 2).min(Duration::from_millis(50));
     }
+}
+
+pub(crate) fn capped(
+    (program, args): (&str, &[String]),
+    (cwd, env): (&Path, &[(String, String)]),
+    log: &Path,
+    deadline: Instant,
+) -> Result<Ended> {
+    let out = File::create(log).map_err(|e| Error::at(log, e))?;
+    let err = out.try_clone().map_err(|e| Error::at(log, e))?;
+    let mut child = Command::new(program)
+        .args(args)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .current_dir(cwd)
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(err)
+        .spawn()
+        .map_err(|e| Error(format!("{program}: {e}")))?;
+    let ended = until(&mut child, deadline)?;
+    if ended == Ended::Timeout {
+        let group = format!("-{}", child.id());
+        Command::new("kill")
+            .args(["-KILL", "--", &group])
+            .status()
+            .map_err(|e| Error(format!("kill {group}: {e}")))?;
+        child.wait().map_err(|e| Error(e.to_string()))?;
+    }
+    Ok(ended)
 }
 
 /// `sh -c line sh args…` in `cwd`, logged: `"$@"` in the line is `args`, one argument each.

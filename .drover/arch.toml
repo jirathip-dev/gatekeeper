@@ -214,3 +214,13 @@ pattern = "CheckCx {"
 paths = ["crates/gatekeeper-engine/src/**"]
 except = ["crates/gatekeeper-engine/src/run/cx.rs"]
 reason = "RunCtx::check builds a check's context; a second place repeats every field"
+
+[[ban]]
+pattern = "runner::"
+paths = ["crates/gatekeeper-engine/src/check/mutants/**"]
+reason = "the survivor keys are pure: cargo-mutants' lines in, keys out; check/mutants.rs runs the tool"
+
+[[ban]]
+pattern = "fs::"
+paths = ["crates/gatekeeper-engine/src/check/mutants/**"]
+reason = "the survivor keys are pure: cargo-mutants' lines in, keys out; check/mutants.rs reads its files"

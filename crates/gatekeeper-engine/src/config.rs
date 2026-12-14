@@ -69,6 +69,12 @@ fn rust(config: &Config) -> Result<()> {
     if config.rust.fuzz.as_ref().is_some_and(|f| f.cap_secs.0 == 0) {
         return Err(Error(format!("{PATH}: [rust.fuzz] cap_secs is at least 1")));
     }
+    let mutants = config.rust.mutants.as_ref();
+    if mutants.is_some_and(|m| m.paths.is_empty() || m.cap_secs.0 == 0) {
+        return Err(Error(format!(
+            "{PATH}: [rust.mutants] names its paths, and cap_secs is at least 1"
+        )));
+    }
     match &config.rust.proptest {
         Some(p) if p.paths.is_empty() || p.cases == 0 || p.nightly_cases == 0 => {
             Err(Error(format!(

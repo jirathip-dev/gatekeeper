@@ -1,0 +1,7 @@
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.mutants]
+paths = ["src/**"]
+cap_secs = 2

@@ -1,7 +1,8 @@
 use gatekeeper_engine::run::{self, RunCtx};
 use gatekeeper_engine::{ci, config, plan};
 use gatekeeper_model::{
-    Change, ChangeKind, Config, Decision, Filter, Host, Skip, Trigger, When, job_label,
+    Change, ChangeKind, Config, Date, Decision, Filter, GateId, Host, Skip, Trigger, Weekday, When,
+    job_label,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -169,4 +170,63 @@ fn a_proptest_table_without_paths_is_refused() {
     fs::write(root.join(config::PATH), text).expect("config");
     let err = config::load(&root).expect_err("refused").to_string();
     assert!(err.contains("[rust.proptest] names its paths"), "{err}");
+}
+
+fn mutants_decision(name: &str, when: When, day: &str, gate: Option<&str>) -> Decision {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("plan-mutants")
+        .join(name);
+    fs::create_dir_all(root.join(".gatekeeper")).expect("dir");
+    let on = "[rust.mutants]\npaths = [\"src/**\"]\n";
+    fs::write(root.join(config::PATH), format!("{RUST}{on}")).expect("config");
+    let config = config::load(&root).expect("load");
+    let filter = Filter {
+        when,
+        today: Some(day.parse().expect("day")),
+        gate: gate.map(|g| GateId::try_from(g.to_owned()).expect("id")),
+        ..Filter::default()
+    };
+    let plan = plan::repo(&config, &root, &|_| Host::Lane, &filter).expect("plan");
+    let mut planned = plan.jobs.iter().flat_map(|j| &j.gates);
+    let ours = planned.find(|p| p.gate.id.to_string() == "rust/mutants");
+    ours.expect("rust/mutants planned").decision.clone()
+}
+
+#[test]
+fn the_weekly_mutants_gate_runs_on_sunday_nightlies_or_when_named() {
+    let sunday: Date = "2026-12-13".parse().expect("day");
+    assert_eq!(sunday.weekday(), Weekday::Sunday);
+    assert_eq!(sunday.plus(1).weekday(), Weekday::Monday);
+    let run = |name, when, day, gate| mutants_decision(name, when, day, gate);
+    assert_eq!(
+        run("sunday", When::Nightly, "2026-12-13", None),
+        Decision::Run
+    );
+    assert_eq!(
+        run("monday", When::Nightly, "2026-12-14", None),
+        Decision::Skip(Skip::NotItsDay(Weekday::Sunday))
+    );
+    let named = run("named", When::Nightly, "2026-12-14", Some("rust/mutants"));
+    assert_eq!(named, Decision::Run);
+    assert_eq!(
+        run("pr", When::Always, "2026-12-13", None),
+        Decision::Skip(Skip::Nightly)
+    );
+}
+
+#[test]
+fn a_weekday_on_a_gate_that_is_not_nightly_is_refused() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plan-mutants/weekday-always");
+    fs::create_dir_all(root.join(".gatekeeper/gates")).expect("dir");
+    let config = "packs = []\nintegration = \"main\"\npin = \"checkout\"\n";
+    fs::write(root.join(config::PATH), config).expect("config");
+    let gate =
+        "about = \"a\"\nfix = \"f\"\nbudget_secs = 5\nweekday = \"sunday\"\nrun = \"true\"\n";
+    fs::write(root.join(".gatekeeper/gates/weekly.toml"), gate).expect("gate");
+    let config = config::load(&root).expect("load");
+    let err = plan::repo(&config, &root, &|_| Host::Lane, &Filter::default()).expect_err("refused");
+    assert!(
+        err.to_string().contains("`weekday` narrows a nightly gate"),
+        "{err}"
+    );
 }

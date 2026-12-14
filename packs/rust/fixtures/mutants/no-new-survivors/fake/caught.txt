@@ -1,0 +1,1 @@
+src/lib.rs:8:5: replace mul -> u32 with 1

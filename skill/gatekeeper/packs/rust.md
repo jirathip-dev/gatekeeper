@@ -101,6 +101,20 @@ nightly only, off until the repo's config has [rust.fuzz]: every committed crash
 - rerun: `./.gatekeeper/run check --gate rust/fuzz`
 - what a failure looks like: [rust-fuzz](../examples/rust-fuzz.md)
 
+## rust/mutants
+
+weekly, off until the repo's config has [rust.mutants]: cargo-mutants on its paths, capped at cap_secs (default 2700); a surviving mutant not in .gatekeeper/baseline/rust-mutants.txt is red, and a listed one tests now kill is red until its line goes
+
+1. Turn it on in `.gatekeeper/config.toml` with `[rust.mutants]`: `paths` (globs from the repo root, each passed to cargo-mutants as `--file`) and optional `cap_secs` (default 2700; a cap over the gate's 3600 s budget needs `[budgets] "rust/mutants"`); it runs in `check --nightly` on Sundays only, or any day with `check --nightly --gate rust/mutants`; at the cap the run is killed with all its cargo children and is red, and an unfinished run never judges or shrinks the list.
+2. The gate installs nothing: the host's owner runs `cargo install cargo-mutants --locked --version 27.1.0` (the pinned version: mutant names come from it); a missing or other version is a finding naming that command.
+3. List today's survivors once with `./.gatekeeper/run baseline rust/mutants` in the PR that moves the pin; each line is `file: mutant` without its line and column, twins numbered `#2`, `#3`; from then the list only shrinks: delete a line a test now kills, or rerun `baseline rust/mutants`.
+
+- fix: a new survivor names code no test checks: add a test that fails under that mutant; a stale line goes from .gatekeeper/baseline/rust-mutants.txt (delete it, or ./.gatekeeper/run baseline rust/mutants); a missing tool is installed on the host by its owner with the command the log names, never by the gate
+- budget: 3600s
+- cached: yes
+- rerun: `./.gatekeeper/run check --gate rust/mutants`
+- what a failure looks like: [rust-mutants](../examples/rust-mutants.md)
+
 ## rust/proptest-nightly
 
 rust/proptest's property tests in check --ci --nightly with [rust.proptest] nightly_cases new cases (default 10000), the same fixed seed, each committed .proptest-regressions file replayed first; on in a repo with [rust.proptest]

@@ -157,3 +157,31 @@ fn the_rust_fuzz_gate_passes_every_case_and_keeps_tonights_new_crash() {
     let kept = case.join("target/gatekeeper/files/fuzz-crashes/target/fuzz-crashes/beta/crash-1");
     assert_eq!(fs::read_to_string(kept).expect("kept input"), "crash\n");
 }
+
+#[test]
+fn the_rust_mutants_gate_passes_every_case_and_leaves_no_child_at_the_cap() {
+    let (out, bench) = out("selftest-mutants");
+    let config = toml::from_str("packs = [\"rust\"]\nintegration = \"main\"\npin = \"checkout\"\n");
+    fs::create_dir_all(&out).expect("out");
+    let gates =
+        gatekeeper_engine::packs::configured(&config.expect("config"), &out).expect("gates");
+    let mutants = gates
+        .iter()
+        .find(|g| g.id.name() == "mutants")
+        .expect("rust/mutants");
+    let result = selftest::gate(mutants, &out, &bench).expect("selftest");
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    assert_eq!(result.cases, 10);
+    let pid = out.join("rust/mutants/cap-reached/mutants-child.pid");
+    let pid = fs::read_to_string(pid).expect("the fake started its child");
+    let ps = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid.trim()])
+        .output()
+        .expect("ps");
+    let stat = String::from_utf8_lossy(&ps.stdout);
+    assert!(
+        stat.trim().is_empty() || stat.trim().starts_with('Z'),
+        "the cargo child {} outlived the gate: {stat}",
+        pid.trim()
+    );
+}

@@ -1,4 +1,4 @@
-use crate::{Coverage, GateId, Glob, Secs, Select, Shards, Timed, When};
+use crate::{Coverage, GateId, Glob, Secs, Select, Shards, Timed, Weekday, When};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -54,6 +54,8 @@ pub struct GateFile {
     #[serde(default)]
     pub when: When,
     #[serde(default)]
+    pub weekday: Option<Weekday>,
+    #[serde(default)]
     pub law: Option<Law>,
 }
 
@@ -102,6 +104,8 @@ pub struct Gate {
     #[serde(default)]
     pub when: When,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekday: Option<Weekday>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub law: Option<Law>,
 }
 
@@ -137,9 +141,7 @@ impl Gate {
                 "`run` reads `CI` or `GITHUB_ACTIONS` to skip itself on a lane's host: give the gate `needs = [\"quiet-host\"]` instead, or read the host kind from `GATEKEEPER_HOST`: `lane` or `ci`",
             );
         }
-        if file.when == When::Nightly && file.timed.is_some() {
-            return Err("a nightly gate runs soak files: give it no [timed]");
-        }
+        when_refusal(&file)?;
         let steps = match (file.run, file.step) {
             (Some(run), s) if s.is_empty() => vec![Step::Run { run }],
             (None, s) if !s.is_empty() => s,
@@ -170,6 +172,7 @@ impl Gate {
             coverage: file.coverage,
             timed: file.timed,
             when: file.when,
+            weekday: file.weekday,
             law: file.law,
         })
     }
@@ -183,6 +186,16 @@ fn reads_ci(run: &str) -> bool {
             !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
         })
     })
+}
+
+fn when_refusal(file: &GateFile) -> Result<(), &'static str> {
+    if file.when == When::Nightly && file.timed.is_some() {
+        return Err("a nightly gate runs soak files: give it no [timed]");
+    }
+    if file.weekday.is_some() && file.when != When::Nightly {
+        return Err("`weekday` narrows a nightly gate: give it `when = \"nightly\"`");
+    }
+    Ok(())
 }
 
 fn select_refusal(file: &GateFile) -> Result<(), &'static str> {

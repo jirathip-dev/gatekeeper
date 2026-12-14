@@ -14,6 +14,7 @@ mod check_kani;
 mod check_kept;
 mod check_law;
 mod check_legs;
+mod check_mutants;
 mod check_off;
 mod check_pr_speed;
 mod check_projects;

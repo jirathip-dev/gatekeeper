@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+if [ "${1:-}" != mutants ] || [ "${FAKE_MISSING:-}" = cargo-mutants ]; then
+    echo "error: no such command: \`${1:-}\`" >&2
+    exit 101
+fi
+shift
+[ "${1:-}" = --version ] && { echo "cargo-mutants ${FAKE_VERSION:-27.1.0}"; exit 0; }
+out="" files="" shuffle=yes
+while [ $# -gt 0 ]; do
+    case $1 in
+    --no-shuffle) shuffle=no ;;
+    --output) out=$2; shift ;;
+    --file) files="$files $2"; shift ;;
+    *) echo "fake: unknown argument $1" >&2; exit 1 ;;
+    esac
+    shift
+done
+if [ -z "$out" ] || [ -z "$files" ] || [ "$shuffle" = yes ]; then
+    echo "fake: wanted --no-shuffle, --output and --file" >&2
+    exit 1
+fi
+lists=$out/mutants.out
+mkdir -p "$lists"
+for f in caught missed timeout unviable; do : > "$lists/$f.txt"; done
+if [ -d fake ]; then cp fake/*.txt "$lists/"; fi
+if [ "${FAKE_SLOW:-}" = 1 ]; then
+    sleep 60 &
+    echo $! > mutants-child.pid
+    wait
+fi
+if [ -n "${FAKE_EXIT:-}" ]; then
+    echo "fake: exit $FAKE_EXIT" >&2
+    exit "$FAKE_EXIT"
+fi
+if [ -s "$lists/missed.txt" ]; then exit 2; fi
+exit 0

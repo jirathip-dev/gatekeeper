@@ -1,0 +1,2 @@
+src/a:b.rs: replace == with != in eat
+src/lib.rs: replace add -> u32 with 0

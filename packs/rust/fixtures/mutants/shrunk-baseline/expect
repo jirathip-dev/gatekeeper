@@ -1,0 +1,1 @@
+stale: shrink the baseline (./.gatekeeper/run baseline rust/mutants): src/lib.rs: replace + with - in add

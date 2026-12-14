@@ -113,8 +113,11 @@ pub fn write(gate: &Gate, cx: &RunCtx) -> Result<Written> {
         }
         None => now(checks, cx, &scratch),
     };
-    let root = &cx.root;
-    let path = path(root, &gate.id);
+    shrink(&cx.root, &gate.id, now)
+}
+
+pub(crate) fn shrink(root: &Path, id: &GateId, now: BTreeSet<String>) -> Result<Written> {
+    let path = path(root, id);
     let (keep, unlisted): (BTreeSet<String>, Vec<String>) = match read(&path)? {
         None => (now, Vec::new()),
         Some(old) => (

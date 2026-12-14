@@ -1,6 +1,6 @@
 use crate::{
-    Affected, Capability, Gate, GateId, PackId, Platform, Shard, Toolchain, Trigger, When,
-    Workspace,
+    Affected, Capability, Date, Gate, GateId, PackId, Platform, Shard, Toolchain, Trigger, Weekday,
+    When, Workspace,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -15,6 +15,8 @@ pub struct Filter {
     pub shard: Option<Shard>,
     pub trigger: Trigger,
     pub when: When,
+    /// The run's day, which a gate's `weekday` reads; `None` runs it any day.
+    pub today: Option<Date>,
 }
 
 #[derive(Debug, Serialize)]
@@ -85,6 +87,7 @@ pub enum Skip {
     Nightly,
     NotNightly,
     IgnoredOnly,
+    NotItsDay(Weekday),
 }
 
 impl fmt::Display for Skip {
@@ -98,6 +101,12 @@ impl fmt::Display for Skip {
             Skip::Nightly => f.write_str("a nightly gate: it runs with `check --nightly`"),
             Skip::NotNightly => f.write_str("a `--nightly` run runs nightly gates only"),
             Skip::IgnoredOnly => f.write_str("every changed file matches [scope] ignore"),
+            Skip::NotItsDay(day) => {
+                write!(
+                    f,
+                    "a weekly gate: it runs on {day} (or name it with --gate)"
+                )
+            }
         }
     }
 }

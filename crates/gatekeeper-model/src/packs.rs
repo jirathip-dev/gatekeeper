@@ -15,6 +15,7 @@ pub struct RustPack {
     pub full_dev_debug: Option<String>,
     pub proptest: Option<Proptest>,
     pub fuzz: Option<RustFuzz>,
+    pub mutants: Option<RustMutants>,
 }
 
 /// `[rust.proptest]`: the paths whose change runs the PR tier's property tests, and each tier's case cap.
@@ -66,6 +67,19 @@ fn five_minutes() -> Secs {
     Secs(300)
 }
 
+/// `[rust.mutants]`: turns the weekly cargo-mutants recipe on; absent, `rust/mutants` is off.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RustMutants {
+    pub paths: Vec<Glob>,
+    #[serde(default = "forty_five_minutes")]
+    pub cap_secs: Secs,
+}
+
+fn forty_five_minutes() -> Secs {
+    Secs(2700)
+}
+
 fn reason<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let why = String::deserialize(d)?;
     if why.trim().is_empty() {
@@ -85,6 +99,7 @@ impl Default for RustPack {
             full_dev_debug: None,
             proptest: None,
             fuzz: None,
+            mutants: None,
         }
     }
 }

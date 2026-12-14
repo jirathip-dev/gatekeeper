@@ -1,0 +1,2 @@
+src/lib.rs:52:9: replace == with != in eat
+src/lib.rs:41:17: replace == with != in eat

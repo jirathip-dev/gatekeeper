@@ -12,6 +12,7 @@ pub mod hygiene;
 pub mod knip;
 pub mod lint_floor;
 pub mod machete;
+pub mod mutants;
 pub mod oxlint;
 pub mod oxlint_complexity;
 pub mod pin;
@@ -47,6 +48,7 @@ pub const NAMES: &[&str] = &[
     "knip",
     "lint-floor",
     "machete",
+    "mutants",
     "oxlint",
     "oxlint-complexity",
     "pin",
@@ -80,6 +82,7 @@ pub fn run(name: &str, cx: &CheckCx) -> Result<Vec<String>> {
         "knip" => knip::run(cx),
         "lint-floor" => lint_floor::run(cx),
         "machete" => machete::run(cx),
+        "mutants" => mutants::run(cx),
         "oxlint" => oxlint::run(cx),
         "oxlint-complexity" => oxlint_complexity::run(cx),
         "pin" => pin::run(cx),
@@ -104,6 +107,7 @@ pub fn baseline(name: &str, cx: &CheckCx) -> Option<Result<Written>> {
         "arch" => Some(arch::baseline(cx)),
         "build-shape" => Some(build_shape::baseline(cx)),
         "duplication" => Some(duplication::baseline(cx)),
+        "mutants" => Some(mutants::baseline(cx)),
         "surface" => Some(surface::baseline(cx)),
         "test-health" => Some(test_health::baseline(cx)),
         _ => None,

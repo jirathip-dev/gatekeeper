@@ -1,0 +1,2 @@
+src/lib.rs:3:5: replace add -> u32 with 0
+src/lib.rs:9:11: replace < with <= in eat
