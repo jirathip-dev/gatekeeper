@@ -47,9 +47,6 @@ pub fn load(root: &Path) -> Result<Config> {
     if config.tests.budget_secs.0 == 0 {
         return Err(Error(format!("{PATH}: [tests] budget_secs is at least 1")));
     }
-    if config.rust.fuzz.as_ref().is_some_and(|f| f.cap_secs.0 == 0) {
-        return Err(Error(format!("{PATH}: [rust.fuzz] cap_secs is at least 1")));
-    }
     let outside = |g: &&Glob| {
         let g = g.to_string();
         let rust = Path::new(&g).extension().is_some_and(|x| x == "rs");
@@ -61,10 +58,25 @@ pub fn load(root: &Path) -> Result<Config> {
         )));
     }
     surface(&config)?;
+    rust(&config)?;
     if let Some(name) = config.tools.keys().find(|t| packs::tool_file(t).is_none()) {
         return Err(Error(format!("{PATH}: [tools] {name} is no pinned tool")));
     }
     Ok(config)
+}
+
+fn rust(config: &Config) -> Result<()> {
+    if config.rust.fuzz.as_ref().is_some_and(|f| f.cap_secs.0 == 0) {
+        return Err(Error(format!("{PATH}: [rust.fuzz] cap_secs is at least 1")));
+    }
+    match &config.rust.proptest {
+        Some(p) if p.paths.is_empty() || p.cases == 0 || p.nightly_cases == 0 => {
+            Err(Error(format!(
+                "{PATH}: [rust.proptest] names its paths, and cases and nightly_cases are at least 1"
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn surface(config: &Config) -> Result<()> {

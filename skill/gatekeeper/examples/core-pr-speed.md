@@ -471,6 +471,23 @@ run = "cargo test --release --locked"
 
 The gate passes.
 
+## proptest-recipe-on
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core", "rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.proptest]
+paths = ["crates/**"]
+cases = 128
+nightly_cases = 20000
+```
+
+The gate passes.
+
 ## release-allowed
 
 Writes `.gatekeeper/config.toml`:

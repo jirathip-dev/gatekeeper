@@ -1,4 +1,4 @@
-use crate::{Excuses, Secs};
+use crate::{Excuses, Glob, Secs};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
@@ -13,7 +13,37 @@ pub struct RustPack {
     pub machete_ignored: Excuses,
     #[serde(deserialize_with = "reason")]
     pub full_dev_debug: Option<String>,
+    pub proptest: Option<Proptest>,
     pub fuzz: Option<RustFuzz>,
+}
+
+/// `[rust.proptest]`: the paths whose change runs the PR tier's property tests, and each tier's case cap.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proptest {
+    pub paths: Vec<Glob>,
+    #[serde(default = "pr_cases")]
+    pub cases: u32,
+    #[serde(default = "nightly_cases")]
+    pub nightly_cases: u32,
+}
+
+impl Default for Proptest {
+    fn default() -> Self {
+        Proptest {
+            paths: Vec::new(),
+            cases: pr_cases(),
+            nightly_cases: nightly_cases(),
+        }
+    }
+}
+
+fn pr_cases() -> u32 {
+    256
+}
+
+fn nightly_cases() -> u32 {
+    10_000
 }
 
 /// `[rust.fuzz]`: turns the nightly cargo-fuzz recipe on; absent, `rust/fuzz` is off.
@@ -53,6 +83,7 @@ impl Default for RustPack {
             own_process: Excuses::default(),
             machete_ignored: Excuses::default(),
             full_dev_debug: None,
+            proptest: None,
             fuzz: None,
         }
     }

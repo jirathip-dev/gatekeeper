@@ -101,6 +101,31 @@ nightly only, off until the repo's config has [rust.fuzz]: every committed crash
 - rerun: `./.gatekeeper/run check --gate rust/fuzz`
 - what a failure looks like: [rust-fuzz](../examples/rust-fuzz.md)
 
+## rust/proptest-nightly
+
+rust/proptest's property tests in check --ci --nightly with [rust.proptest] nightly_cases new cases (default 10000), the same fixed seed, each committed .proptest-regressions file replayed first; on in a repo with [rust.proptest]
+
+- fix: fix the code or the property the log names; a failure found on new cases is saved in a .proptest-regressions file beside its test: commit it, so every run replays it first
+- budget: 1800s
+- cached: yes
+- rerun: `./.gatekeeper/run check --gate rust/proptest-nightly`
+- what a failure looks like: [rust-proptest-nightly](../examples/rust-proptest-nightly.md)
+
+## rust/proptest
+
+the property tests (test names holding prop) on cargo nextest with a fixed seed: each committed .proptest-regressions file replayed first, then [rust.proptest] cases new cases (default 256); on in a repo with [rust.proptest], run when a change touches its paths
+
+1. Turned on by `[rust.proptest]` in `.gatekeeper/config.toml`: `paths` (the files whose change runs this gate, e.g. `paths = ["crates/core/**"]`), optional `cases` (default 256) and `nightly_cases` (rust/proptest-nightly, default 10000); without the table neither gate runs.
+2. The setup PR: that table, proptest as a dev-dependency of each crate with properties (`proptest = "1"`), each property's test name holding `prop` (`fn prop_round_trips`, or a `mod props`), and the gatekeeper pin bumped to a release with this gate.
+3. Both tiers seed proptest with `PROPTEST_RNG_SEED=0`, the same cases each run, and replay each committed `.proptest-regressions` file first (`PROPTEST_CASES=0`): a failing replay fails the gate before any new case runs.
+4. Nothing to install on the host: proptest builds as a dev-dependency and cargo-nextest is a pinned tool.
+
+- fix: fix the code or the property the log names; a failure found on new cases is saved in a .proptest-regressions file beside its test: commit it, so every run replays it first
+- budget: 120s
+- cached: yes
+- rerun: `./.gatekeeper/run check --gate rust/proptest`
+- what a failure looks like: [rust-proptest](../examples/rust-proptest.md)
+
 ## rust/test-runner
 
 the tests run on cargo nextest run, never plain cargo test, in a gate's run line or a repo script it calls (one level deep, named script:line), and a crate whose doc comments hold a Rust code block has a gate running cargo test --doc

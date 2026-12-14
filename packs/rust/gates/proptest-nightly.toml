@@ -1,0 +1,11 @@
+about = "rust/proptest's property tests in check --ci --nightly with [rust.proptest] nightly_cases new cases (default 10000), the same fixed seed, each committed .proptest-regressions file replayed first; on in a repo with [rust.proptest]"
+fix = "fix the code or the property the log names; a failure found on new cases is saved in a .proptest-regressions file beside its test: commit it, so every run replays it first"
+budget_secs = 1800
+when = "nightly"
+setup = ["rust"]
+
+[[step]]
+run = "PROPTEST_CASES=0 PROPTEST_RNG_SEED=0 {tool:cargo-nextest} nextest run --workspace --all-features --locked --no-tests=pass -E 'test(/prop/)' || { echo 'rust/proptest-nightly: a committed regression failed on replay'; exit 1; }"
+
+[[step]]
+run = "PROPTEST_CASES={proptest-nightly-cases} PROPTEST_RNG_SEED=0 {tool:cargo-nextest} nextest run --workspace --all-features --locked --no-tests=pass -E 'test(/prop/)'"

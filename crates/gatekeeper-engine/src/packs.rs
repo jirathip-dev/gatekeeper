@@ -171,17 +171,30 @@ pub fn configured(config: &Config, root: &Path) -> Result<Vec<Gate>> {
             "`local` is not a pack to list: .gatekeeper/gates/ is always read".into(),
         ));
     }
-    configured_packs(config.packs.iter().copied(), root)
+    configured_packs(config.packs.iter().copied(), config, root)
+}
+
+const PROPTEST: [&str; 2] = ["proptest", "proptest-nightly"];
+
+fn proptest(mut gate: Gate, config: &Config) -> Option<Gate> {
+    if gate.id.pack != PackId::Rust || !PROPTEST.contains(&gate.id.name()) {
+        return Some(gate);
+    }
+    gate.paths.clone_from(&config.rust.proptest.as_ref()?.paths);
+    Some(gate)
 }
 
 pub(crate) fn configured_packs(
     packs: impl IntoIterator<Item = PackId>,
+    config: &Config,
     root: &Path,
 ) -> Result<Vec<Gate>> {
     let local = local_gates(root)?;
     let mut gates = Vec::new();
     for pack in packs {
-        let own = pack_gates(pack)?.into_iter();
+        let own = pack_gates(pack)?
+            .into_iter()
+            .filter_map(|g| proptest(g, config));
         gates.extend(own.filter(|g| !local.iter().any(|l| l.id.name() == g.id.name())));
     }
     gates.extend(local);

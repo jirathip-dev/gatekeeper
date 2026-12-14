@@ -1,0 +1,16 @@
+about = "the property tests (test names holding prop) on cargo nextest with a fixed seed: each committed .proptest-regressions file replayed first, then [rust.proptest] cases new cases (default 256); on in a repo with [rust.proptest], run when a change touches its paths"
+fix = "fix the code or the property the log names; a failure found on new cases is saved in a .proptest-regressions file beside its test: commit it, so every run replays it first"
+budget_secs = 120
+rule = [
+    "Turned on by `[rust.proptest]` in `.gatekeeper/config.toml`: `paths` (the files whose change runs this gate, e.g. `paths = [\"crates/core/**\"]`), optional `cases` (default 256) and `nightly_cases` (rust/proptest-nightly, default 10000); without the table neither gate runs.",
+    "The setup PR: that table, proptest as a dev-dependency of each crate with properties (`proptest = \"1\"`), each property's test name holding `prop` (`fn prop_round_trips`, or a `mod props`), and the gatekeeper pin bumped to a release with this gate.",
+    "Both tiers seed proptest with `PROPTEST_RNG_SEED=0`, the same cases each run, and replay each committed `.proptest-regressions` file first (`PROPTEST_CASES=0`): a failing replay fails the gate before any new case runs.",
+    "Nothing to install on the host: proptest builds as a dev-dependency and cargo-nextest is a pinned tool.",
+]
+setup = ["rust"]
+
+[[step]]
+run = "PROPTEST_CASES=0 PROPTEST_RNG_SEED=0 {tool:cargo-nextest} nextest run --workspace --all-features --locked --no-tests=pass -E 'test(/prop/)' || { echo 'rust/proptest: a committed regression failed on replay'; exit 1; }"
+
+[[step]]
+run = "PROPTEST_CASES={proptest-cases} PROPTEST_RNG_SEED=0 {tool:cargo-nextest} nextest run --workspace --all-features --locked --no-tests=pass -E 'test(/prop/)'"

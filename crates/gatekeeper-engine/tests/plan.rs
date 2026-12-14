@@ -1,6 +1,8 @@
 use gatekeeper_engine::run::{self, RunCtx};
-use gatekeeper_engine::{ci, plan};
-use gatekeeper_model::{Config, Filter, Host, job_label};
+use gatekeeper_engine::{ci, config, plan};
+use gatekeeper_model::{
+    Change, ChangeKind, Config, Decision, Filter, Host, Skip, Trigger, When, job_label,
+};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -106,4 +108,65 @@ fn each_shards_and_legs_case_plans_and_runs_as_its_folder_expects() {
         seen += 1;
     }
     assert_eq!(seen, 10);
+}
+
+const RUST: &str = "packs = [\"rust\"]\nintegration = \"main\"\npin = \"checkout\"\n";
+
+fn proptest_decisions(
+    name: &str,
+    extra: &str,
+    when: When,
+    changed: &[&str],
+) -> BTreeMap<String, Decision> {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("plan-proptest")
+        .join(name);
+    fs::create_dir_all(root.join(".gatekeeper")).expect("dir");
+    fs::write(root.join(config::PATH), format!("{RUST}{extra}")).expect("config");
+    let config = config::load(&root).expect("load");
+    let modified = |path: &&str| Change {
+        path: (*path).to_owned(),
+        kind: ChangeKind::Modified,
+    };
+    let trigger = if changed.is_empty() {
+        Trigger::default()
+    } else {
+        Trigger::Change(changed.iter().map(modified).collect())
+    };
+    let filter = Filter {
+        trigger,
+        when,
+        ..Filter::default()
+    };
+    let plan = plan::repo(&config, &root, &|_| Host::Lane, &filter).expect("plan");
+    let planned = plan.jobs.iter().flat_map(|j| &j.gates);
+    let ours = planned.filter(|p| p.gate.id.name().starts_with("proptest"));
+    ours.map(|p| (p.gate.id.to_string(), p.decision.clone()))
+        .collect()
+}
+
+#[test]
+fn the_proptest_recipe_runs_only_under_its_table_and_on_its_paths() {
+    let on = "[rust.proptest]\npaths = [\"crates/core/**\"]\n";
+    let core = &["crates/core/src/lib.rs"][..];
+    assert!(proptest_decisions("off", "", When::Always, core).is_empty());
+    let pr = proptest_decisions("touched", on, When::Always, core);
+    assert_eq!(pr["rust/proptest"], Decision::Run);
+    assert_eq!(pr["rust/proptest-nightly"], Decision::Skip(Skip::Nightly));
+    let cli = &["crates/cli/src/main.rs"][..];
+    let elsewhere = proptest_decisions("elsewhere", on, When::Always, cli);
+    assert_eq!(elsewhere["rust/proptest"], Decision::Skip(Skip::OutOfScope));
+    let nightly = proptest_decisions("nightly", on, When::Nightly, &[]);
+    assert_eq!(nightly["rust/proptest-nightly"], Decision::Run);
+    assert_eq!(nightly["rust/proptest"], Decision::Skip(Skip::NotNightly));
+}
+
+#[test]
+fn a_proptest_table_without_paths_is_refused() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plan-proptest/no-paths");
+    fs::create_dir_all(root.join(".gatekeeper")).expect("dir");
+    let text = format!("{RUST}[rust.proptest]\npaths = []\n");
+    fs::write(root.join(config::PATH), text).expect("config");
+    let err = config::load(&root).expect_err("refused").to_string();
+    assert!(err.contains("[rust.proptest] names its paths"), "{err}");
 }

@@ -1,0 +1,7 @@
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.proptest]
+paths = ["src/**", "tests/**"]
+cases = 3

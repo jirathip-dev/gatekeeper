@@ -52,7 +52,15 @@ pub(crate) fn filled(run: &str, gate: &Gate, vars: &Vars, cx: &RunCtx) -> Result
         .pr_body
         .as_ref()
         .map_or(String::new(), |p| p.to_string_lossy().into_owned());
-    line = line.replace("{--base}", &base).replace("{pr-body}", &body);
+    let proptest = cx.config.rust.proptest.clone().unwrap_or_default();
+    line = line
+        .replace("{--base}", &base)
+        .replace("{pr-body}", &body)
+        .replace("{proptest-cases}", &proptest.cases.to_string())
+        .replace(
+            "{proptest-nightly-cases}",
+            &proptest.nightly_cases.to_string(),
+        );
     for dir in ["files", "scripts"] {
         let to = pack_dir(gate.id.pack, dir, &cx.out)?;
         line = line.replace(&format!("{{{dir}}}"), &to.to_string_lossy());

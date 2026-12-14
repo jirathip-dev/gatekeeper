@@ -85,7 +85,7 @@ fn read_runs(root: &Path, gates: &[Gate]) -> Runs {
 
 fn gates(cx: &Cx) -> Result<Vec<Gate>> {
     if cx.config.packs.is_empty() {
-        packs::configured_packs([PackId::Rust], cx.root)
+        packs::configured_packs([PackId::Rust], cx.config, cx.root)
     } else {
         packs::configured(cx.config, cx.root)
     }
