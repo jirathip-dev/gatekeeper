@@ -3,17 +3,27 @@ use gatekeeper_engine::ci::{self, secs};
 use gatekeeper_engine::run::{self, RunCtx};
 use gatekeeper_engine::{Error, VERSION, config, plan, scope};
 use gatekeeper_model::{
-    CacheMode, CacheNote, CacheTotals, Failure, Gate, GateReport, Host, Outcome, Plan, Trigger,
-    Widened, job_label,
+    CacheMode, CacheNote, CacheTotals, FailLines, Failure, Gate, GateReport, Host, Outcome, Plan,
+    Trigger, Widened, job_label,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-fn tail(root: &Path, log: &str) -> Vec<String> {
+fn log_lines(root: &Path, log: &str, limit: FailLines) -> Vec<String> {
     let text = std::fs::read_to_string(root.join(log)).unwrap_or_default();
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    let from = lines.len().saturating_sub(5);
-    lines.iter().skip(from).map(|l| (*l).to_owned()).collect()
+    let shown = match limit {
+        FailLines::All => lines.len(),
+        FailLines::First(n) => n,
+    };
+    let left = lines.len().saturating_sub(shown);
+    let more = (left > 0).then(|| format!("… {left} more lines: {log}"));
+    lines
+        .iter()
+        .take(shown)
+        .map(|l| (*l).to_owned())
+        .chain(more)
+        .collect()
 }
 
 fn cache_lines(r: &GateReport) -> Vec<String> {
@@ -50,7 +60,7 @@ fn remedy(gate: &Gate, r: &GateReport) -> String {
     }
 }
 
-fn show(root: &Path, gate: &Gate, r: &GateReport) {
+fn show(root: &Path, limit: FailLines, gate: &Gate, r: &GateReport) {
     let word = r.outcome.word();
     match &r.outcome {
         Outcome::Skipped(why) => say(&format!("{word:<5} {:<18} {:>16}  {why}", r.id, "")),
@@ -97,7 +107,7 @@ fn show(root: &Path, gate: &Gate, r: &GateReport) {
                 }
             }
             if outcome.fails() {
-                for line in tail(root, &r.log) {
+                for line in log_lines(root, &r.log, limit) {
                     say(&format!("      {line}"));
                 }
                 say(&remedy(gate, r));
@@ -136,6 +146,11 @@ fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, Cac
     cx.job_start = cli::job_start();
     cx.tools = config::tools(&config, root);
     cx.config = config;
+    if let Some(limit) = args.value("--fail-lines") {
+        cx.config.report.fail_lines = limit
+            .parse()
+            .map_err(|e| Error(format!("--fail-lines: {e}")))?;
+    }
     let changed = match filter.trigger {
         Trigger::Change(files) => Some(files.len()),
         Trigger::Everything(_) => None,
@@ -143,7 +158,7 @@ fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, Cac
     Ok((plan, cx, changed, mode))
 }
 
-const VALUED: [&str; 11] = [
+const VALUED: [&str; 12] = [
     "--results",
     "--pack",
     "--leg",
@@ -155,6 +170,7 @@ const VALUED: [&str; 11] = [
     "--timings",
     "--pr",
     "--push",
+    "--fail-lines",
 ];
 
 fn header(plan: &Plan, cx: &RunCtx, changed: Option<usize>, mode: &CacheMode) {
@@ -174,7 +190,7 @@ fn header(plan: &Plan, cx: &RunCtx, changed: Option<usize>, mode: &CacheMode) {
     }
 }
 
-/// `check [--pack P] [--leg L] [--shard I/N] [--gate ID] [--base REV] [--pr-body FILE] [--after-reports DIR] [--results DIR] [--timings DIR] [--all] [--no-cache] [--nightly] [--ci [--pr N | --push BRANCH]]`.
+/// `check [--pack P] [--leg L] [--shard I/N] [--gate ID] [--base REV] [--pr-body FILE] [--after-reports DIR] [--results DIR] [--timings DIR] [--fail-lines N|all] [--all] [--no-cache] [--nightly] [--ci [--pr N | --push BRANCH]]`.
 pub fn run(args: &[String]) -> ExitCode {
     let parsed = Args::parse(args, &VALUED, &["--all", "--no-cache", "--nightly", "--ci"]);
     let root = match cli::root() {
@@ -186,7 +202,9 @@ pub fn run(args: &[String]) -> ExitCode {
         Err(e) => return cli::usage_error(&e),
     };
     header(&plan, &cx, changed, &mode);
-    let report = match run::run(&plan, &cx, &mut |gate, r| show(&root, gate, r)) {
+    let report = match run::run(&plan, &cx, &mut |gate, r| {
+        show(&root, cx.config.report.fail_lines, gate, r);
+    }) {
         Ok(report) => report,
         Err(e) => return cli::usage_error(&e),
     };
