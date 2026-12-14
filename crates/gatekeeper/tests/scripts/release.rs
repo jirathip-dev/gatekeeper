@@ -102,7 +102,7 @@ fn stage(t: &Path, tag: &str) -> PathBuf {
 #[test]
 fn the_release_job_fails_naming_the_path_when_the_signed_files_never_appear() {
     let t = scratch("gitlab-release-timeout");
-    let out = job(&t, &[("CI_COMMIT_TAG", "v1.11.0")], &[]);
+    let out = job(&t, &[("RELEASE_TAG", "v1.11.0")], &[]);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{err}");
     let sig = t.join("home/forge/releases/gatekeeper/v1.11.0/SHA256SUMS.minisig");
@@ -118,7 +118,7 @@ fn the_release_job_fails_naming_the_path_when_the_signed_files_never_appear() {
 fn the_release_job_uploads_every_file_unchanged_with_the_job_token_and_a_rerun_adds_nothing() {
     let t = scratch("gitlab-release-ok");
     let d = stage(&t, "v1.11.0");
-    let out = job(&t, &[("CI_COMMIT_TAG", "v1.11.0")], &[]);
+    let out = job(&t, &[("RELEASE_TAG", "v1.11.0")], &[]);
     assert!(out.status.success(), "{out:?}");
     let base = format!("{API}/packages/generic/gatekeeper/1.11.0");
     for f in FILES {
@@ -146,7 +146,7 @@ fn the_release_job_uploads_every_file_unchanged_with_the_job_token_and_a_rerun_a
 
     let (uploads, cli) = (read(&t.join("uploads")), read(&t.join("release-cli.log")));
     fs::write(d.join("SHA256SUMS"), "a replaced list\n").expect("edit");
-    let again = job(&t, &[("CI_COMMIT_TAG", "v1.11.0")], &[]);
+    let again = job(&t, &[("RELEASE_TAG", "v1.11.0")], &[]);
     assert!(again.status.success(), "{again:?}");
     let said = String::from_utf8_lossy(&again.stdout);
     assert!(
@@ -173,6 +173,13 @@ fn the_release_job_publishes_an_already_pushed_tag_named_by_release_tag() {
     let none = job(&scratch("gitlab-release-no-tag"), &[], &[]);
     assert_eq!(none.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&none.stderr).contains("no v tag"));
+    let pushed = job(
+        &scratch("gitlab-release-tag-push"),
+        &[("CI_COMMIT_TAG", "v1.11.0")],
+        &[],
+    );
+    assert_eq!(pushed.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&pushed.stderr).contains("no v tag"));
 }
 
 #[test]

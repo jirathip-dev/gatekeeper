@@ -24,6 +24,7 @@ soak = ["crates/*/tests/perf.rs"]
 recheck = 1
 
 [docs]
+skip = [".github/workflows/ci.yml"]
 watch = ["crates/gatekeeper/src/cli.rs", "crates/gatekeeper-engine/src/config.rs", "crates/gatekeeper-engine/src/arch/config.rs", ".gatekeeper/config.toml"]
 
 [docs.records]

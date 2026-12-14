@@ -1,0 +1,17 @@
+name: nightly
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: runs-on label
+        required: false
+        default: ubuntu-latest
+        type: string
+permissions:
+  contents: read
+jobs:
+  nightly:
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: ./.gatekeeper/run check --ci --nightly

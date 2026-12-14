@@ -12,8 +12,8 @@ gatekeeper publishes to its own GitLab project, `guyjrt/gatekeeper`, through Git
    owner approves it. `stage` (`scripts/release.sh stage`) verifies again and copies the signed files into
    `~/forge/releases/gatekeeper/<tag>/`, `SHA256SUMS.minisig` written last. A folder that already holds it is
    left as it is.
-2. The mirror push carries the `v<version>` tag to GitLab, which starts `.gitlab-ci.yml`'s `release` job on the
-   runner tagged `mini`.
+2. drover dispatches a pipeline through the GitLab API with the variable `RELEASE_TAG` = `v<version>`, which starts
+   `.gitlab-ci.yml`'s `release` job on the runner tagged `mini`. The mirror's tag push alone starts nothing.
 3. The job (`scripts/gitlab-release.sh`) waits up to 30 minutes for `SHA256SUMS.minisig` in that folder and fails
    naming the path if it never comes. It uploads every file in the folder unchanged to the project's generic package
    registry, package `gatekeeper`, version `<version>` (no `v`), then creates the tag's release (notes:
@@ -25,16 +25,22 @@ links are added.
 
 Tools follow the same path: the `tools` pipeline's `stage` step (`scripts/tools.sh stage`) puts each built tool in
 `~/forge/releases/gatekeeper/tools/<tool-tag>/`, `SHA256SUMS` last, and prints its `[asset.*]` pin. The `tools` job
-(`scripts/gitlab-release.sh tools`) runs on each main pipeline on GitLab and uploads every staged tool not yet in the
+(`scripts/gitlab-release.sh tools`) runs on each push to main on GitLab and uploads every staged tool not yet in the
 registry; start a pipeline on main by hand (Build → Pipelines → Run pipeline) to upload one staged after the last
 push. Tool pins made before this point at `guyjrt/gatekeeper-releases` and stay there.
 
-## A tag that is already pushed
+## A release by hand
 
-A tag pushed before its folder was staged, or whose commit has no `.gitlab-ci.yml` (v1.11.0), runs the same job by
-hand: once `~/forge/releases/gatekeeper/<tag>/` holds the signed files, open Build → Pipelines → Run pipeline on
+A tag whose dispatch failed, or whose commit has no `.gitlab-ci.yml` (v1.11.0), runs the same job by hand: once `~/forge/releases/gatekeeper/<tag>/` holds the signed files, open Build → Pipelines → Run pipeline on
 `guyjrt/gatekeeper`, pick `main`, add the variable `RELEASE_TAG` = `<tag>` (for example `v1.11.0`) and run it. The
-`release` job publishes that tag exactly as a tag push would.
+`release` job publishes that tag exactly as drover's dispatch would.
+
+## Nightly
+
+drover dispatches the nightly run through the GitLab API with `NIGHTLY` = `1`: the `nightly` job runs the
+`when = "nightly"` gates on the runner tagged `mini`, or the tag in the variable `RUNNER`. On GitHub the same run is
+`.github/workflows/nightly.yml`, started only by `workflow_dispatch` with an optional `runner` input (default
+`ubuntu-latest`). Neither has a schedule: drover picks the host.
 
 ## One-time runner setup
 
