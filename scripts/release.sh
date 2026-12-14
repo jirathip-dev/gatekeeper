@@ -64,7 +64,7 @@ stage)
   cp dist/SHA256SUMS dist/gatekeeper-* dist/run "$out/"
   cp dist/SHA256SUMS.minisig "$out/.SHA256SUMS.minisig.part"
   mv "$out/.SHA256SUMS.minisig.part" "$out/SHA256SUMS.minisig"
-  echo "$tag: signed at $sha, staged in $out for the GitLab release job"
+  echo "$tag: signed at $sha, staged in $out for drover to publish on the GitHub mirror"
   ;;
 *)
   echo "usage: scripts/release.sh build|sign|stage" >&2

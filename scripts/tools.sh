@@ -2,7 +2,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
-api=https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages/generic
+repo=jirathip-dev/gatekeeper
+download=https://github.com/$repo/releases/download
+gitlab="https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages/generic https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic"
 forge=$HOME/forge/releases/gatekeeper/tools
 host=aarch64-apple-darwin
 dir=$(mktemp -d)
@@ -27,11 +29,49 @@ for path in sorted(glob.glob("packs/*/tools/*.toml")):
 EOF
 }
 
-published() {
-  for p in "$api" https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic; do
-    curl -fsS -o /dev/null "$p/$tag/1/SHA256SUMS" 2> /dev/null && return 0
-  done
-  return 1
+assets() {
+  "$py" -c 'import sys, tomllib
+for a in tomllib.load(open(sys.argv[1], "rb")).get("asset", {}).values():
+    print(a["url"], a["sha256"])' "$1"
+}
+
+pinned() { assets "$path" | grep -q "^$download/$tag/"; }
+
+published() { curl -fsSL -o /dev/null "$download/$tag/SHA256SUMS" < /dev/null 2> /dev/null; }
+
+put() {
+  mkdir -p "$out"
+  cp "$1"/*.tar.gz "$out/"
+  cp "$1/SHA256SUMS" "$out/.SHA256SUMS.part"
+  mv "$out/.SHA256SUMS.part" "$out/SHA256SUMS"
+  echo "$tag: staged in $out"
+}
+
+copy() {
+  mkdir -p "$dir/$tag/copy"
+  assets "$path" > "$dir/$tag/assets"
+  while read -r url sum; do
+    file=${url#"$download/$tag/"}
+    [ "$file" != "$url" ] || { echo "$tag: $url is not in its release, not copied" >&2; return 1; }
+    for p in $gitlab; do
+      curl -fsSL -o "$dir/$tag/copy/$file" "$p/$tag/1/$file" < /dev/null 2> /dev/null && break
+    done
+    got=$(shasum -a 256 "$dir/$tag/copy/$file" 2> /dev/null | cut -d' ' -f1)
+    [ "$got" = "$sum" ] || { echo "$tag: $file sha256 '$got' is not the pinned $sum, not copied" >&2; return 1; }
+  done < "$dir/$tag/assets"
+  (cd "$dir/$tag/copy" && shasum -a 256 -- *.tar.gz > SHA256SUMS)
+  put "$dir/$tag/copy"
+}
+
+built() {
+  read -r name version bin < "dist/$tag/meta"
+  (cd "dist/$tag" && shasum -a 256 -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+  put "dist/$tag"
+  while read -r sum file; do
+    target=${file#"$name-$version-"}
+    echo "pin for $name.toml:"
+    printf '[asset.%s]\nurl = "%s"\nsha256 = "%s"\nbin = "%s"\n' "${target%.tar.gz}" "$download/$tag/$file" "$sum" "$bin"
+  done < "dist/$tag/SHA256SUMS"
 }
 
 case "${1:-}" in
@@ -39,7 +79,7 @@ build)
   rm -rf dist && mkdir -p dist
   plan > "$dir/plan"
   while IFS="$(printf '\t')" read -r tag name version path bin targets; do
-    if published; then echo "$tag: published already, not rebuilt"; continue; fi
+    if pinned || published; then echo "$tag: published already, not rebuilt"; continue; fi
     for t in $targets; do [ "$t" = "$host" ] || echo "$tag: $t needs a host this fleet lacks, not built"; done
     case " $targets " in *" $host "*) ;; *) continue ;; esac
     out="$dir/$tag/out"
@@ -51,26 +91,23 @@ build)
   done < "$dir/plan"
   ;;
 stage)
-  for d in dist/tool-*/; do
-    [ -d "$d" ] || { echo "no tool to stage"; exit 0; }
-    tag=$(basename "$d")
+  plan > "$dir/plan"
+  while IFS="$(printf '\t')" read -r tag name version path bin targets <&3; do
     if published; then echo "$tag: published already, never replaced"; continue; fi
     out=$forge/$tag
-    if [ -f "$out/SHA256SUMS" ]; then echo "$tag: staged already in $out, not replaced"; continue; fi
-    read -r name version bin < "$d/meta"
-    (cd "$d" && shasum -a 256 -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
-    mkdir -p "$out"
-    cp "$d"*.tar.gz "$out/"
-    cp "$d"SHA256SUMS "$out/.SHA256SUMS.part"
-    mv "$out/.SHA256SUMS.part" "$out/SHA256SUMS"
-    echo "$tag: staged in $out for the GitLab tools job"
-    while read -r sum file; do
-      [ "$file" = SHA256SUMS ] && continue
-      target=${file#"$name-$version-"}
-      echo "pin for $name.toml:"
-      printf '[asset.%s]\nurl = "%s"\nsha256 = "%s"\nbin = "%s"\n' "${target%.tar.gz}" "$api/$tag/1/$file" "$sum" "$bin"
-    done < "$d/SHA256SUMS"
-  done
+    if [ -f "$out/SHA256SUMS" ]; then
+      echo "$tag: staged already in $out"
+    elif [ -f "dist/$tag/meta" ]; then
+      built
+    elif pinned; then
+      copy || exit 1
+    else
+      continue
+    fi
+    gh release create "$tag" --repo "$repo" --title "$tag" --notes "gatekeeper tool $name $version ($path)" \
+      --latest=false "$out"/*.tar.gz "$out/SHA256SUMS" < /dev/null
+    echo "$tag: published at $download/$tag/"
+  done 3< "$dir/plan"
   ;;
 *)
   echo "usage: scripts/tools.sh build|stage" >&2

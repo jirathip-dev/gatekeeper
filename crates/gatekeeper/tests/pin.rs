@@ -8,13 +8,13 @@ const OLD: &str = "0123456789abcdef0123456789abcdef01234567";
 const SUM_LINUX: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const SUM_MAC: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 const CURL: &str = "#!/bin/sh\necho \"$4\" >> \"$FAKE_RELEASE/fetched\"\n\
-                    case \"$4\" in https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages* | \
-                    https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages*) ;; \
+                    case \"$4\" in https://github.com/jirathip-dev/gatekeeper/releases/download/* | \
+                    https://api.github.com/repos/jirathip-dev/gatekeeper/releases*) ;; \
                     *) echo \"curl: (6) Could not resolve host\" >&2; exit 6 ;; esac\n\
                     url=${4%%\\?*}\ncp \"$FAKE_RELEASE/$(basename \"$url\")\" \"$3\"\n";
 const WRAPPER: &str = ".gatekeeper/run";
-const NEW: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages";
-const LEGACY: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages";
+const DOWNLOADS: &str = "https://github.com/jirathip-dev/gatekeeper/releases/download";
+const RELEASES: &str = "https://api.github.com/repos/jirathip-dev/gatekeeper/releases?per_page=100";
 const FARRIER: &str = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_RELEASE/farrier.args\"\n\
                        for a in \"$@\"; do [ -f \"$a\" ] && cat \"$a\" >> \"$FAKE_RELEASE/farrier.keys\"; done\n\
                        [ -f \"$FAKE_RELEASE/refuse\" ] && { echo 'Signature: no key verifies SHA256SUMS' >&2; exit 1; }\n\
@@ -150,7 +150,7 @@ fn pin_writes_the_pin_the_uses_lines_and_the_wrapper_of_a_verified_release() {
     assert!(
         fetched
             .lines()
-            .all(|url| url.starts_with(&format!("{LEGACY}/generic/gatekeeper/1.2.3/"))),
+            .all(|url| url.starts_with(&format!("{DOWNLOADS}/v1.2.3/"))),
         "{fetched}"
     );
 
@@ -160,7 +160,7 @@ fn pin_writes_the_pin_the_uses_lines_and_the_wrapper_of_a_verified_release() {
 }
 
 #[test]
-fn pin_fetches_a_version_after_1_10_from_the_gatekeeper_project() {
+fn pin_fetches_every_file_of_a_version_from_its_github_release_tag() {
     let (root, release) = setup(
         "pin-new-project",
         &format!("jirathip-dev/gatekeeper v1.11.0 {SHA}"),
@@ -176,7 +176,7 @@ fn pin_fetches_a_version_after_1_10_from_the_gatekeeper_project() {
     assert!(
         fetched
             .lines()
-            .all(|url| url.starts_with(&format!("{NEW}/generic/gatekeeper/1.11.0/"))),
+            .all(|url| url.starts_with(&format!("{DOWNLOADS}/v1.11.0/"))),
         "{fetched}"
     );
 }
@@ -247,18 +247,19 @@ fn pin_fetches_farrier_from_its_pinned_asset_and_refuses_one_whose_sha256_differ
     assert_eq!(read(&root, ".github/workflows/ci.yml"), CI);
 }
 
-const PACKAGES: &str = r#"[
-  {"name": "gatekeeper", "version": "9.0.0", "status": "hidden"},
-  {"name": "gatekeeper-x", "version": "8.0.0", "status": "default"},
-  {"name": "gatekeeper", "version": "7.0", "status": "default"},
-  {"name": "gatekeeper", "version": "1.1.0", "status": "default"},
-  {"name": "gatekeeper", "version": "1.3.0", "status": "default"},
-  {"name": "gatekeeper", "version": "1.2.3", "status": "default"}
+const LISTED: &str = r#"[
+  {"tag_name": "v9.0.0", "draft": true, "prerelease": false},
+  {"tag_name": "v8.0.0", "draft": false, "prerelease": true},
+  {"tag_name": "tool-farrier-git-04d7a80-cf97cf57a838", "draft": false, "prerelease": false},
+  {"tag_name": "v7.0", "draft": false, "prerelease": false},
+  {"tag_name": "v1.1.0", "draft": false, "prerelease": false},
+  {"tag_name": "v1.3.0", "draft": false, "prerelease": false},
+  {"tag_name": "v1.2.3", "draft": false, "prerelease": false}
 ]"#;
 
 fn with_releases(name: &str) -> (PathBuf, PathBuf) {
     let (root, release) = setup(name, &format!("jirathip-dev/gatekeeper v1.2.3 {SHA}"));
-    fs::write(release.join("packages"), PACKAGES).expect("packages");
+    fs::write(release.join("releases"), LISTED).expect("releases");
     (root, release)
 }
 
@@ -269,19 +270,12 @@ fn outdated_exits_1_with_one_line_when_a_newer_signed_release_verifies() {
     assert_eq!(code, 1, "{out}");
     assert_eq!(out, "pinned 1.0.0, latest 1.2.3\n");
     let fetched = read(&release, "fetched");
-    for project in [NEW, LEGACY] {
-        assert!(
-            fetched.contains(&format!("{project}?package_type=generic")),
-            "{fetched}"
-        );
-    }
+    assert!(fetched.starts_with(&format!("{RELEASES}\n")), "{fetched}");
     assert!(
-        fetched.contains(&format!(
-            "{LEGACY}/generic/gatekeeper/1.3.0/SHA256SUMS.minisig"
-        )),
+        fetched.contains(&format!("{DOWNLOADS}/v1.3.0/SHA256SUMS.minisig")),
         "{fetched}"
     );
-    for skipped in ["/9.0.0/", "/8.0.0/", "/7.0/", "/1.1.0/"] {
+    for skipped in ["/v9.0.0/", "/v8.0.0/", "/v7.0/", "/v1.1.0/", "/tool-"] {
         assert!(!fetched.contains(skipped), "{fetched}");
     }
 }
@@ -338,7 +332,7 @@ fn pin_refuses_a_release_whose_signed_list_names_no_wrapper() {
 }
 
 #[test]
-fn every_tool_gatekeeper_builds_downloads_from_the_gitlab_releases_project() {
+fn every_tool_gatekeeper_builds_downloads_from_its_github_release() {
     let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
     let mut urls = 0;
     for pack in fs::read_dir(&packs).expect("packs").flatten() {
@@ -354,9 +348,7 @@ fn every_tool_gatekeeper_builds_downloads_from_the_gitlab_releases_project() {
             for url in text.lines().filter_map(|l| l.strip_prefix("url = \"")) {
                 urls += 1;
                 assert!(
-                    [NEW, LEGACY]
-                        .iter()
-                        .any(|p| url.starts_with(&format!("{p}/generic/tool-"))),
+                    url.starts_with(&format!("{DOWNLOADS}/tool-")),
                     "{}: {url}",
                     tool.path().display()
                 );

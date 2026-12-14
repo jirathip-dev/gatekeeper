@@ -8,9 +8,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "jirathip-dev/gatekeeper";
-const PACKAGES: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages";
-const OLD_PACKAGES: &str =
-    "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages";
+const DOWNLOADS: &str = "https://github.com/jirathip-dev/gatekeeper/releases/download";
+const RELEASES: &str = "https://api.github.com/repos/jirathip-dev/gatekeeper/releases?per_page=100";
 const KEYS: [(&str, &str); 2] = [
     ("release.pub", include_str!("../../../release.pub")),
     (
@@ -70,23 +69,16 @@ fn signed_commit(dir: &Path, tag: &str) -> Result<String> {
 type Verified = (String, BTreeMap<String, String>);
 
 #[derive(Deserialize)]
-struct Package {
-    name: String,
-    version: String,
-    status: String,
+struct Release {
+    tag_name: String,
+    draft: bool,
+    prerelease: bool,
 }
 
 fn semver(version: &str) -> Option<[u32; 3]> {
     let mut parts = version.split('.').map(|p| p.parse().ok());
     let v = [parts.next()??, parts.next()??, parts.next()??];
     parts.next().is_none().then_some(v)
-}
-
-fn packages(version: &str) -> &'static str {
-    match semver(version) {
-        Some(v) if v < [1, 11, 0] => OLD_PACKAGES,
-        _ => PACKAGES,
-    }
 }
 
 fn verified(
@@ -100,7 +92,7 @@ fn verified(
         fs::remove_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
     }
     fs::create_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
-    let base = format!("{}/generic/gatekeeper/{version}", packages(version));
+    let base = format!("{DOWNLOADS}/{tag}");
     for name in ["SHA256SUMS", "SHA256SUMS.minisig"] {
         fetch(&format!("{base}/{name}"), &dir.join(name))?;
     }
@@ -150,24 +142,16 @@ fn verified(
 }
 
 fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified)> {
-    let mut packages = Vec::new();
-    for project in [PACKAGES, OLD_PACKAGES] {
-        let list = scratch.join("packages.json");
-        fetch(
-            &format!(
-                "{project}?package_type=generic&package_name=gatekeeper&order_by=created_at&sort=desc&per_page=100"
-            ),
-            &list,
-        )?;
-        let text = fs::read_to_string(&list).map_err(|e| Error::at(&list, e))?;
-        let listed: Vec<Package> =
-            serde_json::from_str(&text).map_err(|e| Error(format!("{project}: {e}")))?;
-        packages.extend(listed);
-    }
-    let mut signed: Vec<_> = packages
+    let list = scratch.join("releases.json");
+    fetch(RELEASES, &list)?;
+    let text = fs::read_to_string(&list).map_err(|e| Error::at(&list, e))?;
+    let releases: Vec<Release> =
+        serde_json::from_str(&text).map_err(|e| Error(format!("{RELEASES}: {e}")))?;
+    let mut signed: Vec<_> = releases
         .iter()
-        .filter(|p| p.name == "gatekeeper" && p.status == "default")
-        .filter_map(|p| Some((semver(&p.version)?, p.version.as_str())))
+        .filter(|r| !r.draft && !r.prerelease)
+        .filter_map(|r| r.tag_name.strip_prefix('v'))
+        .filter_map(|v| Some((semver(v)?, v)))
         .collect();
     signed.sort_unstable();
     signed.dedup();

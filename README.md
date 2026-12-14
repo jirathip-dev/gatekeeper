@@ -28,7 +28,7 @@ logs go to `target/gatekeeper/`.
 
 ## Adopt it
 
-The wrapper, `.gatekeeper/run`, is the same bytes in every repo on one version: `./.gatekeeper/run pin <version>` writes it from the public GitLab project `guyjrt/gatekeeper`, at `https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages/generic/gatekeeper/<version>/<file>` (1.10.x and older: `guyjrt/gatekeeper-releases`; [docs/pinning.md](docs/pinning.md)).
+The wrapper, `.gatekeeper/run`, is the same bytes in every repo on one version: `./.gatekeeper/run pin <version>` writes it from the GitHub Release of the public mirror `jirathip-dev/gatekeeper`, at `https://github.com/jirathip-dev/gatekeeper/releases/download/v<version>/<file>` (1.13.x and older stay on GitLab; [docs/pinning.md](docs/pinning.md)).
 Then `.gatekeeper/config.toml`:
 
 ```toml

@@ -47,13 +47,12 @@ fn consumer_of(name: &str, version: &str) -> (PathBuf, PathBuf, String) {
     (root, cached.join("gatekeeper"), sum)
 }
 
-const URL: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper/packages/generic/gatekeeper/9.9.9/gatekeeper-";
-const OLD_URL: &str = "https://gitlab.com/api/v4/projects/guyjrt%2Fgatekeeper-releases/packages/generic/gatekeeper/1.10.3/gatekeeper-";
+const URL: &str = "https://github.com/jirathip-dev/gatekeeper/releases/download/v9.9.9/gatekeeper-";
 const CURL: &str = "#!/bin/sh\necho \"$4\" >> \"$FAKE/fetched\"\n\
-                    case \"$4\" in https://gitlab.com/*) cp \"$FAKE/served\" \"$3\" ;; \
+                    case \"$4\" in https://github.com/jirathip-dev/gatekeeper/releases/download/*) cp \"$FAKE/served\" \"$3\" ;; \
                     *) echo \"curl: (6) Could not resolve host\" >&2; exit 6 ;; esac\n";
 
-fn offline_github(root: &Path, served: &[u8]) -> PathBuf {
+fn github_only(root: &Path, served: &[u8]) -> PathBuf {
     let net = root.join("net");
     fs::create_dir_all(&net).expect("net");
     fs::write(net.join("served"), served).expect("served");
@@ -105,9 +104,9 @@ fn the_wrapper_refuses_a_cached_binary_whose_sha256_differs() {
 }
 
 #[test]
-fn the_wrapper_fetches_the_pinned_binary_from_gitlab_with_github_unreachable() {
+fn the_wrapper_fetches_the_pinned_binary_from_its_github_release_with_gitlab_unreachable() {
     let (root, bin, _) = consumer("wrapper-fetch");
-    let net = offline_github(&root, FAKE);
+    let net = github_only(&root, FAKE);
     let (code, out) = wrapper(&root);
     assert_eq!(code, 0, "{out}");
     assert!(
@@ -127,27 +126,9 @@ fn the_wrapper_fetches_the_pinned_binary_from_gitlab_with_github_unreachable() {
 }
 
 #[test]
-fn the_wrapper_fetches_a_version_up_to_1_10_from_the_old_release_project() {
-    let (root, bin, _) = consumer_of("wrapper-fetch-old", "1.10.3");
-    let net = offline_github(&root, FAKE);
-    let (code, out) = wrapper(&root);
-    assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("fetched gatekeeper 1.10.3 (sha256 ok)"),
-        "{out}"
-    );
-    let fetched = fs::read_to_string(net.join("fetched")).expect("fetched");
-    assert!(
-        fetched.starts_with(OLD_URL) && fetched.lines().count() == 1,
-        "{fetched}"
-    );
-    assert_eq!(fs::read(&bin).expect("cached"), FAKE);
-}
-
-#[test]
 fn the_wrapper_refuses_a_fetched_binary_whose_sha256_differs_and_caches_nothing() {
     let (root, bin, _) = consumer("wrapper-fetch-tampered");
-    offline_github(&root, b"#!/bin/sh\necho tampered\n");
+    github_only(&root, b"#!/bin/sh\necho tampered\n");
     let (code, out) = wrapper(&root);
     assert_eq!(code, 2, "{out}");
     assert!(
@@ -159,8 +140,8 @@ fn the_wrapper_refuses_a_fetched_binary_whose_sha256_differs_and_caches_nothing(
 }
 
 #[test]
-fn the_wrapper_names_no_github_download_url() {
+fn the_wrapper_names_no_gitlab_download_url() {
     let run = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/core/files/run");
     let text = fs::read_to_string(run).expect("wrapper");
-    assert!(!text.contains("github"), "{text}");
+    assert!(!text.contains("gitlab"), "{text}");
 }
