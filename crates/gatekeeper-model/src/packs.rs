@@ -1,4 +1,4 @@
-use crate::Excuses;
+use crate::{Excuses, Secs};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
@@ -13,6 +13,27 @@ pub struct RustPack {
     pub machete_ignored: Excuses,
     #[serde(deserialize_with = "reason")]
     pub full_dev_debug: Option<String>,
+    pub fuzz: Option<RustFuzz>,
+}
+
+/// `[rust.fuzz]`: turns the nightly cargo-fuzz recipe on; absent, `rust/fuzz` is off.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RustFuzz {
+    #[serde(default = "fuzz_dir")]
+    pub dir: String,
+    #[serde(default)]
+    pub targets: Vec<String>,
+    #[serde(default = "five_minutes")]
+    pub cap_secs: Secs,
+}
+
+fn fuzz_dir() -> String {
+    "fuzz".into()
+}
+
+fn five_minutes() -> Secs {
+    Secs(300)
 }
 
 fn reason<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -32,6 +53,7 @@ impl Default for RustPack {
             own_process: Excuses::default(),
             machete_ignored: Excuses::default(),
             full_dev_debug: None,
+            fuzz: None,
         }
     }
 }

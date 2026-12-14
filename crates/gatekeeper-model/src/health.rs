@@ -146,6 +146,12 @@ impl Date {
 }
 
 impl Date {
+    /// Days since 1970-01-01.
+    #[must_use]
+    pub fn days(self) -> i64 {
+        self.days
+    }
+
     #[must_use]
     pub fn plus(self, days: i64) -> Date {
         Date {

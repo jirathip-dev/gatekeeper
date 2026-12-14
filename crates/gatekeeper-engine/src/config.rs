@@ -47,6 +47,9 @@ pub fn load(root: &Path) -> Result<Config> {
     if config.tests.budget_secs.0 == 0 {
         return Err(Error(format!("{PATH}: [tests] budget_secs is at least 1")));
     }
+    if config.rust.fuzz.as_ref().is_some_and(|f| f.cap_secs.0 == 0) {
+        return Err(Error(format!("{PATH}: [rust.fuzz] cap_secs is at least 1")));
+    }
     let outside = |g: &&Glob| {
         let g = g.to_string();
         let rust = Path::new(&g).extension().is_some_and(|x| x == "rs");

@@ -7,6 +7,7 @@ pub mod deny_floor;
 pub mod deps;
 pub mod docs;
 pub mod duplication;
+pub mod fuzz;
 pub mod hygiene;
 pub mod knip;
 pub mod lint_floor;
@@ -41,6 +42,7 @@ pub const NAMES: &[&str] = &[
     "deps",
     "docs",
     "duplication",
+    "fuzz",
     "hygiene",
     "knip",
     "lint-floor",
@@ -73,6 +75,7 @@ pub fn run(name: &str, cx: &CheckCx) -> Result<Vec<String>> {
         "deps" => deps::run(cx),
         "docs" => docs::run(cx),
         "duplication" => duplication::run(cx),
+        "fuzz" => fuzz::run(cx),
         "hygiene" => hygiene::run(cx),
         "knip" => knip::run(cx),
         "lint-floor" => lint_floor::run(cx),

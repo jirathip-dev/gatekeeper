@@ -85,11 +85,7 @@ fn lay_case(prefix: &str, dir: &Path) -> Result<()> {
                 fs::remove_file(&path).map_err(|e| Error::at(&path, e))?;
             }
         } else if !CASE_META.contains(&rel) {
-            let path = dir.join(rel);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|e| Error::at(parent, e))?;
-            }
-            fs::write(&path, bytes).map_err(|e| Error::at(&path, e))?;
+            packs::lay(&dir.join(rel), bytes)?;
         }
     }
     Ok(())

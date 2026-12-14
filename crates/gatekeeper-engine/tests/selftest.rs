@@ -137,3 +137,23 @@ fn an_empty_head_in_the_env_file_is_the_case_commit() {
     assert!(cx.facts.names.is_none());
     assert!(cx.pr_body.is_some());
 }
+
+#[test]
+fn the_rust_fuzz_gate_passes_every_case_and_keeps_tonights_new_crash() {
+    let (out, bench) = out("selftest-fuzz");
+    let config = toml::from_str("packs = [\"rust\"]\nintegration = \"main\"\npin = \"checkout\"\n");
+    fs::create_dir_all(&out).expect("out");
+    let gates =
+        gatekeeper_engine::packs::configured(&config.expect("config"), &out).expect("gates");
+    let fuzz = gates
+        .iter()
+        .find(|g| g.id.name() == "fuzz")
+        .expect("rust/fuzz");
+    assert_eq!(fuzz.when, gatekeeper_model::When::Nightly);
+    let result = selftest::gate(fuzz, &out, &bench).expect("selftest");
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    assert_eq!(result.cases, 7);
+    let case = out.join("rust/fuzz/rotation-picks-beta");
+    let kept = case.join("target/gatekeeper/files/fuzz-crashes/target/fuzz-crashes/beta/crash-1");
+    assert_eq!(fs::read_to_string(kept).expect("kept input"), "crash\n");
+}

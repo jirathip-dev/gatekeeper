@@ -35,13 +35,23 @@ pub(crate) fn tool_file(name: &str) -> Option<(&'static str, &'static str)> {
         .map(|(_, path, text)| (path, text))
 }
 
+pub(crate) fn lay(path: &Path, bytes: &[u8]) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
+    }
+    fs::write(path, bytes).map_err(|e| Error::at(path, e))?;
+    #[cfg(unix)]
+    if bytes.starts_with(b"#!") {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(path, mode).map_err(|e| Error::at(path, e))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn materialize(prefix: &str, dest: &Path) -> Result<()> {
     for (rel, bytes) in under(prefix) {
-        let path = dest.join(rel);
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
-        }
-        fs::write(&path, bytes).map_err(|e| Error::at(&path, e))?;
+        lay(&dest.join(rel), bytes)?;
     }
     Ok(())
 }

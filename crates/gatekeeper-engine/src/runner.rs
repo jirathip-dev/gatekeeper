@@ -75,8 +75,18 @@ pub fn attached(program: &str, args: &[String], cwd: &Path) -> Result<i32> {
 
 /// Runs a short command and returns its output; no timeout, nothing logged.
 pub fn capture(program: &str, args: &[&str], cwd: &Path) -> Result<Output> {
+    capture_with(program, args, cwd, &[])
+}
+
+pub(crate) fn capture_with(
+    program: &str,
+    args: &[&str],
+    cwd: &Path,
+    env: &[(String, String)],
+) -> Result<Output> {
     Command::new(program)
         .args(args)
+        .envs(env.iter().map(|(k, v)| (k, v)))
         .current_dir(cwd)
         .stdin(Stdio::null())
         .output()

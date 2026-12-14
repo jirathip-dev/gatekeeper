@@ -19,6 +19,8 @@ pub struct CheckCx<'a> {
     pub note: &'a OnceCell<String>,
     /// The project roots this run covers; empty for every project.
     pub projects: &'a [String],
+    /// What a gate command sees: [`RunCtx::gate_env`].
+    pub env: Vec<(String, String)>,
 }
 
 impl CheckCx<'_> {
@@ -103,6 +105,7 @@ impl RunCtx {
             pr_body: self.pr_body.as_deref(),
             note,
             projects,
+            env: self.gate_env(),
         }
     }
 

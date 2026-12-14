@@ -1,0 +1,7 @@
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.fuzz]
+targets = ["parse"]
+cap_secs = 7

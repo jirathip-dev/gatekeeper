@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+if [ "${1:-}" != +nightly ] || [ "${FAKE_MISSING:-}" = nightly ]; then
+    echo "error: toolchain 'nightly' is not installed" >&2
+    exit 1
+fi
+shift
+[ "$1" = --version ] && { echo "cargo 1.99.0-nightly"; exit 0; }
+if [ "$1" != fuzz ] || [ "${FAKE_MISSING:-}" = cargo-fuzz ]; then
+    echo "error: no such command: \`$1\`" >&2
+    exit 101
+fi
+shift
+cmd=$1
+shift
+[ "$cmd" = --version ] && { echo "cargo-fuzz 0.13.1"; exit 0; }
+[ "$1" = --fuzz-dir ] && shift 2
+target=$1
+shift
+inputs=""
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    inputs="$inputs $1"
+    shift
+done
+[ $# -gt 0 ] && shift
+cap="" prefix="" exact=""
+for a in "$@"; do
+    case $a in
+    -max_total_time=*) cap=${a#*=} ;;
+    -artifact_prefix=*) prefix=${a#*=} ;;
+    -exact_artifact_path=*) exact=${a#*=} ;;
+    esac
+done
+case $cmd in
+tmin)
+    echo crash > "$exact"
+    ;;
+run)
+    if [ -z "$prefix" ]; then
+        for f in $inputs; do
+            if grep -q crash "$f"; then
+                echo "==1== ERROR: libFuzzer: deadly signal in $target" >&2
+                exit 77
+            fi
+        done
+        exit 0
+    fi
+    if [ "$cap" != "${FAKE_CAP:-300}" ]; then
+        echo "fake: -max_total_time=$cap, wanted ${FAKE_CAP:-300}" >&2
+        exit 2
+    fi
+    for d in $inputs; do
+        if [ -d "$d" ] && grep -rq crash "$d"; then
+            echo "crash, not minimized $target" > "${prefix}crash-1"
+            echo "==1== ERROR: libFuzzer: deadly signal in $target" >&2
+            exit 77
+        fi
+    done
+    ;;
+esac
