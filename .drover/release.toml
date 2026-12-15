@@ -1,0 +1,24 @@
+[[target]]
+kind = "cargo"
+
+[[target]]
+kind = "pattern"
+path = "packs/core/fixtures/ratchet/law-changed-with-pin-moved/.gatekeeper/config.toml"
+match = "[pin]\nversion = \"{version}\""
+
+[[target]]
+kind = "pattern"
+path = "packs/core/fixtures/ratchet/list-grew-with-pin-moved/.gatekeeper/config.toml"
+match = "[pin]\nversion = \"{version}\""
+
+[[target]]
+kind = "pattern"
+path = "skill/gatekeeper/SKILL.md"
+match = "gatekeeper {version}"
+count = 2
+
+[[target]]
+kind = "pattern"
+path = "skill/gatekeeper/examples/core-ratchet.md"
+match = "[pin]\nversion = \"{version}\""
+count = 2

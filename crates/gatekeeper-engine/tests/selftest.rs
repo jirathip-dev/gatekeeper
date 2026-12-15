@@ -1,3 +1,6 @@
+#[path = "release/targets.rs"]
+mod release_targets;
+
 use gatekeeper_engine::selftest::{self, Bench};
 use gatekeeper_model::{Gate, GateId, Host, PackId, Platform};
 use std::collections::BTreeMap;
