@@ -3,7 +3,9 @@ pub(crate) mod comments;
 pub(crate) mod config;
 pub(crate) mod frozen;
 pub(crate) mod generated;
+pub(crate) mod pattern;
 pub(crate) mod scan;
+pub(crate) mod seam;
 
 use gatekeeper_model::Glob;
 use std::path::Path;

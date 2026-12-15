@@ -1,0 +1,6 @@
+[[seam]]
+name = "exit"
+pattern = '\bprocess::exit\('
+owner = ["crates/high/src/**"]
+paths = ["crates/*/src/**"]
+why = "only the binary ends the process"

@@ -185,3 +185,20 @@ fn the_rust_mutants_gate_passes_every_case_and_leaves_no_child_at_the_cap() {
         pid.trim()
     );
 }
+
+#[test]
+fn the_core_arch_gate_passes_every_case_seams_included() {
+    let (out, bench) = out("selftest-arch");
+    let config = toml::from_str("packs = [\"core\"]\nintegration = \"main\"\npin = \"checkout\"\n");
+    fs::create_dir_all(&out).expect("out");
+    let gates =
+        gatekeeper_engine::packs::configured(&config.expect("config"), &out).expect("gates");
+    let arch = gates
+        .iter()
+        .find(|g| g.id.name() == "arch")
+        .expect("core/arch");
+    let result = selftest::gate(arch, &out, &bench).expect("selftest");
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    let (cases, _) = fixture_cases("arch");
+    assert_eq!(result.cases, cases);
+}

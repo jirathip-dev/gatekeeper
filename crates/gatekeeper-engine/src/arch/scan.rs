@@ -4,7 +4,7 @@ use super::{any, walk};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-const SLASHES: [&str; 13] = [
+pub(crate) const SLASHES: [&str; 13] = [
     "js", "jsx", "mjs", "cjs", "mts", "cts", "swift", "go", "kt", "java", "c", "h", "cpp",
 ];
 

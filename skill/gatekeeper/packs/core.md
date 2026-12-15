@@ -14,7 +14,7 @@ pinned actionlint on .github/workflows/
 
 ## core/arch
 
-the layers, bans, sizes, frozen and generated files and comments in .drover/arch.toml
+the layers, bans, seams, sizes, frozen and generated files and comments in .drover/arch.toml
 
 - fix: follow the rule the finding names; rerun the generator, never hand-edit a generated file
 - budget: 45s

@@ -1,0 +1,4 @@
+[[seam]]
+name = "low"
+pattern = 'fn low\('
+owner = ["crates/high/src/**"]

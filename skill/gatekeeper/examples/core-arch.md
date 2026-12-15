@@ -1068,6 +1068,184 @@ Removes `.drover/arch.toml`.
 
 The gate passes.
 
+## seam-added-inside-owner
+
+Writes `.drover/arch.toml`:
+
+```
+[[seam]]
+name = "exit"
+pattern = '\bprocess::exit\('
+owner = ["crates/high/src/**"]
+paths = ["crates/*/src/**"]
+why = "only the binary ends the process"
+```
+
+Writes `crates/high/src/lib.rs`:
+
+```
+pub fn high() -> u32 {
+    low::low()
+}
+pub fn quit() { std::process::exit(1) }
+```
+
+The gate passes.
+
+## seam-added-outside-owner
+
+Writes `.drover/arch.toml`:
+
+```
+[[seam]]
+name = "exit"
+pattern = '\bprocess::exit\('
+owner = ["crates/high/src/**"]
+paths = ["crates/*/src/**"]
+why = "only the binary ends the process"
+```
+
+Writes `crates/low/src/lib.rs`:
+
+```
+pub fn low() -> u32 {
+    1
+}
+pub fn quit() { std::process::exit(1) }
+```
+
+The gate fails and its log prints `seam exit: crates/low/src/lib.rs:4: use crates/high/src/**: only the binary ends the process`.
+
+Fix: follow the rule the finding names; rerun the generator, never hand-edit a generated file. Rerun: `./.gatekeeper/run check --gate core/arch`
+
+## seam-bad-regex
+
+Writes `.drover/arch.toml`:
+
+```
+[[seam]]
+name = "broken"
+pattern = "exit(("
+owner = ["crates/high/src/**"]
+```
+
+The gate fails and its log prints `seam `broken`: bad pattern `exit((`: an unclosed `(``.
+
+Fix: follow the rule the finding names; rerun the generator, never hand-edit a generated file. Rerun: `./.gatekeeper/run check --gate core/arch`
+
+## seam-case-sensitive
+
+Writes `.drover/arch.toml`:
+
+```
+[[seam]]
+name = "provider"
+pattern = "codex"
+owner = ["crates/high/src/**"]
+```
+
+Writes `crates/low/src/lib.rs`:
+
+```
+pub fn low() -> u32 {
+    1
+}
+const L: &str = "Codex login";
+```
+
+The gate passes.
+
+## seam-drover-four-shadow
+
+Writes `.drover/arch.toml` (not shown).
+
+Writes `crates/core/src/providers/claude.rs`:
+
+```
+const C: &str = ".credentials.json";
+```
+
+Writes `crates/core/src/shed.rs`:
+
+```
+const S: &str = "shed.sock";
+```
+
+Writes `crates/low/src/lib.rs`:
+
+```
+pub fn low() -> u32 {
+    1
+}
+pub const KEY: &str = "ANTHROPIC_API_KEY";
+```
+
+The gate passes and its log prints `shadow seam credentials: crates/low/src/lib.rs:4: use crates/core/src/providers/**: rules.md 28: shed owns logins, tokens and accounts`.
+
+## seam-existing-match-not-in-diff
+
+Writes `.drover/arch.toml`:
+
+```
+[[seam]]
+name = "low"
+pattern = 'fn low\('
+owner = ["crates/high/src/**"]
+```
+
+Writes `crates/low/src/lib.rs`:
+
+```
+pub fn low() -> u32 {
+    1
+}
+pub fn two() -> u32 {
+    2
+}
+```
+
+The gate passes.
+
+## seam-ignore-case
+
+Writes `.drover/arch.toml`:
+
+```
+[[seam]]
+name = "provider"
+pattern = "codex"
+owner = ["crates/high/src/**"]
+ignore_case = true
+```
+
+Writes `crates/low/src/lib.rs`:
+
+```
+pub fn low() -> u32 {
+    1
+}
+const L: &str = "Codex login";
+```
+
+The gate fails and its log prints `seam provider: crates/low/src/lib.rs:4: use crates/high/src/**`.
+
+Fix: follow the rule the finding names; rerun the generator, never hand-edit a generated file. Rerun: `./.gatekeeper/run check --gate core/arch`
+
+## seam-owner-matches-no-file
+
+Writes `.drover/arch.toml`:
+
+```
+[[seam]]
+name = "lost"
+pattern = "exit"
+owner = ["crates/gone/src/**"]
+```
+
+The gate fails and its log prints `seam `lost`: owner `crates/gone/src/**` matches no file`.
+
+Fix: follow the rule the finding names; rerun the generator, never hand-edit a generated file. Rerun: `./.gatekeeper/run check --gate core/arch`
+
 ## shared-under-a-size-rule
 
 Writes `.drover/arch.toml` (not shown).

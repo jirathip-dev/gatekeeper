@@ -27,6 +27,8 @@ pub(crate) struct Arch {
     pub generate: Option<String>,
     #[serde(default)]
     pub shared: Vec<Glob>,
+    #[serde(default)]
+    pub seam: Vec<super::seam::Seam>,
 }
 
 impl Arch {

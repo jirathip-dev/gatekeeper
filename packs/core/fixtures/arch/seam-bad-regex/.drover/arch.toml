@@ -1,0 +1,4 @@
+[[seam]]
+name = "broken"
+pattern = "exit(("
+owner = ["crates/high/src/**"]

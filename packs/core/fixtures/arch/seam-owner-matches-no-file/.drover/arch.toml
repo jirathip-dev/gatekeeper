@@ -1,0 +1,4 @@
+[[seam]]
+name = "lost"
+pattern = "exit"
+owner = ["crates/gone/src/**"]

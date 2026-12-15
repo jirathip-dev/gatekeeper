@@ -49,7 +49,16 @@ pub(super) fn example_md(gate: &Gate) -> String {
     let cases = selftest::cases(gate).into_iter().map(|case| {
         let prefix = format!("{}/fixtures/{}/{case}/", gate.id.pack, gate.id.name());
         if selftest::passes(gate, case) {
-            return format!("\n## {case}\n\n{}The gate passes.\n", case_change(&prefix));
+            let want = selftest::expect(gate, case);
+            let prints = if want.is_empty() {
+                String::new()
+            } else {
+                format!(" and its log prints `{want}`")
+            };
+            return format!(
+                "\n## {case}\n\n{}The gate passes{prints}.\n",
+                case_change(&prefix)
+            );
         }
         format!(
             "\n## {case}\n\n{}The gate fails and its log prints `{}`.\n\nFix: {}. Rerun: `{}`\n",

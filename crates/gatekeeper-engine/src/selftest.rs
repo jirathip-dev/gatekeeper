@@ -238,6 +238,11 @@ pub fn gate(gate: &Gate, out: &Path, bench: &Bench) -> Result<GateResult> {
                     "{case}: failed; it must pass\n{}",
                     run.1.trim_end()
                 ));
+            } else if !run.1.contains(&want) {
+                problems.push(format!(
+                    "{case}: passed without printing `{want}`\n{}",
+                    run.1.trim_end()
+                ));
             }
             continue;
         }

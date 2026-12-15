@@ -1,0 +1,4 @@
+[[seam]]
+name = "provider"
+pattern = "codex"
+owner = ["crates/high/src/**"]
