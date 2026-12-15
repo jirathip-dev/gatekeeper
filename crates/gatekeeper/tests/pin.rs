@@ -357,3 +357,140 @@ fn every_tool_gatekeeper_builds_downloads_from_its_github_release() {
     }
     assert!(urls > 0);
 }
+
+const MINISIGN: &str = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_RELEASE/minisign.args\"\n\
+                        while [ $# -gt 0 ]; do [ \"$1\" = -p ] && cat \"$2\" > \"$FAKE_RELEASE/minisign.key\"; shift; done\n\
+                        [ -f \"$FAKE_RELEASE/refuse\" ] && { echo 'Signature verification failed' >&2; exit 1; }\n\
+                        exit 0\n";
+const GITLAB_ERA: &str =
+    "#!/bin/sh\necho 'gatekeeper 1.12.0 wrapper: fetches from gitlab.com'; exit 1\n";
+
+fn sha256(path: &Path) -> String {
+    let out = Command::new("sh")
+        .args([
+            "-c",
+            "{ sha256sum \"$0\" 2>/dev/null || shasum -a 256 \"$0\"; } | cut -d' ' -f1",
+        ])
+        .arg(path)
+        .output()
+        .expect("sha256");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+fn upgrade_commands() -> String {
+    let doc =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/pinning.md"))
+            .expect("pinning.md");
+    let (_, section) = doc
+        .split_once("\n## Upgrading from 1.12.x or older\n")
+        .expect("the upgrade section");
+    let (_, block) = section.split_once("\n```sh\n").expect("its commands");
+    block
+        .split_once("\n```\n")
+        .expect("block ends")
+        .0
+        .to_owned()
+}
+
+fn gitlab_era(name: &str) -> (PathBuf, PathBuf, String) {
+    let (root, release) = setup(name, &format!("jirathip-dev/gatekeeper v1.13.0 {SHA}"));
+    let config = read(&root, ".gatekeeper/config.toml").replace("1.0.0", "1.12.0");
+    fs::write(root.join(".gatekeeper/config.toml"), &config).expect("config");
+    script(&root.join(WRAPPER), GITLAB_ERA);
+    let mut sums: Vec<String> = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+        .iter()
+        .map(|target| {
+            let asset = release.join(format!("gatekeeper-{target}"));
+            fs::copy(env!("CARGO_BIN_EXE_gatekeeper"), &asset).expect("binary");
+            format!("{}  gatekeeper-{target}\n", sha256(&asset))
+        })
+        .collect();
+    sums.push(format!("{}  run\n", sha256(&release.join("run"))));
+    fs::write(release.join("SHA256SUMS"), sums.concat()).expect("sums");
+    script(&release.with_file_name("bin").join("minisign"), MINISIGN);
+    (root, release, config)
+}
+
+fn upgrade(root: &Path, release: &Path) -> (i32, String) {
+    let base = release.with_file_name("tmp");
+    fs::create_dir_all(&base).expect("tmp");
+    let path = format!(
+        "{}:{}",
+        release.with_file_name("bin").display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let out = Command::new("sh")
+        .args(["-c", &upgrade_commands()])
+        .current_dir(root)
+        .env("PATH", path)
+        .env("TMPDIR", base)
+        .env("FAKE_RELEASE", release)
+        .env("XDG_CACHE_HOME", release.with_file_name("cache"))
+        .output()
+        .expect("upgrade runs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code().expect("code"), text)
+}
+
+#[test]
+fn the_documented_upgrade_moves_a_gitlab_era_pin_to_a_github_release() {
+    let (root, release, _) = gitlab_era("pin-upgrade");
+    let (code, out) = upgrade(&root, &release);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains(&format!("release v1.13.0: signature ok, commit {SHA}")),
+        "{out}"
+    );
+    assert!(out.contains(".gatekeeper/config.toml: unchanged"), "{out}");
+    assert!(out.contains(".gatekeeper/run: unchanged"), "{out}");
+    let bin = release.join("gatekeeper-x86_64-unknown-linux-gnu");
+    let sum = sha256(&bin);
+    assert_eq!(
+        read(&root, ".gatekeeper/config.toml"),
+        format!(
+            "packs = [\"core\"]\nintegration = \"staging\"\n\n[tools]\nfarrier = \"../bin/farrier\"\n\n[pin]\nversion = \"1.13.0\"\naarch64-apple-darwin = \"{sum}\"\nx86_64-unknown-linux-gnu = \"{sum}\"\n"
+        )
+    );
+    assert_eq!(
+        read(&root, ".github/workflows/ci.yml"),
+        CI.replace(&format!("@{OLD} # v1.0.0"), &format!("@{SHA} # v1.13.0"))
+    );
+    assert_eq!(read(&root, WRAPPER), wrapper());
+    let key = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release.pub");
+    assert_eq!(
+        read(&release, "minisign.key"),
+        fs::read_to_string(key).expect("release.pub")
+    );
+    let args = read(&release, "minisign.args");
+    assert!(
+        args.starts_with("-V\n-p\n") && args.ends_with("/SHA256SUMS\n"),
+        "{args}"
+    );
+    let fetched = read(&release, "fetched");
+    assert!(
+        fetched
+            .lines()
+            .all(|url| url.starts_with(&format!("{DOWNLOADS}/v1.13.0/"))),
+        "{fetched}"
+    );
+
+    let (code, again) = gatekeeper(&root, &release, "1.13.0");
+    assert_eq!(code, 0, "{again}");
+    assert_eq!(again.matches(": unchanged").count(), 3, "{again}");
+}
+
+#[test]
+fn the_documented_upgrade_writes_nothing_when_the_signature_fails() {
+    let (root, release, config) = gitlab_era("pin-upgrade-refused");
+    fs::write(release.join("refuse"), "").expect("refuse");
+    let (code, out) = upgrade(&root, &release);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("Signature verification failed"), "{out}");
+    assert_eq!(read(&root, ".gatekeeper/config.toml"), config);
+    assert_eq!(read(&root, WRAPPER), GITLAB_ERA);
+    assert_eq!(read(&root, ".github/workflows/ci.yml"), CI);
+}
