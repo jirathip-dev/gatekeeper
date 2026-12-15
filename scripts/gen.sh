@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export LC_ALL=C
 cd "$(dirname "$0")/.."
 
 cargo update --workspace --offline --quiet

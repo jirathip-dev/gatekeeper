@@ -1,0 +1,33 @@
+name: linux
+run-name: linux ${{ inputs.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: the commit to build
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SHA: ${{ inputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.sha }}
+      - run: GATEKEEPER_BUILD=$SHA cargo build --release --locked -p gatekeeper
+      - run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          bin=dist/gatekeeper-x86_64-unknown-linux-gnu
+          mkdir dist && cp target/release/gatekeeper "$bin"
+          got=$("$bin" --version | tail -n 1)
+          case "$got " in *" $version "*) ;; *) echo "--version says '$got', the package is $version" >&2; exit 1 ;; esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gatekeeper-x86_64-unknown-linux-gnu
+          path: dist/gatekeeper-x86_64-unknown-linux-gnu
+          if-no-files-found: error

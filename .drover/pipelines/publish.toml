@@ -8,6 +8,13 @@ timeout = "45m"
 run = "scripts/release.sh build"
 
 [[step]]
+name = "linux"
+needs = ["mac"]
+heavy = false
+timeout = "75m"
+run = "scripts/release.sh linux"
+
+[[step]]
 name = "sign"
 needs = ["mac"]
 heavy = false

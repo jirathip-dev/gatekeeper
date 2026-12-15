@@ -1,0 +1,10 @@
+on = ["card"]
+
+[[step]]
+name = "mend"
+needs = ["mac"]
+approve = true
+heavy = false
+timeout = "90m"
+secrets = ["RELEASE_SIGNING_KEY"]
+run = "scripts/release.sh mend"
