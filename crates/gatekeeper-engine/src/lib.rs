@@ -18,6 +18,7 @@ pub(crate) mod runner;
 pub mod scope;
 pub mod select;
 pub mod selftest;
+pub mod setup;
 pub mod skill;
 
 use std::fmt;
