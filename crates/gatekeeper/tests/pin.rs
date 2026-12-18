@@ -11,13 +11,14 @@ const CURL: &str = "#!/bin/sh\necho \"$4\" >> \"$FAKE_RELEASE/fetched\"\n\
                     case \"$4\" in https://github.com/jirathip-dev/gatekeeper/releases/download/* | \
                     https://api.github.com/repos/jirathip-dev/gatekeeper/releases*) ;; \
                     *) echo \"curl: (6) Could not resolve host\" >&2; exit 6 ;; esac\n\
-                    url=${4%%\\?*}\ncp \"$FAKE_RELEASE/$(basename \"$url\")\" \"$3\"\n";
+                    url=${4%%\\?*}\nf=\"$FAKE_RELEASE/$(basename \"${url%/*}\")/${url##*/}\"\n\
+                    [ -f \"$f\" ] || f=\"$FAKE_RELEASE/${url##*/}\"\ncp \"$f\" \"$3\"\n";
 const WRAPPER: &str = ".gatekeeper/run";
 const DOWNLOADS: &str = "https://github.com/jirathip-dev/gatekeeper/releases/download";
 const RELEASES: &str = "https://api.github.com/repos/jirathip-dev/gatekeeper/releases?per_page=100";
 const FARRIER: &str = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_RELEASE/farrier.args\"\n\
                        for a in \"$@\"; do [ -f \"$a\" ] && cat \"$a\" >> \"$FAKE_RELEASE/farrier.keys\"; done\n\
-                       [ -f \"$FAKE_RELEASE/refuse\" ] && { echo 'Signature: no key verifies SHA256SUMS' >&2; exit 1; }\n\
+                       [ -f \"$FAKE_RELEASE/refuse\" ] || [ -f \"$FAKE_RELEASE/$(basename \"$3\")/refuse\" ] && { echo 'Signature: no key verifies SHA256SUMS' >&2; exit 1; }\n\
                        dir=$3; while [ \"$1\" != --bin ]; do shift; done\n\
                        for asset in \"$dir/$2\"-*; do \"$asset\" --version || exit 1; done\n";
 const CI: &str = "jobs:\n  gates:\n    uses: jirathip-dev/gatekeeper/.github/workflows/gates.yml@0123456789abcdef0123456789abcdef01234567 # v1.0.0\n    secrets:\n      private-names: ${{ secrets.NAMES }}\n  other:\n    steps:\n      - uses: actions/checkout@v4\n";
@@ -280,11 +281,49 @@ fn outdated_exits_1_with_one_line_when_a_newer_signed_release_verifies() {
     }
 }
 
-#[test]
-fn outdated_exits_0_when_the_pin_is_the_latest_verified_release() {
-    let (root, release) = with_releases("pin-outdated-current");
-    let config = read(&root, ".gatekeeper/config.toml").replace("1.0.0", "1.2.3");
+fn pinned_below_two_releases(name: &str, pinned: &str) -> (PathBuf, PathBuf) {
+    let (root, release) = setup(name, "unused");
+    let config = read(&root, ".gatekeeper/config.toml").replace("1.0.0", pinned);
     fs::write(root.join(".gatekeeper/config.toml"), config).expect("config");
+    fs::write(
+        release.join("releases"),
+        r#"[{"tag_name": "v1.2.0", "draft": false, "prerelease": false}, {"tag_name": "v1.1.0", "draft": false, "prerelease": false}]"#,
+    )
+    .expect("releases");
+    for tag in ["v1.1.0", "v1.2.0"] {
+        fs::create_dir_all(release.join(tag)).expect("tag dir");
+        fs::write(
+            release.join(tag).join("SHA256SUMS.minisig"),
+            format!("untrusted comment: signature\nRUQsig\ntrusted comment: jirathip-dev/gatekeeper {tag} {SHA}\nglobal\n"),
+        )
+        .expect("sig");
+    }
+    (root, release)
+}
+
+#[test]
+fn outdated_fails_naming_a_newer_release_whose_signature_is_refused() {
+    let (root, release) = pinned_below_two_releases("pin-outdated-refused", "1.1.0");
+    fs::write(release.join("v1.2.0/refuse"), "").expect("refuse");
+    let (code, out) = gatekeeper(&root, &release, "--outdated");
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("v1.2.0: refused") && out.contains("no key verifies SHA256SUMS"),
+        "{out}"
+    );
+}
+
+#[test]
+fn outdated_exits_1_with_one_line_when_every_release_verifies() {
+    let (root, release) = pinned_below_two_releases("pin-outdated-all-verify", "1.1.0");
+    let (code, out) = gatekeeper(&root, &release, "--outdated");
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(out, "pinned 1.1.0, latest 1.2.0\n");
+}
+
+#[test]
+fn outdated_exits_0_when_the_pin_is_the_latest_release() {
+    let (root, release) = pinned_below_two_releases("pin-outdated-current", "1.2.0");
     let (code, out) = gatekeeper(&root, &release, "--outdated");
     assert_eq!(code, 0, "{out}");
     assert_eq!(out, "");
