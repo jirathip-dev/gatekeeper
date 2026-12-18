@@ -191,9 +191,7 @@ pub fn node_path(tool: &NodeTool, target: &str, cache: &Path) -> Result<PathBuf>
     }
     let part = dir.with_extension("part");
     for stale in [&part, &dir] {
-        if stale.exists() {
-            fs::remove_dir_all(stale).map_err(|e| Error::at(stale, e))?;
-        }
+        remove(stale)?;
     }
     let tgz = part.join("package.tgz");
     for package in wanted {
@@ -216,27 +214,46 @@ pub fn node_path(tool: &NodeTool, target: &str, cache: &Path) -> Result<PathBuf>
 /// # Errors
 pub fn asset_path(asset: &Asset, setup: Option<&str>, cache: &Path) -> Result<PathBuf> {
     let dir = cache.join("tools").join(&asset.sha256);
-    let bin = dir.join(asset.bin.as_deref().unwrap_or("tool"));
+    let rel = asset.bin.as_deref().unwrap_or("tool");
+    let bin = dir.join(rel);
     if bin.is_file() {
         return Ok(bin);
     }
-    fs::create_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
     let part = dir.with_extension("part");
-    let part_s = part.to_string_lossy();
-    download(&asset.url, &asset.sha256, &part, cache)?;
+    let archive = dir.with_extension("tgz");
+    for stale in [&part, &dir, &archive] {
+        remove(stale)?;
+    }
+    fs::create_dir_all(&part).map_err(|e| Error::at(&part, e))?;
     if asset.bin.is_some() {
+        download(&asset.url, &asset.sha256, &archive, cache)?;
         runner::ok(
             "tar",
-            &["-xzf", &part_s, "-C", &dir.to_string_lossy()],
+            &[
+                "-xzf",
+                &archive.to_string_lossy(),
+                "-C",
+                &part.to_string_lossy(),
+            ],
             cache,
         )?;
-        fs::remove_file(&part).map_err(|e| Error::at(&part, e))?;
+        fs::remove_file(&archive).map_err(|e| Error::at(&archive, e))?;
         if let Some(script) = setup {
-            runner::ok("sh", &["-euc", script], &dir)?;
+            runner::ok("sh", &["-euc", script], &part)?;
         }
     } else {
-        fs::rename(&part, &bin).map_err(|e| Error::at(&bin, e))?;
+        download(&asset.url, &asset.sha256, &part.join(rel), cache)?;
     }
-    executable(&bin)?;
+    executable(&part.join(rel))?;
+    fs::rename(&part, &dir).map_err(|e| Error::at(&dir, e))?;
     Ok(bin)
+}
+
+fn remove(stale: &Path) -> Result<()> {
+    match fs::symlink_metadata(stale) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(stale),
+        Ok(_) => fs::remove_file(stale),
+        Err(_) => Ok(()),
+    }
+    .map_err(|e| Error::at(stale, e))
 }

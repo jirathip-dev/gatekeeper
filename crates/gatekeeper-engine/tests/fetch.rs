@@ -188,6 +188,26 @@ fn a_built_tools_archive_is_fetched_by_its_pin_and_refused_with_a_wrong_checksum
     assert_eq!(String::from_utf8_lossy(&out.stdout), "built\n");
 }
 
+#[test]
+fn a_failed_setup_caches_nothing_and_the_next_fetch_runs_setup_again() {
+    let dir = scratch("fetch-setup-retry");
+    let (url, bytes) = built_archive(&dir);
+    let cache = dir.join("cache");
+    let asset = Asset {
+        url,
+        sha256: sha256_hex(&bytes),
+        bin: Some("bin/sqlx".into()),
+    };
+    let fixed = dir.join("fixed");
+    let setup = format!("cp '{}' bin/sqlx", fixed.display());
+    asset_path(&asset, Some(&setup), &cache).expect_err("setup fails while its input is missing");
+    assert!(!cache.join("tools").join(&asset.sha256).exists());
+    fs::write(&fixed, "#!/bin/sh\necho set up\n").expect("setup input");
+    let bin = asset_path(&asset, Some(&setup), &cache).expect("setup runs again");
+    let out = Command::new(&bin).output().expect("the bin runs");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "set up\n");
+}
+
 fn built_tools() -> Vec<(PathBuf, BinaryTool)> {
     let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
     let mut built = Vec::new();
