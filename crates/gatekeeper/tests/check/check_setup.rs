@@ -68,3 +68,22 @@ fn setup_json_prints_nothing_in_a_repo_that_does_not_use_gatekeeper() {
     let (code, out) = gk(&root, &["setup", "--json"], &[]);
     assert_eq!((code, out.as_str()), (0, ""));
 }
+
+#[test]
+fn setup_json_asks_no_benchmark_of_a_repo_with_no_app() {
+    let config = "packs = []\nintegration = \"main\"\npin = \"checkout\"\n";
+    let root = repo("setup-no-app", config, &[]);
+    let (code, out) = gk(&root, &["setup", "--json"], &[]);
+    assert_eq!((code, out.as_str()), (0, ""));
+}
+
+#[test]
+fn setup_json_asks_a_benchmark_of_a_repo_with_an_app() {
+    let config = "packs = []\nintegration = \"main\"\npin = \"checkout\"\n";
+    let root = repo("setup-go-no-bench", config, &[]);
+    fs::write(root.join("go.mod"), "module a\n").expect("go.mod");
+    let (code, out) = gk(&root, &["setup", "--json"], &[]);
+    assert_eq!(code, 0, "{out}");
+    let names: Vec<_> = gaps(&out).iter().map(|g| g["gap"].clone()).collect();
+    assert_eq!(names, ["go/pack", "bench"], "{out}");
+}

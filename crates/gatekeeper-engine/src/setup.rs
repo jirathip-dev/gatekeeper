@@ -169,9 +169,11 @@ pub fn gaps(root: &Path) -> Result<Vec<Gap>> {
     let config = config::load(root)?;
     let gates = packs::configured(&config, root)?;
     let mut gaps = Vec::new();
+    let mut has_app = false;
     for (lang, pack, markers) in LANGUAGES {
         let on = pack.is_some_and(|p| config.packs.contains(&p));
         let marker = markers.iter().find(|m| root.join(m).is_file());
+        has_app |= on || marker.is_some();
         match (pack, marker) {
             (None, Some(m)) => gaps.push(Gap::tool(
                 format!("{lang}/pack"),
@@ -202,9 +204,10 @@ pub fn gaps(root: &Path) -> Result<Vec<Gap>> {
             _ => {}
         }
     }
-    if !gates
-        .iter()
-        .any(|g| g.needs.contains(&Capability::QuietHost))
+    if has_app
+        && !gates
+            .iter()
+            .any(|g| g.needs.contains(&Capability::QuietHost))
     {
         gaps.push(Gap::repo(
             "bench".into(),
