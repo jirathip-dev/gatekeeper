@@ -1,8 +1,28 @@
-about = "on a lane's host over budget is a warning; the reruns still run"
+about = "on a lane's host a changed test over budget is a warning; the reruns still run"
 runner = "nextest"
 trigger = "lane"
 runs = ["nextest.xml", "nextest-rerun-slow.xml", "nextest-rerun-slow.xml"]
 rerun = ["demo-app board::tests::renders_slowly"]
 only = "-E '(binary_id(=demo-app) & test(=board::tests::renders_slowly))'"
 findings = ["failed: demo-app tests::fails_on_purpose"]
-warnings = ["warn: over 2 s: demo-app board::tests::renders_slowly took 2.5 s at its fastest of 3"]
+warnings = ["warn: over 2 s: demo-app board::tests::renders_slowly took 2.5 s at its fastest of 3 (changed in this change)"]
+diff = '''
+diff --git a/src/board.rs b/src/board.rs
+--- a/src/board.rs
++++ b/src/board.rs
+@@ -5 +5 @@ mod tests {
+-    fn renders_slowly() {}
++    fn renders_slowly() { super::render(); }
+'''
+
+[krates]
+"" = "demo-app"
+
+[head]
+"src/board.rs" = '''pub fn render() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn renders_slowly() { super::render(); }
+}
+'''

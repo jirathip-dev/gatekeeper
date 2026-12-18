@@ -1,0 +1,8 @@
+about = "a test over 2 s that the diff does not touch and the slow list does not name is a warning on a pull request and is not run again; a failed test fails it"
+runner = "nextest"
+trigger = "pull-request"
+runs = ["nextest.xml"]
+rerun = []
+only = ""
+findings = ["failed: demo-app tests::fails_on_purpose"]
+warnings = ["warn: over 2 s, not listed: demo-app board::tests::renders_slowly 2.5 s"]

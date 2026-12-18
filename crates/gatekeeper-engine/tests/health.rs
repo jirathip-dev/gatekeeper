@@ -153,7 +153,7 @@ fn each_pure_case_reruns_and_judges_as_its_folder_expects() {
         assert_eq!(stale, case.stale, "{name}: stale");
         seen += 1;
     }
-    assert_eq!(seen, 15);
+    assert_eq!(seen, 16);
 }
 
 #[test]
@@ -289,7 +289,11 @@ fn a_timed_gate_runs_through_a_stand_in_runner_as_its_folder_expects() {
         cx.config.tests.soak.clone_from(&case.soak);
         match case.trigger {
             RunKind::Integration => cx.host = Host::Ci { warm_cache: false },
-            _ => cx.base = Some(sha.clone()),
+            RunKind::PullRequest => {
+                cx.host = Host::Ci { warm_cache: false };
+                cx.base = Some(sha.clone());
+            }
+            RunKind::Lane => cx.base = Some(sha.clone()),
         }
         let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
         let written = written_by_done(&plan, &root, &report, (&sha, cx.facts.today));
@@ -315,5 +319,5 @@ fn a_timed_gate_runs_through_a_stand_in_runner_as_its_folder_expects() {
             );
         }
     }
-    assert_eq!(seen, 8);
+    assert_eq!(seen, 10);
 }

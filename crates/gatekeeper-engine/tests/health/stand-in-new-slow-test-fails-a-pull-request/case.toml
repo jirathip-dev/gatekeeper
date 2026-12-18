@@ -1,0 +1,42 @@
+about = "on a pull request, a test the diff adds that runs over 2 s runs three times and fails the gate at its fastest"
+gate = """
+about = "the tests, timed"
+fix = "fix the test the log names"
+budget_secs = 30
+run = "sh runner.sh {only}"
+
+[timed]
+runner = "nextest"
+junit = "target/nextest/ci/junit.xml"
+"""
+trigger = "pull-request"
+runs = ["nextest-loaded.xml", "nextest-rerun-slow.xml", "nextest-rerun-slow.xml"]
+calls = ["", "-E (binary_id(=demo-app) & test(=board::tests::renders_slowly))", "-E (binary_id(=demo-app) & test(=board::tests::renders_slowly))"]
+fails = true
+log = ["2 tests · 1 run 3 times · 0 over 2 s listed", "over 2 s: demo-app board::tests::renders_slowly took 2.5 s at its fastest of 3 (changed in this change)"]
+
+[base]
+"Cargo.toml" = "[package]\nname = \"demo-app\"\nversion = \"0.1.0\"\n"
+"src/board.rs" = """
+pub fn render() {}
+"""
+"src/lib.rs" = """
+pub mod board;
+pub fn add(a: u32, b: u32) -> u32 { a + b }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn adds() { assert_eq!(add(1, 2), 3); }
+}
+"""
+
+[head]
+"src/board.rs" = """
+pub fn render() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn renders_slowly() { super::render(); }
+}
+"""

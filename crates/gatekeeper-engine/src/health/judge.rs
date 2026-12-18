@@ -63,7 +63,7 @@ fn secs(t: Millis) -> String {
     format!("{}.{} s", t.0 / 1000, t.0 % 1000 / 100)
 }
 
-/// The tests to run twice more: on the integration branch the failed ones; else changed ones, and those over budget that are not on the slow list.
+/// The tests to run twice more: on the integration branch the failed ones; else the changed ones.
 #[must_use]
 pub fn rerun_set<'a>(first: &'a [Case], e: &Evidence) -> Vec<&'a Case> {
     if e.kind == RunKind::Integration {
@@ -71,9 +71,7 @@ pub fn rerun_set<'a>(first: &'a [Case], e: &Evidence) -> Vec<&'a Case> {
     }
     let ran = first.iter().filter(|c| c.ended != Ended::Skipped);
     let ran = ran.filter(|c| soak_file(c, e).is_none());
-    let again =
-        ran.filter(|c| is_changed(c, e) || over(c.took, e.budget) && !e.slow.contains(&c.id()));
-    again.collect()
+    ran.filter(|c| is_changed(c, e)).collect()
 }
 
 fn judged(case: &Case, runs: &[&Case], e: &Evidence, out: &mut Verdict) {
@@ -118,22 +116,17 @@ fn judged(case: &Case, runs: &[&Case], e: &Evidence, out: &mut Verdict) {
     }
     let b = e.budget.0;
     let took = secs(fastest);
-    match () {
-        () if listed && !changed => out
-            .warnings
-            .push(format!("warn: over {b} s, listed: {id} {took}")),
-        () => {
-            let why = if changed {
-                " (changed in this change)"
-            } else {
-                ""
-            };
-            let line = format!("over {b} s: {id} took {took} at its fastest of {n}{why}");
-            match e.kind {
-                RunKind::PullRequest => out.findings.push(line),
-                RunKind::Lane | RunKind::Integration => out.warnings.push(format!("warn: {line}")),
-            }
-        }
+    if !changed {
+        let list = if listed { "listed" } else { "not listed" };
+        out.warnings
+            .push(format!("warn: over {b} s, {list}: {id} {took}"));
+        return;
+    }
+    let line =
+        format!("over {b} s: {id} took {took} at its fastest of {n} (changed in this change)");
+    match e.kind {
+        RunKind::PullRequest => out.findings.push(line),
+        RunKind::Lane | RunKind::Integration => out.warnings.push(format!("warn: {line}")),
     }
 }
 

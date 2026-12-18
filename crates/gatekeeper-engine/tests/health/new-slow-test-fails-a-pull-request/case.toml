@@ -1,0 +1,32 @@
+about = "a test the diff adds that runs over 2 s runs twice more and fails a pull request at its fastest"
+runner = "nextest"
+trigger = "pull-request"
+runs = ["nextest.xml", "nextest-rerun-slow.xml", "nextest-rerun-slow.xml"]
+rerun = ["demo-app board::tests::renders_slowly"]
+only = "-E '(binary_id(=demo-app) & test(=board::tests::renders_slowly))'"
+findings = ["failed: demo-app tests::fails_on_purpose", "over 2 s: demo-app board::tests::renders_slowly took 2.5 s at its fastest of 3 (changed in this change)"]
+diff = '''
+diff --git a/src/board.rs b/src/board.rs
+--- a/src/board.rs
++++ b/src/board.rs
+@@ -1,0 +2,6 @@ pub fn render() {}
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn renders_slowly() { super::render(); }
++}
++
+'''
+
+[krates]
+"" = "demo-app"
+
+[head]
+"src/board.rs" = '''pub fn render() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn renders_slowly() { super::render(); }
+}
+
+'''

@@ -5,11 +5,31 @@ runs = ["nextest.xml", "nextest-rerun-slow.xml", "nextest-rerun-slow.xml"]
 today = "2026-11-26"
 rerun = ["demo-app board::tests::renders_slowly"]
 only = "-E '(binary_id(=demo-app) & test(=board::tests::renders_slowly))'"
-findings = ["over 2 s: demo-app board::tests::renders_slowly took 2.5 s at its fastest of 3"]
+findings = ["over 2 s: demo-app board::tests::renders_slowly took 2.5 s at its fastest of 3 (changed in this change)"]
 warnings = ["warn: quarantined until 2026-11-26 (#42): failed: demo-app tests::fails_on_purpose"]
+diff = '''
+diff --git a/src/board.rs b/src/board.rs
+--- a/src/board.rs
++++ b/src/board.rs
+@@ -5 +5 @@ mod tests {
+-    fn renders_slowly() {}
++    fn renders_slowly() { super::render(); }
+'''
 
 [[flaky]]
 test = "demo-app tests::fails_on_purpose"
 since = "2026-11-20"
 sha = "b2e8033"
 issue = 42
+
+[krates]
+"" = "demo-app"
+
+[head]
+"src/board.rs" = '''pub fn render() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn renders_slowly() { super::render(); }
+}
+'''

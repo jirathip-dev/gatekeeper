@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" skipped="0" failures="0" errors="0" uuid="5b1f0c7e-2d7a-4c11-9a3e-7f0e8c1d2b44" timestamp="2026-12-17T10:02:11.120+07:00" time="2.571">
+    <testsuite name="demo-app" tests="2" skipped="0" errors="0" failures="0">
+        <testcase name="tests::adds" classname="demo-app" timestamp="2026-12-17T10:02:11.121+07:00" time="0.042"/>
+        <testcase name="board::tests::renders_slowly" classname="demo-app" timestamp="2026-12-17T10:02:11.121+07:00" time="2.563"/>
+    </testsuite>
+</testsuites>
