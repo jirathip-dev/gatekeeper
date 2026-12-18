@@ -1,7 +1,7 @@
 use crate::{Error, Result, graph, packs, scope};
 use gatekeeper_model::{
-    Affected, Config, Decision, Filter, Gate, Graph, Host, Job, PackId, Plan, Planned, Platform,
-    Shard, Skip, Trigger, When, Workspace, is_name,
+    Affected, Config, Decision, Filter, Gate, Glob, Graph, Host, Job, PackId, Plan, Planned,
+    Platform, Shard, Skip, Trigger, When, Workspace, is_name,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
@@ -37,7 +37,8 @@ fn ignored_only(gate: &Gate, cx: &Scoped) -> bool {
     hit.is_empty() && !(core && cheap)
 }
 
-fn decide(gate: &Gate, host: Host, cx: &Scoped, projects: &[String]) -> Decision {
+fn decide(gate: &Gate, host: Host, cx: &Scoped, at: (Option<&Affected>, &[String])) -> Decision {
+    let (affected, projects) = at;
     let filter = cx.filter;
     match (gate.when, filter.when) {
         (When::Nightly, When::Always) => return Decision::Skip(Skip::Nightly),
@@ -50,20 +51,22 @@ fn decide(gate: &Gate, host: Host, cx: &Scoped, projects: &[String]) -> Decision
     {
         return Decision::Skip(Skip::NotItsDay(day));
     }
-    if ignored_only(gate, cx) {
+    if ignored_only(gate, cx) && !matches!(affected, Some(Affected::All(_))) {
         return Decision::Skip(Skip::IgnoredOnly);
     }
     let trigger = &filter.trigger;
     let in_scope = match trigger {
         Trigger::Change(files) => {
-            gate.paths.is_empty() || files.iter().any(|f| gate.reads(&f.path))
+            gate.paths.is_empty()
+                || !gate.projects.is_empty()
+                || files.iter().any(|f| gate.reads(&f.path))
         }
         Trigger::Everything(_) => true,
     };
     if !in_scope {
         return Decision::Skip(Skip::OutOfScope);
     }
-    if !gate.projects.is_empty() && cx.affected.is_some() && projects.is_empty() {
+    if !gate.projects.is_empty() && affected.is_some() && projects.is_empty() {
         return Decision::Skip(Skip::NoAffectedProject);
     }
     ci_only(gate, host).map_or(Decision::Run, Decision::Skip)
@@ -113,6 +116,18 @@ struct Scoped<'a> {
     graph: &'a Graph,
     filter: &'a Filter,
     affected: Option<&'a Affected>,
+    ignore: Option<&'a [Glob]>,
+}
+
+impl Scoped<'_> {
+    fn affected_by(&self, gate: &Gate) -> Option<Affected> {
+        if gate.projects.is_empty() {
+            return self.affected.cloned();
+        }
+        let ignore = self.ignore?;
+        let widens = |f: &str| gate.widens(f, ignore);
+        Some(scope::affected(self.graph, &self.filter.trigger, widens))
+    }
 }
 
 fn leg_jobs(config: &Config, leg: &str, gates: Vec<Gate>, cx: &Scoped) -> Result<Vec<Job>> {
@@ -134,10 +149,11 @@ fn leg_jobs(config: &Config, leg: &str, gates: Vec<Gate>, cx: &Scoped) -> Result
     let planned: Vec<Planned> = gates
         .into_iter()
         .map(|gate| {
-            let projects = selected(&gate, cx.graph, cx.affected);
+            let affected = cx.affected_by(&gate);
+            let projects = selected(&gate, cx.graph, affected.as_ref());
             let decision = match config.off.get(&gate.id) {
                 Some(why) => Decision::Off(why.clone()),
-                None => decide(&gate, host, cx, &projects),
+                None => decide(&gate, host, cx, (affected.as_ref(), &projects)),
             };
             Planned {
                 gate,
@@ -233,12 +249,14 @@ pub fn plan(
         legs.entry(gate.leg.clone()).or_default().push(gate);
     }
     let ignore = config.scope.as_ref().map(|s| s.ignore.clone());
-    let affected = (ignore.as_ref()).map(|i| scope::affected(graph, filter.trigger.clone(), i));
+    let outside = |f: &str| !ignore.iter().flatten().any(|g| g.matches(f));
+    let affected = (ignore.as_ref()).map(|_| scope::affected(graph, &filter.trigger, outside));
     let cx = Scoped {
         hosts,
         graph,
         filter,
         affected: affected.as_ref(),
+        ignore: ignore.as_deref(),
     };
     let mut jobs = Vec::new();
     for (leg, gates) in legs {

@@ -143,7 +143,7 @@ enum Capability { Containers }
 actionlint, cargo-deny, oxlint, knip, anti-slop-swift). `Check` is logic built into the engine (a floor check, the
 fixture run, the token lint, the pin check), one file per check.
 
-A gate file has `paths` or `projects`, never both; with neither it always runs. `leg` defaults to the gate's pack
+A gate with `projects` widens only on the `paths` it lists, if any; with neither it always runs. `leg` defaults to the gate's pack
 and `shards` to one. `Scope::Projects`, `leg` and `shards` arrive with G10; `uploads` with G4. In a `run` line,
 `{projects}` is the affected project roots the gate's globs match and `{shard}` is `i/n`.
 

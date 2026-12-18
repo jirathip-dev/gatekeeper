@@ -1,4 +1,4 @@
-use crate::{Change, Glob, Platform, Toolchain};
+use crate::{Change, Gate, Glob, Platform, Toolchain};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -73,15 +73,15 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// Whether a project set's result reads `file`: a file of one it reaches, or one outside every project not ignored.
+    /// Whether `gate`'s result over a project set reads `file`: a file of one it reaches, or one outside every project that widens it.
     #[must_use]
-    pub fn reads(&self, reach: &BTreeSet<String>, file: &str) -> bool {
+    pub fn reads(&self, gate: &Gate, reach: &BTreeSet<String>, file: &str) -> bool {
         if file.starts_with(".gatekeeper/") {
             return true;
         }
         match self.graph.owner(file) {
             Some(root) => reach.contains(root),
-            None => !self.ignore.iter().any(|g| g.matches(file)),
+            None => gate.widens(file, &self.ignore),
         }
     }
 }

@@ -54,7 +54,7 @@ impl Inputs {
             if gate.projects.is_empty() {
                 gate.reads(path)
             } else {
-                ws.reads(&reach, path)
+                ws.reads(gate, &reach, path)
             }
         };
         let lines: Vec<String> = self

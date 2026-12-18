@@ -1,0 +1,24 @@
+gate = { run = "true", projects = ["pkgs/*"], paths = ["ci/**"], versions = ["echo 1"] }
+cache = {}
+scope = { graphs = ["pnpm"] }
+
+[files]
+"pnpm-workspace.yaml" = "packages:\n  - 'pkgs/*'\n"
+"pkgs/a/package.json" = '{"name": "a"}'
+"pkgs/b/package.json" = '{"name": "b"}'
+"ci/build.sh" = "echo build\n"
+
+[[run]]
+trigger = "lane"
+expect = "ok"
+
+[[run]]
+trigger = "lane"
+edit = { "README.md" = "outside every project, not listed" }
+expect = "cached"
+
+[[run]]
+trigger = "lane"
+edit = { "ci/build.sh" = "echo listed\n" }
+expect = "ok"
+contains = '"projects":["pkgs/a","pkgs/b"]'

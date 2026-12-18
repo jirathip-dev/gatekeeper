@@ -68,6 +68,46 @@ fn a_projects_gate_runs_over_the_affected_projects_and_a_file_outside_them_widen
     );
 }
 
+const LISTED: &str = "about = \"builds per project\"\nfix = \"none\"\nbudget_secs = 5\nprojects = [\"crates/*\"]\npaths = [\"ci/**\"]\nrun = \"echo built {projects}\"\n";
+
+#[test]
+fn a_projects_gate_widens_only_on_the_outside_files_its_paths_list() {
+    let config = format!("{CONFIG}\n[scope]\ngraphs = [\"cargo\"]\n");
+    let root = repo("listed", &config, &[("unit", UNIT), ("build", LISTED)]);
+    workspace(&root);
+    fs::create_dir_all(root.join("ci")).expect("ci");
+    fs::write(root.join("ci/build.sh"), "").expect("ci file");
+    git(&root, &["init", "-q"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    fs::write(root.join("README.md"), "").expect("readme");
+    let (code, out) = gk(&root, &["check", "--base", &base], &[]);
+    assert_eq!(code, 0, "{out}");
+    let build = out
+        .lines()
+        .find(|l| l.contains("local/build"))
+        .unwrap_or_default();
+    assert!(build.starts_with("skip"), "{out}");
+    assert!(
+        build.ends_with("no affected project matches its projects"),
+        "{out}"
+    );
+    assert!(out.contains("\nok    local/unit"), "{out}");
+    let log = fs::read_to_string(root.join("target/gatekeeper/local-unit.log")).expect("log");
+    assert!(log.contains("ran crates/a crates/b crates/c\n"), "{log}");
+    fs::write(root.join("crates/c/lib.rs"), "").expect("change c");
+    let (code, out) = gk(&root, &["check", "--base", &base], &[]);
+    assert_eq!(code, 0, "{out}");
+    let log = fs::read_to_string(root.join("target/gatekeeper/local-build.log")).expect("log");
+    assert!(log.contains("built crates/c\n"), "{log}");
+    fs::write(root.join("ci/build.sh"), "echo\n").expect("listed");
+    let (code, out) = gk(&root, &["check", "--base", &base], &[]);
+    assert_eq!(code, 0, "{out}");
+    let log = fs::read_to_string(root.join("target/gatekeeper/local-build.log")).expect("log");
+    assert!(log.contains("built crates/a crates/b crates/c\n"), "{log}");
+}
+
 const CRATES: &str = "about = \"unit tests of the affected crates\"\nfix = \"none\"\nbudget_secs = 5\nprojects = [\"crates/*\"]\nrun = \"echo ran {projects} with {cargo-packages}\"\n";
 const RUST: &str = "packs = [\"core\", \"rust\"]\nintegration = \"staging\"\npin = \"checkout\"\n\n[tools]\ncargo-machete = \"bin/fake\"\nactionlint = \"bin/fake\"\n";
 const SCOPE: &str = "\n[scope]\ngraphs = [\"cargo\"]\nignore = [\"**/*.md\", \"docs/**\", \".github/workflows/**\"]\n";

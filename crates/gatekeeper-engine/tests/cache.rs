@@ -262,7 +262,7 @@ fn each_cache_case_reports_what_its_runs_expect() {
         run_case(&entry.expect("entry").path());
         seen += 1;
     }
-    assert_eq!(seen, 38);
+    assert_eq!(seen, 39);
 }
 
 fn run_step(at: &str, step: &Run, config: &Config, dir: &Path, i: u64) {

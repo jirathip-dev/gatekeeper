@@ -118,6 +118,16 @@ impl Gate {
             || self.paths.iter().any(|g| g.matches(file))
     }
 
+    /// Whether a change to `file`, outside every project, widens this `projects` gate to every project.
+    #[must_use]
+    pub fn widens(&self, file: &str, ignore: &[Glob]) -> bool {
+        if self.paths.is_empty() {
+            !ignore.iter().any(|g| g.matches(file))
+        } else {
+            self.reads(file)
+        }
+    }
+
     /// # Errors
     pub fn from_file(id: GateId, file: GateFile, pack: &PackFile) -> Result<Gate, &'static str> {
         if file.select.is_some() {
@@ -147,9 +157,6 @@ impl Gate {
             (None, s) if !s.is_empty() => s,
             _ => return Err("give `run` or `[[step]]`, not both"),
         };
-        if !file.paths.is_empty() && !file.projects.is_empty() {
-            return Err("give `paths` or `projects`, not both");
-        }
         let leg = file.leg.unwrap_or_else(|| id.pack.to_string());
         Ok(Gate {
             leg,

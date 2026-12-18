@@ -17,7 +17,10 @@ paths = ["target/coverage/*.json"]
 
 A `projects` gate gets the affected project roots in `{projects}` and, for a Cargo workspace, the matching
 `cargo` arguments in `{cargo-packages}`: `-p <crate>` for each affected crate, or `--workspace` without `[scope]`.
-On a push, `--all` or a widened run both name every project; an ignore-only pull request skips the gate. A Rust
+On a push, `--all` or a widened run both name every project; an ignore-only pull request skips the gate. A changed
+file outside every project widens the gate to every project unless `[scope] ignore` lists it. Give the gate `paths`
+beside `projects` to list the outside files it reads instead: only those widen it and key its cache, and `[scope]
+ignore` no longer applies to it. A Rust
 test gate, for one:
 
 ```toml

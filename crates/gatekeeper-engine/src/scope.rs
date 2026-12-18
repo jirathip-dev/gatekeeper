@@ -1,23 +1,25 @@
 use crate::{Result, runner};
-use gatekeeper_model::{Affected, Change, ChangeKind, Glob, Graph, Trigger, Widened};
+use gatekeeper_model::{Affected, Change, ChangeKind, Graph, Trigger, Widened};
 use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The projects a change can reach: those holding a changed file, then every project that needs one of them.
 #[must_use]
-pub fn affected(graph: &Graph, trigger: Trigger, ignore: &[Glob]) -> Affected {
+pub fn affected(graph: &Graph, trigger: &Trigger, widens: impl Fn(&str) -> bool) -> Affected {
     let files = match trigger {
-        Trigger::Everything(why) => return Affected::All(why),
+        Trigger::Everything(why) => return Affected::All(why.clone()),
         Trigger::Change(files) => files,
     };
     let mut hit = BTreeSet::new();
-    for file in files.into_iter().map(|c| c.path) {
-        match graph.owner(&file) {
+    for file in files.iter().map(|c| &c.path) {
+        match graph.owner(file) {
             Some(root) => {
                 hit.insert(root.clone());
             }
-            None if ignore.iter().any(|g| g.matches(&file)) => {}
-            None => return Affected::All(Widened::OutsideEveryProject(file)),
+            None if widens(file) => {
+                return Affected::All(Widened::OutsideEveryProject(file.clone()));
+            }
+            None => {}
         }
     }
     loop {
