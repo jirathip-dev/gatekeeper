@@ -118,6 +118,16 @@ every active check in .drover/rules.md passes, each rule names its enforcer, and
 - rerun: `./.gatekeeper/run check --gate core/rules`
 - what a failure looks like: [core-rules](../examples/core-rules.md)
 
+## core/shrink-list
+
+each [[shrink.list]] file matches its checked-in list (no new file, no stale entry), and each [[shrink.count]] command's integer stays under ci/ratchet/shrink-<name>.d, falling down to zero
+
+- fix: delete the new file or stale entry (./.gatekeeper/run baseline core/shrink-list shrinks a list and lowers a count); a raise needs `Ratchet: shrink-<name> <old> → <new> (#issue, q<N>)`
+- budget: 30s
+- cached: no, cache = false
+- rerun: `./.gatekeeper/run check --gate core/shrink-list`
+- what a failure looks like: [core-shrink-list](../examples/core-shrink-list.md)
+
 ## core/surface
 
 each [surface] count, a set of the docs gate's names list or the non-blank lines of a glob list, under the lowest ceiling in ci/ratchet/surface-<count>.d, a ceiling that only falls

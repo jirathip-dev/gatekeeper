@@ -36,9 +36,9 @@ packs = ["core", "rust"]          # core, rust, swift, ts, supabase
 integration = "staging"           # the branch pull requests target
 
 [pin]
-version = "1.1.0"
-x86_64-unknown-linux-gnu = "5cc4e98a0140ee0e190752bd141d74cf7790c943e7846078fbba4dddeaca85e4"
-aarch64-apple-darwin = "61be2d06fb38d761348f289c4b5c8e1c43be4b346c3fc00f22b5019e2fa9d959"
+version = "1.15.0"
+x86_64-unknown-linux-gnu = "0c3e4b319c380b1040a3919752c93dbe2826221c82b6d22701998e7f7fe89fc4"
+aarch64-apple-darwin = "206186c44e8645f6d61eb081f19c65ea4027fd099aed282ac05e5b2075ce2c44"
 
 [cache]                           # optional: turns the result cache on
 recheck = 1
@@ -56,42 +56,19 @@ the rest of its pack still runs:
 "core/deps" = "dependency reasons not written yet; own issue"
 ```
 
-`check`, `list` and the `gates / done` summary show each one as `off: <reason>`. An entry with an empty reason, a gate
-no configured pack has, or `core/pin` is a config error.
+`check` and `list` show each one as `off: <reason>`. An entry with an empty reason, a gate no configured pack has, or
+`core/pin` is a config error.
 
-`.github/workflows/ci.yml`, the whole file. The workflow is named by its commit; the tag is a comment:
-
-```yaml
-name: ci
-on:
-  push:
-    branches: [main, staging]
-  pull_request:
-    types: [opened, synchronize, reopened, edited]
-
-permissions:
-  contents: read
-
-jobs:
-  gates:
-    uses: jirathip-dev/gatekeeper/.github/workflows/gates.yml@c76c64fa790a1a5e5e608c25139960e74db8b44d # v1.1.0
-    secrets:
-      private-names: ${{ secrets.PRIVATE_NAMES }}
-```
-
-Each secret is passed by name; `core/pin` refuses `secrets: inherit`. Branch protection needs one check,
-`gates / done`, whatever the packs. Freeze `ci.yml` so a CI-only step can never come back: in `.drover/arch.toml`,
-
-```toml
-frozen = [".github/workflows/ci.yml"]
-```
+In CI, run `./.gatekeeper/run check --ci` (with `--pr <n>` or `--push <branch>` for the result cache, and `--nightly`
+for `when = "nightly"` gates; [docs/commands.md](docs/commands.md), [docs/speed.md](docs/speed.md)). The reusable
+`gates.yml` workflow was removed after v1.10.1.
 
 Findings that predate adoption go in a baseline that only shrinks: `./.gatekeeper/run baseline ts/oxlint` writes
 `.gatekeeper/baseline/<pack>-<gate>.txt`, here `ts-oxlint.txt`. A listed finding passes, a new one fails, and a fixed one must leave the list.
 
 ## Docs
 
-- `docs/`: one page an area: the commands, the docs gate, speed, repo-local gates, pinning, the workflows.
+- `docs/`: one page an area: the commands, the docs gate, speed, repo-local gates, pinning, releases.
 - `docs/upgrading/`: one note for each release that asks something of a repo.
 - `skill/gatekeeper/`: the lane skill, written by `./.gatekeeper/run skill --to <dir>`; `skill/gatekeeper/packs/`
   has every gate with its budget and fix.

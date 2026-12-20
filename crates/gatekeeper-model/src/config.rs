@@ -1,6 +1,6 @@
 use crate::{
     CacheConfig, CorePack, DocsConfig, DuplicationConfig, GateId, Leg, PackId, ReportConfig,
-    RustPack, ScopeConfig, Secs, SurfaceConfig, SwiftPack, TestsConfig, TsPack,
+    RustPack, ScopeConfig, Secs, ShrinkConfig, SurfaceConfig, SwiftPack, TestsConfig, TsPack,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +38,8 @@ pub struct Config {
     pub duplication: DuplicationConfig,
     #[serde(default)]
     pub surface: SurfaceConfig,
+    #[serde(default)]
+    pub shrink: ShrinkConfig,
     #[serde(default)]
     pub report: ReportConfig,
 }

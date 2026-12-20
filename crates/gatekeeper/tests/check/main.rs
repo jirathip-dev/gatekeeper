@@ -21,6 +21,7 @@ mod check_projects;
 mod check_report;
 mod check_scope;
 mod check_setup;
+mod check_shrink_list;
 mod check_surface;
 mod check_test_runner;
 mod check_tools;

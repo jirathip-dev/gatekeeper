@@ -31,6 +31,17 @@ fn case_change(prefix: &str) -> String {
                 .map(|gone| format!("Removes `{gone}`.\n\n"))
                 .collect::<Vec<_>>()
                 .concat(),
+            (_, Ok(text)) if rel.starts_with("_base/") && text.lines().count() <= SHOWN_LINES => {
+                let path = rel.trim_start_matches("_base/");
+                format!(
+                    "On the base, writes `{path}`:\n\n```\n{}\n```\n\n",
+                    text.trim_end()
+                )
+            }
+            (_, _) if rel.starts_with("_base/") => {
+                let path = rel.trim_start_matches("_base/");
+                format!("On the base, writes `{path}` (not shown).\n\n")
+            }
             (_, Ok(text)) if text.lines().count() <= SHOWN_LINES => {
                 format!("Writes `{rel}`:\n\n```\n{}\n```\n\n", text.trim_end())
             }

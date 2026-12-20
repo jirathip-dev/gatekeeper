@@ -20,6 +20,7 @@ pub mod pr_body;
 pub mod pr_speed;
 pub mod ratchet;
 pub mod rules;
+pub mod shrink_list;
 pub mod surface;
 pub mod swift_tokens;
 pub mod swift_warnings;
@@ -56,6 +57,7 @@ pub const NAMES: &[&str] = &[
     "pr-speed",
     "ratchet",
     "rules",
+    "shrink-list",
     "surface",
     "swift-tokens",
     "swift-warnings",
@@ -90,6 +92,7 @@ pub fn run(name: &str, cx: &CheckCx) -> Result<Vec<String>> {
         "pr-speed" => pr_speed::run(cx),
         "ratchet" => ratchet::run(cx),
         "rules" => rules::run(cx),
+        "shrink-list" => shrink_list::run(cx),
         "surface" => surface::run(cx),
         "swift-tokens" => swift_tokens::run(cx),
         "swift-warnings" => swift_warnings::run(cx),
@@ -108,6 +111,7 @@ pub fn baseline(name: &str, cx: &CheckCx) -> Option<Result<Written>> {
         "build-shape" => Some(build_shape::baseline(cx)),
         "duplication" => Some(duplication::baseline(cx)),
         "mutants" => Some(mutants::baseline(cx)),
+        "shrink-list" => Some(shrink_list::baseline(cx)),
         "surface" => Some(surface::baseline(cx)),
         "test-health" => Some(test_health::baseline(cx)),
         _ => None,

@@ -56,6 +56,6 @@ only by `workflow_dispatch`, with an optional `runner` input (default `ubuntu-la
 ## GitLab
 
 GitLab (`guyjrt/gatekeeper`) is a push-only backup: the repo has no `.gitlab-ci.yml`, so nothing runs there. The
-releases up to 1.13.x and the tools published there before stay in its package registry, untouched, so a repo pinned
-to 1.13.x or older keeps fetching with its own wrapper. The GitLab runner and `release-cli` set up for the retired
-`release`, `tools` and `nightly` jobs are no longer used.
+releases up to 1.12.x and the tools published there before stay in its package registry, untouched, so a repo pinned
+to 1.12.x or older keeps fetching with its own wrapper (1.13.0 and later are on GitHub only). The GitLab runner and
+`release-cli` set up for the retired `release`, `tools` and `nightly` jobs are no longer used.

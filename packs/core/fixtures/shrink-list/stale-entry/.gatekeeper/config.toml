@@ -1,0 +1,8 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[[shrink.list]]
+name = "legacy"
+globs = ["lib/**/*.rs"]
+list = "ci/legacy.txt"
