@@ -141,7 +141,9 @@ fn verified(
         .map_err(|e| Error(format!("{tag}: refused: {e}"))))
 }
 
-fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified)> {
+type Refused = Vec<([u32; 3], Error)>;
+
+fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified, Refused)> {
     let list = scratch.join("releases.json");
     fetch(RELEASES, &list)?;
     let text = fs::read_to_string(&list).map_err(|e| Error::at(&list, e))?;
@@ -156,16 +158,23 @@ fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified)> {
     signed.sort_unstable();
     signed.dedup();
     let mut refused = Vec::new();
-    for (_, version) in signed.into_iter().rev() {
+    for (rank, version) in signed.into_iter().rev() {
         match verified(version, scratch, farrier)? {
-            Ok(v) => return Ok((version.to_owned(), v)),
-            Err(e) => refused.push(e.0),
+            Ok(v) => return Ok((version.to_owned(), v, refused)),
+            Err(e) => refused.push((rank, e)),
         }
     }
     Err(Error(format!(
         "no signed release verifies: {}",
-        refused.join("; ")
+        joined(refused.iter())
     )))
+}
+
+fn joined<'a>(refused: impl Iterator<Item = &'a ([u32; 3], Error)>) -> String {
+    refused
+        .map(|(_, e)| e.0.as_str())
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn write(root: &Path, rel: &str, new: &str, what: &str) -> Result<String> {
@@ -243,8 +252,19 @@ pub fn outdated(root: &Path, scratch: &Path, cache: &Path) -> Result<Option<Stri
             pin.version
         ))
     })?;
-    let (new, _) = latest(scratch, &farrier)?;
-    Ok((semver(&new) > Some(old)).then(|| format!("pinned {}, latest {new}", pin.version)))
+    let (new, _, refused) = latest(scratch, &farrier)?;
+    if semver(&new) > Some(old) {
+        return Ok(Some(format!("pinned {}, latest {new}", pin.version)));
+    }
+    let newer: Vec<_> = refused.iter().filter(|(v, _)| *v > old).collect();
+    if newer.is_empty() {
+        return Ok(None);
+    }
+    Err(Error(format!(
+        "pinned {}, a newer release does not verify, pin it by hand once it is checked: {}",
+        pin.version,
+        joined(newer.into_iter())
+    )))
 }
 
 /// # Errors
@@ -254,7 +274,8 @@ pub fn pin(root: &Path, version: &str, scratch: &Path, cache: &Path) -> Result<V
     }
     let (text, _, farrier) = setup(root, scratch, cache)?;
     let (version, (sha, sums)) = if version == "latest" {
-        latest(scratch, &farrier)?
+        let (version, verified, _) = latest(scratch, &farrier)?;
+        (version, verified)
     } else {
         (version.to_owned(), verified(version, scratch, &farrier)??)
     };

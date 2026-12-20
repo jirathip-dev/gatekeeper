@@ -3,7 +3,7 @@ use gatekeeper_engine::{pin, run};
 use std::io::Write as _;
 use std::process::ExitCode;
 
-/// `pin <version>|latest`: check that release's signed list, then write `[pin]`, the `uses:` lines and the wrapper; `pin --outdated` exits 1 when a newer one verifies.
+/// `pin <version>|latest`: check that release's signed list, then write `[pin]`, the `uses:` lines and the wrapper; `pin --outdated` exits 1 when a newer one verifies, 2 naming a newer one it refuses.
 pub fn run(args: &[String]) -> ExitCode {
     let [arg] = args else {
         return cli::usage_error(&"usage: gatekeeper pin <version>|latest|--outdated");

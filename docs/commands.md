@@ -7,7 +7,7 @@
 | `check` | Runs every gate in scope. `--pack <p>`, `--gate <pack/name>`, `--leg <name>`, `--shard <i>/<n>`, `--all` (every project, no cache reads), `--no-cache` (reads and writes nothing), `--base <rev>`, `--pr-body <file>`, `--nightly` (only `when = "nightly"` gates), `--ci` (the CI host kind; with `--pr <n>` or `--push <branch>` for the result cache) |
 | `list` | Each gate, its budget and its cache key or why it is not cached. `--pack`, `--gate`, `--json` |
 | `pin <version>`, `pin latest` | Checks that release's (or the newest verified release's) signed checksums and rewrites `[pin]`, the `uses:` lines and the wrapper |
-| `pin --outdated` | Exits 1 with `pinned <old>, latest <new>` when a newer signed release verifies, 0 when `[pin]` is the latest, 2 when the lookup fails |
+| `pin --outdated` | Exits 1 with `pinned <old>, latest <new>` when a newer signed release verifies, 0 when `[pin]` is the latest, 2 when the lookup fails or `[pin]` is the latest that verifies but a newer release is refused (it names each and why) |
 | `baseline <pack/name>` | Lists a gate's current findings once; after that it only drops the fixed ones |
 | `skill --to <dir>` | Writes the lane skill for the pinned version: each gate's `about`, its fix and how to rerun it |
 | `setup --json` | One JSON line per gap the repo or gatekeeper has, read only and offline: see [Setup gaps](#setup-gaps) |
