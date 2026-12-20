@@ -53,6 +53,11 @@ impl CountName {
     }
 
     #[must_use]
+    pub fn shrink(set: &SetName) -> CountName {
+        CountName(format!("shrink-{set}"))
+    }
+
+    #[must_use]
     pub fn build_shape(krate: &str) -> CountName {
         CountName(format!("build-shape-{krate}"))
     }

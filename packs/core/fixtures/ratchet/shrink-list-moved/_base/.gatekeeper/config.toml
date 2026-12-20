@@ -1,0 +1,8 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[[shrink.list]]
+name = "css"
+globs = ["web/**/*.css"]
+list = "ci/legacy-css.txt"

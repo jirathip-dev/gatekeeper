@@ -1,4 +1,5 @@
 use gatekeeper_model::Counted;
+use std::collections::BTreeSet;
 
 /// `n` rounded up to a multiple of the step: the ceiling `baseline` writes.
 #[must_use]
@@ -39,4 +40,32 @@ pub fn added(before: &str, after: &str) -> Vec<String> {
         .filter(|l| !moved(l))
         .map(str::to_owned)
         .collect()
+}
+
+pub(crate) struct ShrinkEntries {
+    pub(crate) entries: BTreeSet<String>,
+    pub(crate) dupes: Vec<String>,
+    pub(crate) invalid: Vec<String>,
+}
+
+pub(crate) fn parse_shrink_list(text: &str) -> ShrinkEntries {
+    let mut entries = BTreeSet::new();
+    let mut dupes = Vec::new();
+    let mut invalid = Vec::new();
+    for line in text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
+        if !crate::config::is_rel_path(line) {
+            invalid.push(line.to_owned());
+        } else if !entries.insert(line.to_owned()) {
+            dupes.push(line.to_owned());
+        }
+    }
+    ShrinkEntries {
+        entries,
+        dupes,
+        invalid,
+    }
 }

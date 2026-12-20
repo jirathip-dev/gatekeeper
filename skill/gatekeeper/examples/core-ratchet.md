@@ -425,6 +425,69 @@ Removes `ci/ratchet/duplication.d/2026-11-26-0.toml`.
 
 The gate passes.
 
+## shrink-list-moved
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[[shrink.list]]
+name = "css"
+globs = ["web/**/*.css"]
+list = "ci/legacy-css-v2.txt"
+```
+
+On the base, writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[[shrink.list]]
+name = "css"
+globs = ["web/**/*.css"]
+list = "ci/legacy-css.txt"
+```
+
+On the base, writes `ci/legacy-css.txt`:
+
+```
+web/old.css
+```
+
+On the base, writes `web/old.css`:
+
+```
+.old {}
+```
+
+Writes `ci/legacy-css-v2.txt`:
+
+```
+web/old.css
+web/new.css
+```
+
+Commits with the message:
+
+```
+css: move shrink list with a new file
+```
+
+Writes `web/new.css`:
+
+```
+.new {}
+```
+
+The gate fails and its log prints `ci/legacy-css-v2.txt: 1 line added; a list only shrinks`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
 ## surface-raised-with-trailer
 
 Writes `ci/ratchet/surface-verb.d/2026-11-27-3.toml`:

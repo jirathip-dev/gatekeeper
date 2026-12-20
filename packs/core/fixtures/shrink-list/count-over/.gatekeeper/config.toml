@@ -1,0 +1,7 @@
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[[shrink.count]]
+name = "app-kinds"
+run = "printf '3\n'"

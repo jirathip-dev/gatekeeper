@@ -205,3 +205,20 @@ fn the_core_arch_gate_passes_every_case_seams_included() {
     let (cases, _) = fixture_cases("arch");
     assert_eq!(result.cases, cases);
 }
+
+#[test]
+fn the_core_shrink_list_gate_passes_every_case() {
+    let (out, bench) = out("selftest-shrink-list");
+    let config = toml::from_str("packs = [\"core\"]\nintegration = \"main\"\npin = \"checkout\"\n");
+    fs::create_dir_all(&out).expect("out");
+    let gates =
+        gatekeeper_engine::packs::configured(&config.expect("config"), &out).expect("gates");
+    let gate = gates
+        .iter()
+        .find(|g| g.id.name() == "shrink-list")
+        .expect("core/shrink-list");
+    let result = selftest::gate(gate, &out, &bench).expect("selftest");
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    let (cases, _) = fixture_cases("shrink-list");
+    assert_eq!(result.cases, cases);
+}

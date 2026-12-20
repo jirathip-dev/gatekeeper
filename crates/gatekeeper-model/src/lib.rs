@@ -14,6 +14,7 @@ mod ratchet;
 mod report;
 mod scope;
 mod select;
+mod shrink;
 mod weekday;
 
 pub use cache::*;
@@ -32,4 +33,5 @@ pub use ratchet::*;
 pub use report::*;
 pub use scope::*;
 pub use select::*;
+pub use shrink::*;
 pub use weekday::*;

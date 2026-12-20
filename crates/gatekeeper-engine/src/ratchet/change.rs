@@ -1,7 +1,8 @@
 use crate::ratchet::{folder, judge};
-use crate::{Result, config, runner};
-use gatekeeper_model::Glob;
+use crate::{Error, Result, config, runner};
+use gatekeeper_model::{Glob, ShrinkConfig, ShrinkCount, ShrinkList};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::Path;
 
 const LISTS: &str = ".gatekeeper/baseline";
@@ -10,6 +11,134 @@ pub(crate) struct Grown {
     pub(crate) list: String,
     pub(crate) gate: String,
     pub(crate) added: usize,
+}
+
+fn blob_at(root: &Path, rev: &str, path: &str) -> Result<Option<String>> {
+    let listed = runner::ok("git", &["ls-tree", "-z", rev, "--", path], root)?;
+    let exists = listed.split('\0').any(|entry| {
+        entry.split_once('\t').is_some_and(|(meta, name)| {
+            name == path && meta.split_whitespace().nth(1) == Some("blob")
+        })
+    });
+    if !exists {
+        return Ok(None);
+    }
+    runner::ok("git", &["show", &format!("{rev}:{path}")], root).map(Some)
+}
+
+fn shrink_at(root: &Path, rev: &str) -> Result<ShrinkConfig> {
+    let Some(text) = blob_at(root, rev, config::PATH)? else {
+        return Ok(ShrinkConfig::default());
+    };
+    let table: toml::Table =
+        toml::from_str(&text).map_err(|e| Error(format!("{rev}:{}: {e}", config::PATH)))?;
+    let Some(shrink) = table.get("shrink").cloned() else {
+        return Ok(ShrinkConfig::default());
+    };
+    shrink
+        .try_into()
+        .map_err(|e| Error(format!("{rev}:{} [shrink]: {e}", config::PATH)))
+}
+
+fn read_opt(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(Error::at(path, e)),
+    }
+}
+
+fn glob_set(globs: &[Glob]) -> BTreeSet<String> {
+    globs.iter().map(ToString::to_string).collect()
+}
+
+fn shrink_list_touched(
+    root: &Path,
+    base: &str,
+    base_list: &ShrinkList,
+    head_lists: &[ShrinkList],
+) -> Result<Vec<Touched>> {
+    let record = format!("shrink-{}", base_list.name);
+    let Some(now_list) = head_lists.iter().find(|l| l.name == base_list.name) else {
+        return Ok(vec![Touched {
+            file: config::PATH.to_owned(),
+            count: record,
+            why: format!(
+                "[[shrink.list]] `{}` was removed or renamed; a list only shrinks",
+                base_list.name
+            ),
+        }]);
+    };
+    let mut out = Vec::new();
+    if !glob_set(&base_list.globs).is_subset(&glob_set(&now_list.globs)) {
+        out.push(Touched {
+            file: config::PATH.to_owned(),
+            count: record.clone(),
+            why: format!(
+                "[[shrink.list]] `{}` narrowed globs; a list only shrinks",
+                base_list.name
+            ),
+        });
+    }
+    if !glob_set(&now_list.exclude).is_subset(&glob_set(&base_list.exclude)) {
+        out.push(Touched {
+            file: config::PATH.to_owned(),
+            count: record.clone(),
+            why: format!(
+                "[[shrink.list]] `{}` widened exclude; a list only shrinks",
+                base_list.name
+            ),
+        });
+    }
+    if let Some(before) = blob_at(root, base, &base_list.list)? {
+        let after = read_opt(&root.join(&now_list.list))?;
+        let old = judge::parse_shrink_list(&before).entries;
+        let now = judge::parse_shrink_list(&after).entries;
+        let added = now.difference(&old).count();
+        if added > 0 {
+            let s = if added == 1 { "" } else { "s" };
+            out.push(Touched {
+                file: now_list.list.clone(),
+                count: record,
+                why: format!("{added} line{s} added; a list only shrinks"),
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn shrink_count_touched(base_count: &ShrinkCount, head_counts: &[ShrinkCount]) -> Option<Touched> {
+    let record = format!("shrink-{}", base_count.name);
+    let Some(now_count) = head_counts.iter().find(|c| c.name == base_count.name) else {
+        return Some(Touched {
+            file: config::PATH.to_owned(),
+            count: record,
+            why: format!(
+                "[[shrink.count]] `{}` was removed or renamed; a count only falls",
+                base_count.name
+            ),
+        });
+    };
+    (now_count.run.trim() != base_count.run.trim()).then(|| Touched {
+        file: config::PATH.to_owned(),
+        count: record,
+        why: format!(
+            "[[shrink.count]] `{}` changed its command; a count only falls",
+            base_count.name
+        ),
+    })
+}
+
+pub(crate) fn shrink_touched(root: &Path, base: &str, head: &ShrinkConfig) -> Result<Vec<Touched>> {
+    let base_cfg = shrink_at(root, base)?;
+    let mut out = Vec::new();
+    for base_list in &base_cfg.list {
+        out.extend(shrink_list_touched(root, base, base_list, &head.list)?);
+    }
+    for base_count in &base_cfg.count {
+        out.extend(shrink_count_touched(base_count, &head.count));
+    }
+    Ok(out)
 }
 
 pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {

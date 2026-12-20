@@ -84,11 +84,25 @@ fn lay_case(prefix: &str, dir: &Path) -> Result<()> {
                 let path = dir.join(gone);
                 fs::remove_file(&path).map_err(|e| Error::at(&path, e))?;
             }
-        } else if !CASE_META.contains(&rel) {
+        } else if !CASE_META.contains(&rel) && !rel.starts_with("_base/") {
             packs::lay(&dir.join(rel), bytes)?;
         }
     }
     Ok(())
+}
+
+fn prepare_base(gate: &Gate, case: Option<&str>, dir: &Path) -> Result<String> {
+    if dir.exists() {
+        fs::remove_dir_all(dir).map_err(|e| Error::at(dir, e))?;
+    }
+    let pack = gate.id.pack;
+    packs::materialize(&format!("{pack}/fixtures/_base/"), dir)?;
+    if let Some(case) = case {
+        let before = format!("{pack}/fixtures/{}/{case}/_base/", gate.id.name());
+        packs::materialize(&before, dir)?;
+    }
+    runner::ok("git", &["init", "-q"], dir)?;
+    commit(dir, "base")
 }
 
 fn typed<'a>(env: &'a [(String, String)], key: &str) -> &'a str {
@@ -103,12 +117,7 @@ pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> R
         .join(pack.as_str())
         .join(gate.id.name())
         .join(case.unwrap_or("clean"));
-    if dir.exists() {
-        fs::remove_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
-    }
-    packs::materialize(&format!("{pack}/fixtures/_base/"), &dir)?;
-    runner::ok("git", &["init", "-q"], &dir)?;
-    let base = commit(&dir, "base")?;
+    let base = prepare_base(gate, case, &dir)?;
     let mut head = base.clone();
     let mut prefixes = vec![format!("{pack}/fixtures/{}/", gate.id.name())];
     let mut pr_body = None;

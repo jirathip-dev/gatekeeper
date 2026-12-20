@@ -1,6 +1,6 @@
 use crate::{Error, Result, VERSION, packs};
-use gatekeeper_model::{Config, Glob, PackId, Pin};
-use std::collections::BTreeMap;
+use gatekeeper_model::{Config, Glob, PackId, Pin, ShrinkList};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub const PATH: &str = ".gatekeeper/config.toml";
@@ -58,11 +58,79 @@ pub fn load(root: &Path) -> Result<Config> {
         )));
     }
     surface(&config)?;
+    shrink(&config)?;
     rust(&config)?;
     if let Some(name) = config.tools.keys().find(|t| packs::tool_file(t).is_none()) {
         return Err(Error(format!("{PATH}: [tools] {name} is no pinned tool")));
     }
     Ok(config)
+}
+
+pub(crate) fn is_rel_path(s: &str) -> bool {
+    !s.is_empty()
+        && !s.contains('\\')
+        && !s.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+}
+
+fn shrink(config: &Config) -> Result<()> {
+    let mut names = BTreeSet::new();
+    let mut files = BTreeSet::new();
+    for l in &config.shrink.list {
+        check_shrink_list(l, &mut names, &mut files)?;
+    }
+    for c in &config.shrink.count {
+        if !names.insert(c.name.to_string()) {
+            return Err(Error(format!(
+                "{PATH}: [shrink] `{}` is named twice: one list or count per name",
+                c.name
+            )));
+        }
+        if c.run.trim().is_empty() {
+            return Err(Error(format!(
+                "{PATH}: [[shrink.count]] `{}` names no command",
+                c.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_shrink_list(
+    l: &ShrinkList,
+    names: &mut BTreeSet<String>,
+    files: &mut BTreeSet<String>,
+) -> Result<()> {
+    if !names.insert(l.name.to_string()) {
+        return Err(Error(format!(
+            "{PATH}: [shrink] `{}` is named twice: one list or count per name",
+            l.name
+        )));
+    }
+    if l.globs.is_empty() {
+        return Err(Error(format!(
+            "{PATH}: [[shrink.list]] `{}` names no glob",
+            l.name
+        )));
+    }
+    if !is_rel_path(&l.list) {
+        return Err(Error(format!(
+            "{PATH}: [[shrink.list]] `{}`: `{}` is not a repo-relative path",
+            l.name, l.list
+        )));
+    }
+    if crate::arch::any(&l.globs, &l.list) && !crate::arch::any(&l.exclude, &l.list) {
+        return Err(Error(format!(
+            "{PATH}: [[shrink.list]] `{}`: list file `{}` matches its own globs",
+            l.name, l.list
+        )));
+    }
+    if !files.insert(l.list.clone()) {
+        return Err(Error(format!(
+            "{PATH}: [[shrink.list]] `{}`: `{}` is already used by another list",
+            l.name, l.list
+        )));
+    }
+    Ok(())
 }
 
 fn rust(config: &Config) -> Result<()> {
