@@ -16,20 +16,22 @@ the wrapper refuses a binary that differs. To bump:
 $ ./.gatekeeper/run pin <version>
 ```
 
-It checks the signature, rewrites `[pin]`, the `uses: …gates.yml@<sha> # v<version>` lines and the wrapper. Then
-run `check`: a stricter gate can turn the repo red only in that one PR. `pin latest` pins the newest release whose
-signature verifies (no pre-release or draft). Drover files the bumps: its scheduled job runs `pin --outdated` and,
-on exit 1, queues a bump whose lane runs `pin latest`, fixes or baselines the new findings and lands it when green.
-`core/pin` fails a `uses:` line whose sha is not the pinned build's commit or whose comment is not its version, and an
-edited wrapper.
+It checks the signature, rewrites `[pin]` and the wrapper, and updates any legacy
+`uses: …gates.yml@<sha> # v<version>` lines left in `.github/workflows/` (no release after v1.10.1 ships `gates.yml`;
+only repos still calling an old `gates.yml` have such lines). Then run `check`: a stricter gate can turn the repo red
+only in that one PR. `pin latest` pins the newest release whose signature verifies (no pre-release or draft). Drover
+files the bumps: its scheduled job runs `pin --outdated` and, on exit 1, queues a bump whose lane runs `pin latest`,
+fixes or baselines the new findings and lands it when green. `core/pin` fails an edited wrapper and, in repos that
+still have one, any `uses:` line calling a gatekeeper workflow whose sha is not the pinned build's commit or whose
+comment is not its version.
 
 ## Upgrading from 1.12.x or older
 
 The `pin` of 1.12.x and older fetches only from GitLab, which has no 1.13.0 or later, so it cannot pin a GitHub
 release. Upgrade once by hand from the repo root, with `curl` and `minisign`: it fetches the release's `run`,
 `SHA256SUMS` and `SHA256SUMS.minisig`, checks the signature against `release.pub` and the wrapper against
-`SHA256SUMS`, writes `[pin]` and the wrapper, then runs the new `pin` so the `uses:` lines follow. It stops at the
-first failed check, before anything is written. Set `v` to the release you want:
+`SHA256SUMS`, writes `[pin]` and the wrapper, then runs the new `pin` so any legacy `uses:` lines follow. It stops at
+the first failed check, before anything is written. Set `v` to the release you want:
 
 ```sh
 sh -eu <<'UPGRADE'
