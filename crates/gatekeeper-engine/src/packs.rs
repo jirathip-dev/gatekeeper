@@ -35,16 +35,30 @@ pub(crate) fn tool_file(name: &str) -> Option<(&'static str, &'static str)> {
         .map(|(_, path, text)| (path, text))
 }
 
-pub(crate) fn lay(path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
+#[cfg(unix)]
+fn ensure_exec(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = fs::metadata(path)
+        .map_err(|e| Error::at(path, e))?
+        .permissions()
+        .mode();
+    if mode & 0o777 != 0o755 {
+        let perms = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(path, perms).map_err(|e| Error::at(path, e))?;
     }
-    fs::write(path, bytes).map_err(|e| Error::at(path, e))?;
+    Ok(())
+}
+
+pub(crate) fn lay(path: &Path, bytes: &[u8]) -> Result<()> {
+    if fs::read(path).ok().as_deref() != Some(bytes) {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
+        }
+        fs::write(path, bytes).map_err(|e| Error::at(path, e))?;
+    }
     #[cfg(unix)]
     if bytes.starts_with(b"#!") {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mode = fs::Permissions::from_mode(0o755);
-        fs::set_permissions(path, mode).map_err(|e| Error::at(path, e))?;
+        ensure_exec(path)?;
     }
     Ok(())
 }
@@ -199,4 +213,110 @@ pub(crate) fn configured_packs(
     }
     gates.extend(local);
     Ok(gates)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime};
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("gatekeeper-packs-{name}-{}", std::process::id()));
+        fs::remove_dir_all(&dir).ok();
+        dir
+    }
+
+    fn set_past_mtime(path: &Path) -> SystemTime {
+        let past = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("open")
+            .set_modified(past)
+            .expect("set_modified");
+        fs::metadata(path)
+            .expect("metadata")
+            .modified()
+            .expect("mtime")
+    }
+
+    #[test]
+    fn materialize_twice_leaves_unchanged_mtime_alone() {
+        let dir = scratch("unchanged-mtime");
+        materialize("rust/files/", &dir).expect("first materialize");
+        let clippy = dir.join("clippy.toml");
+        let before = set_past_mtime(&clippy);
+
+        materialize("rust/files/", &dir).expect("second materialize");
+
+        let after = fs::metadata(&clippy)
+            .expect("metadata")
+            .modified()
+            .expect("mtime");
+        assert_eq!(after, before);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn materialize_rewrites_changed_file() {
+        let dir = scratch("rewrites-changed");
+        materialize("rust/files/", &dir).expect("first materialize");
+        let clippy = dir.join("clippy.toml");
+        let expected = fs::read(&clippy).expect("expected bytes");
+        fs::write(&clippy, b"stale = true\n").expect("corrupt");
+        let before = set_past_mtime(&clippy);
+
+        materialize("rust/files/", &dir).expect("second materialize");
+
+        assert_eq!(fs::read(&clippy).expect("rewritten bytes"), expected);
+        let after = fs::metadata(&clippy)
+            .expect("metadata")
+            .modified()
+            .expect("mtime");
+        assert_ne!(after, before);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lay_keeps_script_mtime_and_restores_exec_mode() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = scratch("script-mode");
+        let script = dir.join("run.sh");
+        let bytes = b"#!/bin/sh\necho ok\n";
+
+        lay(&script, bytes).expect("first lay");
+        assert_eq!(
+            fs::metadata(&script).expect("meta").permissions().mode() & 0o777,
+            0o755
+        );
+        let before = set_past_mtime(&script);
+
+        lay(&script, bytes).expect("second lay");
+        assert_eq!(
+            fs::metadata(&script)
+                .expect("meta")
+                .modified()
+                .expect("mtime"),
+            before
+        );
+
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o644)).expect("chmod 644");
+        lay(&script, bytes).expect("third lay restores mode");
+        assert_eq!(
+            fs::metadata(&script).expect("meta").permissions().mode() & 0o777,
+            0o755
+        );
+        assert_eq!(
+            fs::metadata(&script)
+                .expect("meta")
+                .modified()
+                .expect("mtime"),
+            before
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
 }
