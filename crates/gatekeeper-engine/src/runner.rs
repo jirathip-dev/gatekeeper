@@ -79,13 +79,18 @@ pub(crate) fn capped(
     let ended = until(&mut child, deadline)?;
     if ended == Ended::Timeout {
         let group = format!("-{}", child.id());
-        Command::new("kill")
-            .args(["-KILL", "--", &group])
-            .status()
-            .map_err(|e| Error(format!("kill {group}: {e}")))?;
-        child.wait().map_err(|e| Error(e.to_string()))?;
+        let mut kill = Command::new("kill");
+        stop(&mut child, kill.args(["-KILL", "--", &group]))?;
     }
     Ok(ended)
+}
+
+fn stop(child: &mut Child, group_kill: &mut Command) -> Result<()> {
+    let group_killed = group_kill.status();
+    child.kill().map_err(|e| Error(e.to_string()))?;
+    child.wait().map_err(|e| Error(e.to_string()))?;
+    group_killed.map_err(|e| Error(format!("kill -{}: {e}", child.id())))?;
+    Ok(())
 }
 
 /// `sh -c line sh args…` in `cwd`, logged: `"$@"` in the line is `args`, one argument each.
@@ -141,4 +146,21 @@ pub fn ok(program: &str, args: &[&str], cwd: &Path) -> Result<String> {
         args.join(" "),
         String::from_utf8_lossy(&out.stderr).trim()
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_child_is_stopped_and_waited_for_when_the_group_kill_cannot_start() {
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("cat");
+        let err = stop(&mut child, &mut Command::new("/no/such/kill")).unwrap_err();
+        assert!(err.0.starts_with("kill -"), "{}", err.0);
+        let ended = child.try_wait().expect("try_wait");
+        assert!(ended.is_some_and(|s| !s.success()), "{ended:?}");
+    }
 }

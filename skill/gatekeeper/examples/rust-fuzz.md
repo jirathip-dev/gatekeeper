@@ -215,3 +215,32 @@ Writes `fuzz/fuzz_targets/beta.rs`:
 The gate fails and its log prints `beta: new crash, minimized input kept as target/fuzz-crashes/beta/crash-1`.
 
 Fix: a crash input that still crashes, or a new one kept under target/fuzz-crashes/<target>/, names the bug: fix it and commit the minimized input under <dir>/crashes/<target>/ so every night replays it; a missing tool is installed on the host by its owner with the command the log names, never by the gate. Rerun: `./.gatekeeper/run check --gate rust/fuzz`
+
+## tmin-fails
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.fuzz]
+targets = ["parse"]
+```
+
+With the environment:
+
+```
+FAKE_TMIN=fail
+```
+
+Writes `fuzz/corpus/parse/seed`:
+
+```
+crash
+```
+
+The gate fails and its log prints `parse: new crash, input not minimized by cargo fuzz tmin, kept as target/fuzz-crashes/parse/crash-1`.
+
+Fix: a crash input that still crashes, or a new one kept under target/fuzz-crashes/<target>/, names the bug: fix it and commit the minimized input under <dir>/crashes/<target>/ so every night replays it; a missing tool is installed on the host by its owner with the command the log names, never by the gate. Rerun: `./.gatekeeper/run check --gate rust/fuzz`

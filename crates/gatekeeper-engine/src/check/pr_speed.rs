@@ -9,16 +9,34 @@ use std::path::Path;
 const TEST_RUNNERS: [&str; 4] = ["cargo", "nextest", "vitest", "playwright"];
 const BROWSER_MARKERS: [&str; 4] = ["playwright", "chrome.sh", "webkit.sh", "ui-audit"];
 const MAX_PR_BUDGET_SECS: u32 = 600;
+const BUILDS: [&str; 4] = ["build", "test", "nextest", "run"];
+const NON_BUILDS: [&str; 9] = [
+    "bench", "c", "check", "clean", "clippy", "d", "doc", "fix", "rustdoc",
+];
+
+fn builds(args: &[&str]) -> bool {
+    let mut args = args.iter();
+    while let Some(&arg) = args.next() {
+        if ["--config", "--color", "-Z", "-C"].contains(&arg) {
+            args.next();
+        } else if !arg.starts_with(['+', '-']) {
+            let decided = NON_BUILDS.contains(&arg) || arg.contains("cargo");
+            return !decided && (BUILDS.contains(&arg) || args.any(|a| BUILDS.contains(a)));
+        }
+    }
+    false
+}
 
 fn release(words: &[&str]) -> bool {
-    let cargo = words.iter().any(|w| w.contains("cargo"));
-    let builds = words
-        .iter()
-        .any(|w| ["build", "test", "nextest", "run"].contains(w));
+    let mut rest = words.iter();
+    let mut cargo_builds = false;
+    while let Some(w) = rest.next() {
+        cargo_builds |= w.contains("cargo") && builds(rest.as_slice());
+    }
     let profile = words.contains(&"--release")
         || words.contains(&"--profile=release")
         || words.windows(2).any(|w| w == ["--profile", "release"]);
-    cargo && builds && profile
+    cargo_builds && profile
 }
 
 fn toolchain(line: &str, words: &[&str]) -> bool {
@@ -356,3 +374,6 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     check_pipelines(cx, &mut out);
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests;

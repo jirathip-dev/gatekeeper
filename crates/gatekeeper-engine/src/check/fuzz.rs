@@ -97,7 +97,7 @@ fn fresh(dir: &Path) -> Result<()> {
     fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))
 }
 
-fn minimized(cx: &Cx, fuzz: &RustFuzz, target: &str, raw: &Path) -> Result<String> {
+fn minimized(cx: &Cx, fuzz: &RustFuzz, target: &str, raw: &Path) -> Result<(String, &'static str)> {
     let name = raw.file_name().unwrap_or_default().to_string_lossy();
     let rel = format!("{KEPT}/{target}/{name}");
     let to = cx.root.join(&rel);
@@ -114,11 +114,16 @@ fn minimized(cx: &Cx, fuzz: &RustFuzz, target: &str, raw: &Path) -> Result<Strin
         "--",
         &exact,
     ];
-    cargo(cx, &args)?;
+    let done = cargo(cx, &args)?.status.success() && to.is_file();
     if !to.is_file() {
         fs::copy(raw, &to).map_err(|e| Error::at(raw, e))?;
     }
-    Ok(rel)
+    let input = if done {
+        "minimized input"
+    } else {
+        "input not minimized by cargo fuzz tmin,"
+    };
+    Ok((rel, input))
 }
 
 fn fuzz_one(cx: &Cx, fuzz: &RustFuzz, target: &str) -> Result<Vec<String>> {
@@ -150,9 +155,9 @@ fn fuzz_one(cx: &Cx, fuzz: &RustFuzz, target: &str) -> Result<Vec<String>> {
             tail(&out)
         )]);
     };
-    let rel = minimized(cx, fuzz, target, &raw)?;
+    let (rel, input) = minimized(cx, fuzz, target, &raw)?;
     Ok(vec![format!(
-        "{target}: new crash, minimized input kept as {rel}: commit it under {}/crashes/{target}/ with the fix",
+        "{target}: new crash, {input} kept as {rel}: commit it under {}/crashes/{target}/ with the fix",
         fuzz.dir
     )])
 }

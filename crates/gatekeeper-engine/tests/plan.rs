@@ -230,3 +230,42 @@ fn a_weekday_on_a_gate_that_is_not_nightly_is_refused() {
         "{err}"
     );
 }
+
+#[test]
+fn an_ignored_only_change_runs_a_projects_gate_only_when_its_paths_list_the_file() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plan-ignored-only");
+    fs::create_dir_all(root.join(".gatekeeper/gates")).expect("dir");
+    fs::create_dir_all(root.join("pkgs/a")).expect("pkg");
+    let config = "packs = []\nintegration = \"main\"\npin = \"checkout\"\n[scope]\ngraphs = [\"pnpm\"]\nignore = [\"docs/**\"]\n";
+    fs::write(root.join(config::PATH), config).expect("config");
+    fs::write(
+        root.join("pnpm-workspace.yaml"),
+        "packages:\n  - 'pkgs/*'\n",
+    )
+    .expect("ws");
+    fs::write(root.join("pkgs/a/package.json"), "{\"name\": \"a\"}").expect("manifest");
+    let gate = "about = \"a\"\nfix = \"f\"\nbudget_secs = 5\nprojects = [\"pkgs/*\"]\npaths = [\"docs/api/**\"]\nrun = \"true\"\n";
+    fs::write(root.join(".gatekeeper/gates/build.toml"), gate).expect("gate");
+    let config = config::load(&root).expect("load");
+    let planned = |path: &str| {
+        let change = Change {
+            path: path.to_owned(),
+            kind: ChangeKind::Modified,
+        };
+        let filter = Filter {
+            trigger: Trigger::Change([change].into()),
+            ..Filter::default()
+        };
+        let plan = plan::repo(&config, &root, &|_| Host::Lane, &filter).expect("plan");
+        let gate = &plan.jobs[0].gates[0];
+        (gate.decision.clone(), gate.projects.clone())
+    };
+    assert_eq!(
+        planned("docs/guide.md"),
+        (Decision::Skip(Skip::IgnoredOnly), vec![])
+    );
+    assert_eq!(
+        planned("docs/api/spec.md"),
+        (Decision::Run, vec!["pkgs/a".to_owned()])
+    );
+}

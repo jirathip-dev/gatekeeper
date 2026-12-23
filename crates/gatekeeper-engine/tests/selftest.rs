@@ -155,7 +155,7 @@ fn the_rust_fuzz_gate_passes_every_case_and_keeps_tonights_new_crash() {
     assert_eq!(fuzz.when, gatekeeper_model::When::Nightly);
     let result = selftest::gate(fuzz, &out, &bench).expect("selftest");
     assert!(result.problems.is_empty(), "{:?}", result.problems);
-    assert_eq!(result.cases, 7);
+    assert_eq!(result.cases, 8);
     let case = out.join("rust/fuzz/rotation-picks-beta");
     let kept = case.join("target/gatekeeper/files/fuzz-crashes/target/fuzz-crashes/beta/crash-1");
     assert_eq!(fs::read_to_string(kept).expect("kept input"), "crash\n");

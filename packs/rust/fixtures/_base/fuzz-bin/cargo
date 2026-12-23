@@ -33,6 +33,7 @@ for a in "$@"; do
 done
 case $cmd in
 tmin)
+    [ "${FAKE_TMIN:-}" = fail ] && exit 1
     echo crash > "$exact"
     ;;
 run)

@@ -1,4 +1,7 @@
-use gatekeeper_model::Prefix;
+use gatekeeper_model::{FailLines, Prefix};
+use serde::Deserialize;
+use serde::de::IntoDeserializer;
+use serde::de::value::Error;
 
 fn claim(prefix: &str, span: &str) -> Option<String> {
     let p = Prefix::try_from(prefix.to_owned()).ok()?;
@@ -29,4 +32,19 @@ fn a_prefix_claims_the_word_after_it() {
     for (prefix, span, want) in cases {
         assert_eq!(claim(prefix, span).as_deref(), want, "{prefix} on {span}");
     }
+}
+
+#[test]
+fn a_fail_lines_of_zero_is_a_config_error() {
+    let number = FailLines::deserialize(0_u64.into_deserializer());
+    let word = FailLines::deserialize("0".into_deserializer());
+    for got in [number, word] {
+        let err: Error = got.unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "fail_lines is a count above 0 or \"all\", not `0`"
+        );
+    }
+    let one: Result<FailLines, Error> = FailLines::deserialize(1_u64.into_deserializer());
+    assert_eq!(one, Ok(FailLines::First(1)));
 }

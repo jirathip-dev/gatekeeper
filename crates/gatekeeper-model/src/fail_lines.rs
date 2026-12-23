@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use std::num::NonZeroUsize;
 
 /// `[report]`: how a failed gate's log reaches the console.
 #[derive(Debug, Default, Deserialize)]
@@ -28,7 +29,7 @@ impl TryFrom<RawFailLines> for FailLines {
     type Error = String;
     fn try_from(raw: RawFailLines) -> Result<FailLines, String> {
         match raw {
-            RawFailLines::Count(n) => Ok(FailLines::First(n)),
+            RawFailLines::Count(n) => n.to_string().parse(),
             RawFailLines::Word(word) => word.parse(),
         }
     }
@@ -40,9 +41,9 @@ impl std::str::FromStr for FailLines {
         match s {
             "all" => Ok(FailLines::All),
             n => n
-                .parse()
-                .map(FailLines::First)
-                .map_err(|_| format!("fail_lines is a count or \"all\", not `{n}`")),
+                .parse::<NonZeroUsize>()
+                .map(|count| FailLines::First(count.get()))
+                .map_err(|_| format!("fail_lines is a count above 0 or \"all\", not `{n}`")),
         }
     }
 }
