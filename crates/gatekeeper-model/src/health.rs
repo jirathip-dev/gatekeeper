@@ -47,7 +47,7 @@ impl std::ops::Add for Lines {
 }
 
 impl Lines {
-    /// The ratio in hundredths, rounded up.
+    /// The ratio in hundredths, rounded up; no src line counts as one.
     #[must_use]
     pub fn ratio(self) -> u64 {
         (self.test * 100).div_ceil(self.src.max(1))
@@ -69,7 +69,7 @@ impl Ceiling {
 
     #[must_use]
     pub fn holds(self, lines: Lines) -> bool {
-        lines.test * 100 <= self.0 * lines.src
+        lines.ratio() <= self.0
     }
 
     #[must_use]

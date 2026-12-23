@@ -94,6 +94,29 @@ fn baseline_writes_the_first_ceiling_then_only_a_lower_one() {
 }
 
 #[test]
+fn bug_429_a_written_ceiling_holds_its_own_lines_with_no_src_line() {
+    let root = repo("test-health-no-src", CONFIG);
+    fs::remove_file(root.join("src/lib.rs")).expect("no src");
+    write(&root, "tests/t.rs", "fn a() {}\nfn b() {}\n");
+    run(&root, "git", &["add", "-A"]);
+    let (code, out) = gk(&root, &["baseline", "core/test-health"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(ceilings(&root), ["2026-12-09-200.toml"]);
+    run(&root, "git", &["add", "-A"]);
+    let check = ["check", "--gate", "core/test-health"];
+    let (code, out) = gk(&root, &check);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("tests 2 / src 0 lines: ratio 2.00, ceiling 2.00"),
+        "{out}"
+    );
+    write(&root, "tests/t.rs", &"fn t() {}\n".repeat(3));
+    let (code, out) = gk(&root, &check);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("ratio 3.00 is over the ceiling 2.00"), "{out}");
+}
+
+#[test]
 fn a_zero_budget_or_a_soak_glob_outside_tests_is_a_config_error() {
     for (tests, want) in [
         ("budget_secs = 0", "[tests] budget_secs is at least 1"),
