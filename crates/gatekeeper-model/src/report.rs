@@ -102,10 +102,40 @@ pub fn judge(steps: Result<(), Failure>, took: Millis, budget: Secs, host: Host)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct ProofSource {
+    pub schema: u8,
+    pub head: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProofStatus {
+    Passed,
+    Verified,
+    Empty,
+    Incomplete,
+    Cached,
+    Skipped,
+    Disabled,
+    Failed,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ProofRun {
+    pub law: bool,
+    pub kani: bool,
+    pub nightly: bool,
+    pub status: ProofStatus,
+    pub harnesses: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Report {
     pub version: String,
     #[serde(default)]
     pub affected: Option<Affected>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proofs: Option<ProofSource>,
     pub jobs: Vec<JobReport>,
 }
 
@@ -123,6 +153,8 @@ pub struct JobReport {
 pub struct GateReport {
     pub id: GateId,
     pub outcome: Outcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<ProofRun>,
     pub took: Millis,
     pub budget: Secs,
     pub log: String,
@@ -155,6 +187,7 @@ impl GateReport {
         GateReport {
             id: gate.id.clone(),
             outcome,
+            proof: None,
             took: Millis(0),
             budget: gate.budget,
             log: String::new(),

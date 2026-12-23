@@ -267,3 +267,22 @@ fn a_ci_project_recheck_that_differs_fails_and_counts_each_project() {
     assert!(out.contains("cached pass does not hold"), "{out}");
     assert!(out.contains("3 rechecked, 3 differed"), "{out}");
 }
+
+#[test]
+fn cached_laws_keep_provenance_without_claiming_fresh_execution() {
+    let law = format!("{KEYED}\n[law]\nholds = [\".gatekeeper/config.toml\"]\n");
+    let root = repo("cache-law", SURE, &[("law", &law)]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    for state in ["passed", "cached"] {
+        let (code, out) = gk(&root, &["check"], &[]);
+        assert_eq!(code, 0, "{out}");
+        let bytes = fs::read(root.join("target/gatekeeper/report.json")).expect("report");
+        let report: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        let gate = &report["jobs"][0]["gates"][0];
+        assert_eq!(gate["proof"]["status"], state);
+        if state == "cached" {
+            assert_eq!(gate["outcome"]["cached"]["proof"]["commit"], head);
+            assert_eq!(gate["proof"]["harnesses"], serde_json::json!([]));
+        }
+    }
+}
