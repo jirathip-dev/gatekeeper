@@ -3,7 +3,7 @@ use crate::run::CheckCx as Cx;
 use crate::runner::{self, Ended};
 use crate::{Error, Result, fs};
 use gatekeeper_model::{GateId, RustMutants};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod key;
 
@@ -35,7 +35,7 @@ fn mutate(cx: &Cx, m: &RustMutants) -> Result<(Option<String>, String)> {
         args.extend(["--file".to_owned(), path.to_string()]);
     }
     let log = cx.scratch.join("cargo-mutants.log");
-    let deadline = Instant::now() + Duration::from_secs(u64::from(m.cap_secs.0));
+    let deadline = runner::within(Duration::from_secs(u64::from(m.cap_secs.0)));
     let ended = runner::capped(("cargo", &args), (cx.root, &cx.env), &log, deadline)?;
     let lists = out.join("mutants.out");
     let read = |list: &str| fs::text(&lists.join(list));

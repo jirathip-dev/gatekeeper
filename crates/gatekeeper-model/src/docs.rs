@@ -137,3 +137,52 @@ impl Prefix {
         word.starts_with(char::is_alphanumeric).then_some(word)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_excuse_is_a_glob_with_a_reason() {
+        let read = |glob: &str, why: &str| {
+            Excuses::try_from(BTreeMap::from([(glob.to_owned(), why.to_owned())]))
+        };
+        let good = read("a/**", "vendored").expect("excuse");
+        assert!(good.0.iter().any(|g| g.matches("a/b")));
+        assert_eq!(
+            read("a/**", " ").expect_err("empty"),
+            "`a/**` needs a reason"
+        );
+        assert!(read("/a", "why").is_err());
+    }
+
+    #[test]
+    fn names_come_from_exactly_one_source() {
+        let read = |run: Option<&str>, file: Option<&str>| {
+            Names::try_from(RawNames {
+                run: run.map(str::to_owned),
+                file: file.map(str::to_owned),
+                sets: BTreeMap::new(),
+            })
+            .map(|n| n.source)
+        };
+        assert!(matches!(read(Some("sh n"), None), Ok(Source::Run(c)) if c == "sh n"));
+        assert!(matches!(read(None, Some("n")), Ok(Source::File(f)) if f == "n"));
+        for (run, file) in [(None, None), (Some("a"), Some("b"))] {
+            let err = read(run, file).expect_err("one");
+            assert_eq!(err, "[docs.names] needs exactly one of `run` and `file`");
+        }
+    }
+
+    #[test]
+    fn a_set_name_is_plain_and_a_prefix_ends_in_its_name() {
+        let set = SetName::try_from("a-1".to_owned()).expect("set");
+        assert_eq!(set.to_string(), "a-1");
+        for bad in ["", "A", "a_b"] {
+            assert!(SetName::try_from(bad.to_owned()).is_err(), "{bad}");
+        }
+        for bad in ["{name}", "a {name} b", "{name} {name}", "a"] {
+            assert!(Prefix::try_from(bad.to_owned()).is_err(), "{bad}");
+        }
+    }
+}

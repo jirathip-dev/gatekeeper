@@ -330,6 +330,14 @@ fn outdated_exits_0_when_the_pin_is_the_latest_release() {
 }
 
 #[test]
+fn outdated_exits_0_when_only_the_pinned_release_itself_is_refused() {
+    let (root, release) = pinned_below_two_releases("pin-outdated-itself", "1.2.0");
+    fs::write(release.join("v1.2.0/refuse"), "").expect("refuse");
+    let (code, out) = gatekeeper(&root, &release, "--outdated");
+    assert_eq!((code, out.as_str()), (0, ""));
+}
+
+#[test]
 fn outdated_exits_2_when_the_release_list_cannot_be_fetched() {
     let (root, release) = setup(
         "pin-outdated-offline",

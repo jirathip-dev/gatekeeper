@@ -1,0 +1,7 @@
+about = "weekly: with each linked bug's fix taken out by its ci/bugs/<n>.patch, the test named bug_<n>_ builds and fails"
+fix = "a test that passes without its fix guards nothing: make it fail under ci/bugs/<n>.patch, or cut the patch so it undoes the whole fix"
+budget_secs = 2400
+when = "nightly"
+weekday = "saturday"
+setup = ["rust"]
+run = "NEXTEST_BIN={tool:cargo-nextest} sh scripts/bug-proofs.sh prove"

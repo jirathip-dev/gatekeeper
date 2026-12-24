@@ -2,7 +2,6 @@ use crate::{Error, Result, check, fetch, fs, kept, refuse};
 use gatekeeper_model::{Config, Gate, GateFile, GateId, PackFile, PackId, Platform, Step, is_name};
 use serde::de::DeserializeOwned;
 use std::collections::BTreeSet;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 mod embedded {
@@ -21,16 +20,19 @@ pub(crate) fn text(path: &str) -> Option<&'static str> {
     std::str::from_utf8(bytes).ok()
 }
 
+fn tool_name(path: &str) -> Option<&str> {
+    let (pack, file) = path.split_once("/tools/")?;
+    let name = file.strip_suffix(".toml")?;
+    (!pack.contains('/') && !name.contains('/')).then_some(name)
+}
+
 pub(crate) fn data<T: DeserializeOwned>(path: &str, what: &str) -> Result<T> {
     parsed(what, text(path).unwrap_or_default())
 }
 
 pub(crate) fn tool_files() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    embedded::FILES.iter().filter_map(|(path, _)| {
-        let (pack_dir, file) = path.split_once("/tools/")?;
-        let name = file.strip_suffix(".toml")?;
-        (!pack_dir.contains('/') && !name.contains('/')).then_some((name, *path, text(path)?))
-    })
+    let named = |(path, _): &(&'static str, _)| Some((tool_name(path)?, *path, text(path)?));
+    embedded::FILES.iter().filter_map(named)
 }
 
 #[must_use]
@@ -44,8 +46,7 @@ pub(crate) fn lay(path: &Path, bytes: &[u8]) -> Result<()> {
     if std::fs::read(path).ok().as_deref() != Some(bytes) {
         fs::write(path, bytes)?;
     }
-    let mode = std::fs::metadata(path).map(|m| m.permissions().mode());
-    if bytes.starts_with(b"#!") && mode.is_ok_and(|m| m & 0o777 != 0o755) {
+    if bytes.starts_with(b"#!") {
         fs::executable(path)?;
     }
     Ok(())
@@ -113,7 +114,7 @@ pub(crate) fn pack_gates(pack: PackId) -> Result<Vec<Gate>> {
     let meta = pack_file(pack)?;
     let prefix = format!("{pack}/gates/");
     let files = under(&prefix).map(|(rel, _)| rel);
-    let files = files.filter(|rel| !rel.contains('/') && fs::has_ext(Path::new(rel), "toml"));
+    let files = files.filter(|rel| fs::has_ext(Path::new(rel), "toml"));
     let gates = files.map(|rel| {
         let path = format!("{prefix}{rel}");
         parse_gate(pack, &path, text(&path).unwrap_or_default(), &meta)
@@ -181,108 +182,4 @@ pub(crate) fn configured_packs(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-    use std::path::PathBuf;
-    use std::time::{Duration, SystemTime};
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("gatekeeper-packs-{name}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        dir
-    }
-
-    fn set_past_mtime(path: &Path) -> SystemTime {
-        let past = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
-        fs::File::options()
-            .write(true)
-            .open(path)
-            .expect("open")
-            .set_modified(past)
-            .expect("set_modified");
-        fs::metadata(path)
-            .expect("metadata")
-            .modified()
-            .expect("mtime")
-    }
-
-    #[test]
-    fn bug_393_materialize_twice_leaves_unchanged_mtime_alone() {
-        let dir = scratch("unchanged-mtime");
-        materialize("rust/files/", &dir).expect("first materialize");
-        let clippy = dir.join("clippy.toml");
-        let before = set_past_mtime(&clippy);
-
-        materialize("rust/files/", &dir).expect("second materialize");
-
-        let after = fs::metadata(&clippy)
-            .expect("metadata")
-            .modified()
-            .expect("mtime");
-        assert_eq!(after, before);
-        fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn materialize_rewrites_changed_file() {
-        let dir = scratch("rewrites-changed");
-        materialize("rust/files/", &dir).expect("first materialize");
-        let clippy = dir.join("clippy.toml");
-        let expected = fs::read(&clippy).expect("expected bytes");
-        fs::write(&clippy, b"stale = true\n").expect("corrupt");
-        let before = set_past_mtime(&clippy);
-
-        materialize("rust/files/", &dir).expect("second materialize");
-
-        assert_eq!(fs::read(&clippy).expect("rewritten bytes"), expected);
-        let after = fs::metadata(&clippy)
-            .expect("metadata")
-            .modified()
-            .expect("mtime");
-        assert_ne!(after, before);
-        fs::remove_dir_all(&dir).ok();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn lay_keeps_script_mtime_and_restores_exec_mode() {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let dir = scratch("script-mode");
-        let script = dir.join("run.sh");
-        let bytes = b"#!/bin/sh\necho ok\n";
-
-        lay(&script, bytes).expect("first lay");
-        assert_eq!(
-            fs::metadata(&script).expect("meta").permissions().mode() & 0o777,
-            0o755
-        );
-        let before = set_past_mtime(&script);
-
-        lay(&script, bytes).expect("second lay");
-        assert_eq!(
-            fs::metadata(&script)
-                .expect("meta")
-                .modified()
-                .expect("mtime"),
-            before
-        );
-
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o644)).expect("chmod 644");
-        lay(&script, bytes).expect("third lay restores mode");
-        assert_eq!(
-            fs::metadata(&script).expect("meta").permissions().mode() & 0o777,
-            0o755
-        );
-        assert_eq!(
-            fs::metadata(&script)
-                .expect("meta")
-                .modified()
-                .expect("mtime"),
-            before
-        );
-        fs::remove_dir_all(&dir).ok();
-    }
-}
+mod tests;

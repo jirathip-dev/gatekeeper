@@ -1,0 +1,10 @@
+#367 without its fix: the pinning doc names no upgrade from a GitLab-era pin
+Run: -p gatekeeper --test check
+
+--- a/docs/pinning.md
++++ b/docs/pinning.md
+@@ -27,3 +27,3 @@
+ 
+-## Upgrading from 1.12.x or older
++## Upgrading
+ 

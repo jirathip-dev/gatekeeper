@@ -1,3 +1,5 @@
+mod bugs;
+mod mutants;
 mod release;
 mod tools;
 

@@ -256,3 +256,6 @@ pub fn pin(root: &Path, version: &str, scratch: &Path, cache: &Path) -> Result<V
     fs::executable(&root.join(WRAPPER))?;
     Ok(said)
 }
+
+#[cfg(test)]
+mod tests;

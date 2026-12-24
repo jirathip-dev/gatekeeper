@@ -1,0 +1,14 @@
+#368 without its fix: a release bump leaves the skill page on the old version
+Run: -p gatekeeper-engine --test engine
+
+--- a/.drover/release.toml
++++ b/.drover/release.toml
+@@ -15,8 +15,2 @@
+ kind = "pattern"
+-path = "skill/gatekeeper/SKILL.md"
+-match = "gatekeeper {version}"
+-count = 2
+-
+-[[target]]
+-kind = "pattern"
+ path = "skill/gatekeeper/examples/core-ratchet.md"

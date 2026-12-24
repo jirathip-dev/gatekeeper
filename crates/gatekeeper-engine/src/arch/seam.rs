@@ -106,3 +106,6 @@ pub(crate) fn findings(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests;

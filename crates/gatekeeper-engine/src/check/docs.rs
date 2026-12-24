@@ -41,3 +41,6 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     ));
     Ok(bad)
 }
+
+#[cfg(test)]
+mod tests;

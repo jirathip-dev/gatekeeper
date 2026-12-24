@@ -1,0 +1,16 @@
+#171 without its fix: the skip is noted only without a no doc: line
+Run: -p gatekeeper-engine --lib
+
+--- a/crates/gatekeeper-engine/src/check/docs.rs
++++ b/crates/gatekeeper-engine/src/check/docs.rs
+@@ -27,3 +27,4 @@
+     let skip = skips.iter().find(|g| !head.is_empty() && g.matches(head));
+-    let watched = skip.is_none() && body.is_some_and(|b| !b.contains("no doc:"));
++    let asked = body.is_some_and(|b| !b.contains("no doc:"));
++    let watched = skip.is_none() && asked;
+     if let Some(base) = base.filter(|_| watched) {
+@@ -32,3 +33,3 @@
+     }
+-    let skipped = skip.filter(|_| base.is_some()).map(|g| {
++    let skipped = skip.filter(|_| base.is_some() && asked).map(|g| {
+         format!("; watched-key check skipped: head `{head}` matches watch_skip_heads `{g}`")

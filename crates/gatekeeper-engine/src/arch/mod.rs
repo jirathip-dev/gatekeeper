@@ -30,3 +30,26 @@ pub(crate) fn walk(root: &Path, named: &[String]) -> Vec<String> {
     };
     fs::walk(root, "", &keep)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Dir;
+
+    #[test]
+    fn a_walk_skips_builds_installs_and_dot_folders_no_rule_names() {
+        let files = [
+            "a.rs",
+            "b/c.rs",
+            ".hidden/d.rs",
+            ".named/e.rs",
+            ".named/f/g.rs",
+            "target/h.rs",
+            "target-x/i.rs",
+            "b/node_modules/j.rs",
+        ];
+        let dir = Dir::of("arch-walk", &files.map(|f| (f, "")));
+        let found = walk(dir.path(), &[".named/**".to_owned()]);
+        assert_eq!(found, [".named/e.rs", ".named/f/g.rs", "a.rs", "b/c.rs"]);
+    }
+}

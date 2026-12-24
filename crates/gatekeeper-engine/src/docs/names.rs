@@ -126,3 +126,6 @@ pub(crate) fn unknown(sets: &Sets, skip: &[Glob], doc: &Doc, text: &Text) -> Vec
     }
     bad
 }
+
+#[cfg(test)]
+mod tests;

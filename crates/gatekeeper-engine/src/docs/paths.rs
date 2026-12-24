@@ -54,3 +54,6 @@ fn missing_path(s: &str, root: &Path) -> Option<String> {
     let short = fs::text(&f).lines().count() < n;
     short.then(|| format!("{path} has fewer than {n} lines"))
 }
+
+#[cfg(test)]
+mod tests;

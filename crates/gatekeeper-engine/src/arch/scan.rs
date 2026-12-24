@@ -182,3 +182,6 @@ fn fns(lines: &[&str], ext: &str) -> Vec<(String, usize, usize)> {
     }
     v
 }
+
+#[cfg(test)]
+mod tests;

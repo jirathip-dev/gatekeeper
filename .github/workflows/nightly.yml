@@ -14,5 +14,5 @@ jobs:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: if [ "$(date -u +%u)" = 7 ]; then cargo install cargo-mutants --locked --version 27.1.0; fi
+      - run: case "$(date -u +%u)" in 3 | 7) cargo install cargo-mutants --locked --version 27.1.0 ;; esac
       - run: ./.gatekeeper/run check --ci --nightly

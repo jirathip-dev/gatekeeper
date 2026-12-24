@@ -111,7 +111,7 @@ fn a_case_env_file_fills_the_typed_names_and_head() {
         cx.facts
             .names
             .as_ref()
-            .map(gatekeeper_model::PrivateNames::len),
+            .map(gatekeeper_model::PrivateNames::count),
         Some(1)
     );
     assert_eq!(cx.facts.head.as_deref(), Some(head_of(&cx).as_str()));
@@ -125,7 +125,7 @@ fn a_case_env_file_fills_the_typed_names_and_head() {
         file.facts
             .names
             .as_ref()
-            .map(gatekeeper_model::PrivateNames::len),
+            .map(gatekeeper_model::PrivateNames::count),
         Some(4)
     );
     assert!(!file.root.join("names").exists());

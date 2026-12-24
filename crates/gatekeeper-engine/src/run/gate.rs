@@ -11,7 +11,7 @@ use std::cell::OnceCell;
 use std::fmt::Display;
 use std::fs::File;
 use std::io::Write as _;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 type Done = std::result::Result<(), Failure>;
 
@@ -64,10 +64,6 @@ fn step(
             held(findings.is_empty())
         }
     }
-}
-
-pub(crate) fn killed_after(gate: &Gate) -> Duration {
-    Duration::from_secs(u64::from(gate.budget.0).max(1) * 5)
 }
 
 pub(crate) fn held(holds: bool) -> Done {
@@ -124,7 +120,7 @@ pub(crate) fn gate(
         files: picked.map_or(&[][..], |p| &p.files[..]),
         projects,
         start,
-        deadline: start + killed_after(gate),
+        deadline: start + gate.budget.limit(),
     };
     let summary = picked.map_or_else(OnceCell::new, |p| OnceCell::from(p.note.clone()));
     let mut covered = None;

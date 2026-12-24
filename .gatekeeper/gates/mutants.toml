@@ -1,0 +1,7 @@
+about = "weekly, one of 23 parts by the week's number: no mutant of the model crate or of the engine's arch, docs, health, ratchet, select, plan, run, fetch, packs, graph, cache and pin modules survives its fast tests, killed at 3300 s"
+fix = "a survivor is code no test checks: add a test that fails under it; `sh scripts/mutants.sh <part>` runs one part again"
+budget_secs = 3600
+when = "nightly"
+weekday = "wednesday"
+setup = ["rust"]
+run = "NEXTEST_BIN={tool:cargo-nextest} sh scripts/mutants.sh"

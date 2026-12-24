@@ -68,7 +68,11 @@ pub struct Package {
 
 #[must_use]
 pub fn host_target() -> Option<&'static str> {
-    match (std::env::consts::ARCH, std::env::consts::OS) {
+    target_of(std::env::consts::ARCH, std::env::consts::OS)
+}
+
+fn target_of(arch: &str, os: &str) -> Option<&'static str> {
+    match (arch, os) {
         ("x86_64", "linux") => Some("x86_64-unknown-linux-gnu"),
         ("aarch64", "linux") => Some("aarch64-unknown-linux-gnu"),
         ("aarch64", "macos") => Some("aarch64-apple-darwin"),
@@ -261,3 +265,6 @@ pub fn asset_path(asset: &Asset, setup: Option<&str>, cache: &Path) -> Result<Pa
         })
     })
 }
+
+#[cfg(test)]
+mod tests;

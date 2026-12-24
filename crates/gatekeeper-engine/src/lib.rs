@@ -73,3 +73,7 @@ pub const BUILD: Option<&str> = option_env!("GATEKEEPER_BUILD");
 
 /// A hash of the sources and packs this binary was built from: a checkout's identity in a result's key.
 pub const SOURCE: &str = env!("GATEKEEPER_SOURCE");
+
+#[cfg(test)]
+#[path = "testing/tests.rs"]
+mod testing;

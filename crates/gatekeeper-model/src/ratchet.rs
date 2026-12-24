@@ -83,3 +83,22 @@ pub struct Counted {
     pub unit: &'static str,
     pub gate: &'static str,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_count_is_kept_in_the_folder_of_its_name() {
+        let set = SetName::try_from("verb".to_owned()).expect("set");
+        for (name, want) in [
+            (CountName::duplication(), "duplication"),
+            (CountName::surface(&set), "surface-verb"),
+            (CountName::shrink(&set), "shrink-verb"),
+            (CountName::build_shape("app"), "build-shape-app"),
+        ] {
+            assert_eq!(name.to_string(), want);
+            assert_eq!(name.dir(), format!("ci/ratchet/{want}.d"));
+        }
+    }
+}

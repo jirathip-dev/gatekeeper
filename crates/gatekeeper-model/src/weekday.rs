@@ -38,3 +38,29 @@ impl Date {
         WEEK.get(at).copied().unwrap_or(Weekday::Thursday)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_days_run_from_the_thursday_of_1970_both_ways() {
+        let first: Date = "1970-01-01".parse().expect("date");
+        let days: Vec<String> = (-1..7)
+            .map(|i| first.plus(i).weekday().to_string())
+            .collect();
+        assert_eq!(
+            days,
+            [
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday",
+                "monday",
+                "tuesday",
+                "wednesday"
+            ]
+        );
+    }
+}

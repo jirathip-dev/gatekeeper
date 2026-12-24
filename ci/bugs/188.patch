@@ -1,0 +1,10 @@
+#188 without its fix: an over-budget pass prints the gate's fix, not its budget
+Run: -p gatekeeper --test check
+
+--- a/crates/gatekeeper/src/cmd/check.rs
++++ b/crates/gatekeeper/src/cmd/check.rs
+@@ -51,3 +51,3 @@ fn remedy(gate: &Gate, r: &GateReport) -> String {
+     match r.outcome {
+-        Outcome::OverBudget => format!(
++        Outcome::OverBudget if gate.fix.is_empty() => format!(
+             "over: it passed but ran past its {}s budget: raise `\"{}\" = <secs>` under [budgets] in {}",

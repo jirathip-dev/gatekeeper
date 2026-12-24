@@ -80,3 +80,6 @@ pub fn read(root: &Path, kinds: &BTreeSet<GraphKind>) -> Result<Graph> {
     }
     Ok(graph)
 }
+
+#[cfg(test)]
+mod tests;

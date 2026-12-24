@@ -66,3 +66,6 @@ impl Ident {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests;

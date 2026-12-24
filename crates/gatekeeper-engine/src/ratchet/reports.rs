@@ -160,3 +160,18 @@ pub fn oxlint(report: &Value) -> Vec<String> {
 #[cfg(test)]
 #[path = "../../tests/props/text.rs"]
 mod props;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_duplication_says_its_lines_by_format_and_its_clones() {
+        let found = Duplication {
+            duplicated_lines: 128,
+            by_format: BTreeMap::from([("typescript".into(), 8), ("rust".into(), 120)]),
+            clones: vec!["a".into(), "b".into()],
+        };
+        assert_eq!(found.summary(), "rust 120, typescript 8; 2 clones");
+    }
+}

@@ -116,3 +116,6 @@ fn comment_lines(lines: &[&str], rust: bool) -> Vec<bool> {
         .map(|l| lexer.line(&l.chars().collect::<Vec<_>>(), rust))
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

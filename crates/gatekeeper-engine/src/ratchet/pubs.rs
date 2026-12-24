@@ -196,3 +196,6 @@ pub fn scan(members: &[Member], files: &[(String, String)], exported: &[Glob]) -
         Some(format!("{}: pub {} {}: {why}", it.path, it.word, it.name))
     }))
 }
+
+#[cfg(test)]
+mod tests;

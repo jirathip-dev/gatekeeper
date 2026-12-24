@@ -29,19 +29,34 @@ impl PrivateNames {
 
     /// How many names the list holds.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.0.len()
-    }
-
-    /// Never true: a list is built only with a name in it.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 }
 
 impl fmt::Debug for PrivateNames {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "PrivateNames({} redacted)", self.0.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_hits_as_a_whole_word_in_any_case_and_gives_its_number() {
+        let names = PrivateNames::parse("quillmoor\nNorth-Pier\n").expect("names");
+        for (line, want) in [
+            ("quillmoor", Some(1)),
+            ("see QuillMoor.", Some(1)),
+            ("at north-pier/x", Some(2)),
+            ("xquillmoor quillmoor", Some(1)),
+            ("xquillmoor", None),
+            ("quillmoors", None),
+            ("nothing", None),
+        ] {
+            assert_eq!(names.hit(line), want, "{line}");
+        }
     }
 }

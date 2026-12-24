@@ -214,3 +214,6 @@ fn class(cs: &mut Peekable<Chars>) -> Parsed<Node> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

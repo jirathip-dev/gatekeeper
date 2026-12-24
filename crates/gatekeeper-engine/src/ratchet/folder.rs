@@ -107,3 +107,6 @@ pub(crate) fn ceilings(
     let each = each.collect::<Result<_>>()?;
     Ok(Written::join(root, "ci/ratchet", each, none))
 }
+
+#[cfg(test)]
+mod tests;

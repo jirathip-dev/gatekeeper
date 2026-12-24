@@ -30,7 +30,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     if let Some(file) = cx.pr_body {
         rows.extend(hits(names, &fs::read(file)?, "PR body"));
     }
-    let names = names.len();
+    let names = names.count();
     let note = format!(
         "{} hit(s) of {names} private name(s); names are never printed",
         rows.len()

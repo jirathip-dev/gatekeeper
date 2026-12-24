@@ -292,3 +292,6 @@ impl fmt::Display for Shard {
 #[cfg(kani)]
 #[path = "../tests/proofs/scope.rs"]
 mod proofs;
+
+#[cfg(test)]
+mod tests;

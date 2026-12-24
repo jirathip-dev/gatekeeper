@@ -54,3 +54,6 @@ pub fn write(root: &Path) -> Result<Written> {
         note: None,
     })
 }
+
+#[cfg(test)]
+mod tests;

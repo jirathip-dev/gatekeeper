@@ -189,3 +189,6 @@ pub fn head_ref(root: &Path) -> Option<String> {
     let out = runner::git(root, &["symbolic-ref", "--short", "-q", "HEAD"]).ok()?;
     Some(out.trim().to_owned()).filter(|b| !b.is_empty())
 }
+
+#[cfg(test)]
+mod tests;

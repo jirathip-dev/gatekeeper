@@ -241,3 +241,6 @@ pub struct Hit {
     pub proof: Proof,
     pub took: Millis,
 }
+
+#[cfg(test)]
+mod tests;

@@ -31,7 +31,7 @@ fn private_names_have_no_display() {
 #[test]
 fn debug_prints_the_count_and_no_name() {
     let names = PrivateNames::parse("quillmoor\n  north-pier  \n\n").expect("names");
-    assert_eq!(names.len(), 2);
+    assert_eq!(names.count(), 2);
     let shown = format!("{names:?} {names:#?}");
     assert_eq!(shown, "PrivateNames(2 redacted) PrivateNames(2 redacted)");
 }

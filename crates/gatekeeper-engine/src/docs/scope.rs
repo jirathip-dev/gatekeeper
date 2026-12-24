@@ -54,3 +54,6 @@ pub(crate) fn unmatched(d: &DocsConfig, docs: &[Doc]) -> Vec<String> {
     none.map(|(table, g)| format!("[docs.{table}] `{g}` matches no file"))
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

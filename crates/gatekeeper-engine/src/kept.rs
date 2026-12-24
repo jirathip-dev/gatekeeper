@@ -65,3 +65,6 @@ pub(crate) fn receive(reports: &Path, leg: &str, root: &Path) -> Result<bool> {
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests;

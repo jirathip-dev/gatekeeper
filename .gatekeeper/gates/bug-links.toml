@@ -1,0 +1,4 @@
+about = "every test named bug_<n>_ has a ci/bugs/<n>.patch that takes the fix of #<n> out, and it still applies"
+fix = "cut the patch again: undo only the fix in the working tree, `git diff -U1` it into ci/bugs/<n>.patch under its `Run:` line, restore the tree, then `sh scripts/bug-proofs.sh prove <n>`"
+budget_secs = 20
+run = "sh scripts/bug-proofs.sh links"

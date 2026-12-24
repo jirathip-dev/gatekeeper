@@ -11,7 +11,7 @@ mod gate;
 mod line;
 
 pub use cx::{CheckCx, RunCtx, default_base, head_ref, out_dir, platform};
-pub(crate) use gate::{gate, held, killed_after, said};
+pub(crate) use gate::{gate, held, said};
 pub use line::script;
 pub(crate) use line::{Vars, filled};
 
@@ -85,3 +85,6 @@ pub fn run(plan: &Plan, cx: &RunCtx, seen: &mut dyn FnMut(&Gate, &GateReport)) -
     fs::write_json(&cx.out.join("report.json"), &report)?;
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests;

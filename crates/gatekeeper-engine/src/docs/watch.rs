@@ -30,3 +30,6 @@ pub(crate) fn undocumented(d: &DocsConfig, docs: &[Doc], diff: &[Change]) -> Vec
     }
     bad
 }
+
+#[cfg(test)]
+mod tests;

@@ -62,3 +62,6 @@ pub fn times(root: &Path, path: &Path) -> Result<BTreeMap<TestFile, Millis>> {
     });
     timed.collect()
 }
+
+#[cfg(test)]
+mod tests;

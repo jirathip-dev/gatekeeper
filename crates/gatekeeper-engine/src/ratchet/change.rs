@@ -116,15 +116,12 @@ pub(crate) fn shrink_touched(root: &Path, base: &str, head: &ShrinkConfig) -> Re
 }
 
 pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
-    let args = ["diff", "--numstat", "--no-renames", base, "--", LISTS];
+    let args = ["diff", "--name-only", "--no-renames", base, "--", LISTS];
     let out = runner::git(root, &args)?;
-    let each = out.lines().filter_map(|l| {
-        let mut cols = l.splitn(3, '\t');
-        let added: usize = cols.next()?.parse().ok()?;
-        let list = cols.nth(1)?;
+    let each = out.lines().filter_map(|list| {
         let stem = Path::new(list).file_stem()?.to_str()?;
         let (pack, name) = stem.split_once('-')?;
-        if added == 0 || pack == "local" || !fs::has_ext(Path::new(list), "txt") {
+        if pack == "local" || !fs::has_ext(Path::new(list), "txt") {
             return None;
         }
         let before = runner::show(root, base, list).unwrap_or_default();
@@ -240,3 +237,6 @@ pub(crate) fn law_changes(
     }
     out
 }
+
+#[cfg(test)]
+mod tests;

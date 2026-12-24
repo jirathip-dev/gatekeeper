@@ -72,3 +72,6 @@ pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
     }
     Ok(bad)
 }
+
+#[cfg(test)]
+mod tests;

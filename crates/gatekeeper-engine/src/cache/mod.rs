@@ -194,3 +194,6 @@ fn settle(res: &Results, mut report: GateReport, ran: Vec<Unit>) -> Result<GateR
 #[cfg(kani)]
 #[path = "../../tests/proofs/lifecycle.rs"]
 mod proofs;
+
+#[cfg(test)]
+mod tests;

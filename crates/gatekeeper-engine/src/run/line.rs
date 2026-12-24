@@ -58,3 +58,6 @@ pub(crate) fn filled(run: &str, gate: &Gate, vars: &Vars, cx: &RunCtx) -> Result
     }
     Ok(line)
 }
+
+#[cfg(test)]
+mod tests;

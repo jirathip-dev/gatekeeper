@@ -126,3 +126,6 @@ pub(crate) fn adds(a: &Arch, frozen: &[Glob], diff: &[Change]) -> Vec<String> {
     })
     .collect()
 }
+
+#[cfg(test)]
+mod tests;

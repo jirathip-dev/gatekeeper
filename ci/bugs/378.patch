@@ -1,0 +1,10 @@
+#378 without its fix: a slow test the pull request did not touch fails it
+Run: -p gatekeeper-engine --test engine
+
+--- a/crates/gatekeeper-engine/src/health/judge.rs
++++ b/crates/gatekeeper-engine/src/health/judge.rs
+@@ -118,3 +118,3 @@
+     let took = secs(fastest);
+-    if !changed {
++    if !changed && (listed || e.kind != RunKind::PullRequest) {
+         let list = if listed { "listed" } else { "not listed" };

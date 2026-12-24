@@ -32,3 +32,6 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let each = each.into_iter().flatten().filter_map(issues);
     runner::found("knip", &out, each.flatten().collect())
 }
+
+#[cfg(test)]
+mod tests;

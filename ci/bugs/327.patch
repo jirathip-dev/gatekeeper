@@ -1,0 +1,10 @@
+#327 without its fix: knip runs without the [ts] install
+Run: -p gatekeeper-engine --lib
+
+--- a/crates/gatekeeper-engine/src/check/knip.rs
++++ b/crates/gatekeeper-engine/src/check/knip.rs
+@@ -27,3 +27,3 @@
+ pub fn run(cx: &Cx) -> Result<Vec<String>> {
+-    cx.ts_installed()?;
++    cx.ts()?;
+     let out = cx.capture("knip", &["--reporter", "json", "--no-progress"])?;

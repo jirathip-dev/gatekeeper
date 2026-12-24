@@ -1,0 +1,26 @@
+#430 without its fix: every run works in one shared folder and deletes what another left there
+Run: -p gatekeeper-engine --test engine
+
+--- a/crates/gatekeeper-engine/src/fetch.rs
++++ b/crates/gatekeeper-engine/src/fetch.rs
+@@ -224,13 +224,9 @@
+     }
+-    let tools = dir.parent().unwrap_or(dir);
+-    let work = Work::begin(tools, dir)?;
+-    let tree = work.path.join("tree");
+-    fs::dir(&tree)?;
+-    lay(&tree)?;
+-    fs::executable(&tree.join(bin))?;
+-    let _turn = fs::lock(tools)?;
+-    if !ready.is_file() {
+-        fs::remove(dir)?;
+-        fs::rename(&tree, dir)?;
+-    }
++    let part = dir.with_extension("part");
++    fs::remove(dir)?;
++    fs::remove(&part)?;
++    fs::dir(&part)?;
++    lay(&part)?;
++    fs::executable(&part.join(bin))?;
++    fs::rename(&part, dir)?;
+     Ok(ready)

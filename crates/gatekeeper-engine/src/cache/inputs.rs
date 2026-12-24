@@ -22,11 +22,10 @@ pub fn read(root: &Path) -> Result<Inputs> {
     }
     let args = ["status", "--porcelain", "-z", "--untracked-files=all"];
     let status = runner::git(root, &args)?;
-    let mut entries = status.split('\0').filter(|e| e.len() > 3);
+    let mut entries = status.split('\0');
     let mut dirty = false;
-    while let Some(entry) = entries.next() {
+    while let Some((xy, path)) = entries.next().and_then(|e| e.split_at_checked(3)) {
         dirty = true;
-        let (xy, path) = entry.split_at(3);
         if xy.starts_with(['R', 'C']) {
             entries.next();
         }
@@ -60,3 +59,6 @@ impl Inputs {
         (lines.len(), sha256_hex(lines.concat().as_bytes()))
     }
 }
+
+#[cfg(test)]
+mod tests;

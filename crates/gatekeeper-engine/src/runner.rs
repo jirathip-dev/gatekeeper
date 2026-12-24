@@ -46,6 +46,10 @@ pub(crate) fn logged(
     Ok(ended)
 }
 
+pub(crate) fn within(limit: Duration) -> Instant {
+    Instant::now() + limit
+}
+
 fn until(child: &mut Child, deadline: Instant) -> Result<Ended> {
     let mut pause = Duration::from_millis(1);
     loop {
@@ -56,7 +60,7 @@ fn until(child: &mut Child, deadline: Instant) -> Result<Ended> {
             return Ok(Ended::Timeout);
         }
         sleep(pause);
-        pause = (pause * 2).min(Duration::from_millis(50));
+        pause = pause.saturating_mul(2).min(Duration::from_millis(50));
     }
 }
 
@@ -213,5 +217,71 @@ mod tests {
         assert!(err.0.starts_with("kill -"), "{}", err.0);
         let ended = child.try_wait().expect("try_wait");
         assert!(ended.is_some_and(|s| !s.success()), "{ended:?}");
+    }
+
+    fn soon() -> Instant {
+        within(Duration::from_secs(30))
+    }
+
+    #[test]
+    fn an_attached_program_s_exit_code_is_told_and_a_killed_one_s_is_minus_one() {
+        let here = Path::new(".");
+        let code = |line: &str| attached("sh", &["-c".to_owned(), line.to_owned()], here);
+        for (line, want) in [("exit 0", 0), ("exit 7", 7), ("kill -KILL $$", -1)] {
+            assert_eq!(code(line).expect(line), want, "{line}");
+        }
+        assert!(attached("/no/such/program", &[], here).is_err());
+    }
+
+    #[test]
+    fn a_step_s_line_output_and_end_are_logged() {
+        let dir = crate::testing::Dir::of("runner-log", &[]);
+        let path = dir.path().join("log");
+        let mut log = File::create(&path).expect("log");
+        let env = [("SAID".to_owned(), "hi".to_owned())];
+        let args = ["a b".to_owned()];
+        let at = (dir.path(), &env[..], &args[..]);
+        let line = "echo \"$SAID $1\"; echo err >&2; exit 3";
+        let ended = shell(line, at, &mut log, soon()).expect("ran");
+        assert_eq!(ended, Ended::Exit(3));
+        let ended = shell("kill -KILL $$", at, &mut log, soon()).expect("ran");
+        assert_eq!(ended, Ended::Exit(-1));
+        let ended = shell("exec sleep 30", at, &mut log, within(Duration::ZERO)).expect("ran");
+        assert_eq!(ended, Ended::Timeout);
+        let want = format!(
+            "$ sh -c {line} sh a b\nhi a b\nerr\n$ sh -c kill -KILL $$ sh a b\n\
+             $ sh -c exec sleep 30 sh a b\nkilled: over five times the budget\n"
+        );
+        assert_eq!(dir.read("log"), Some(want));
+    }
+
+    #[test]
+    fn a_capped_program_s_whole_group_ends_at_its_deadline() {
+        let dir = crate::testing::Dir::of("runner-cap", &[]);
+        let run = |line: &str, deadline: Instant| {
+            let args = ["-c".to_owned(), line.to_owned()];
+            let log = dir.path().join("log");
+            capped(("sh", &args), (dir.path(), &[]), &log, deadline).expect("ran")
+        };
+        assert_eq!(run("echo out; exit 4", soon()), Ended::Exit(4));
+        assert_eq!(dir.read("log").as_deref(), Some("out\n"));
+        let past = within(Duration::from_millis(300));
+        let line = "sleep 30 & echo $! > child; wait";
+        assert_eq!(run(line, past), Ended::Timeout);
+        let child = dir.read("child").expect("child");
+        let alive = || ok("ps", &["-o", "stat=", "-p", child.trim()], dir.path());
+        let gone = (0..200).any(|_| {
+            sleep(Duration::from_millis(10));
+            alive().map_or(true, |stat| stat.trim().starts_with('Z'))
+        });
+        assert!(gone, "{child}");
+    }
+
+    #[test]
+    fn a_failed_short_command_says_its_line_and_its_error() {
+        let here = Path::new(".");
+        assert_eq!(ok("sh", &["-c", "echo out"], here).expect("ok"), "out\n");
+        let err = ok("sh", &["-c", "echo why >&2; exit 2"], here).expect_err("fails");
+        assert_eq!(err.0, "sh -c echo why >&2; exit 2: why");
     }
 }

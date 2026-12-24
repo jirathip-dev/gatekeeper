@@ -7,7 +7,7 @@ pub use rules::select;
 pub use split::split;
 
 use crate::fetch::sha256_hex;
-use crate::run::{RunCtx, Vars, killed_after};
+use crate::run::{RunCtx, Vars};
 use crate::runner::{self, Ended};
 use crate::{Error, Result, fs};
 use gatekeeper_model::{
@@ -145,7 +145,7 @@ fn chosen(
     (log, start): (&mut File, Instant),
 ) -> Result<Picked> {
     let gate = &planned.gate;
-    let deadline = start + killed_after(gate);
+    let deadline = start + gate.budget.limit();
     let (universe, selection) = gather(
         (select, cx.config.ts.as_ref()),
         (&plan.trigger, &plan.workspace.graph),
@@ -247,3 +247,6 @@ pub(crate) fn reported(
     }
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests;

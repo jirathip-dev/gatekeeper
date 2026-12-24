@@ -1,0 +1,10 @@
+#302 without its fix: a file outside every project widens a projects gate whatever its paths
+Run: -p gatekeeper --test check
+
+--- a/crates/gatekeeper-engine/src/plan.rs
++++ b/crates/gatekeeper-engine/src/plan.rs
+@@ -127,3 +127,3 @@
+         let ignore = self.ignore?;
+-        let widens = |f: &str| gate.widens(f, ignore);
++        let widens = |f: &str| !ignore.iter().any(|g| g.matches(f));
+         Some(scope::affected(self.graph, &self.filter.trigger, widens))

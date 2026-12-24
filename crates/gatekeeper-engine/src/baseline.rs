@@ -173,3 +173,6 @@ pub(crate) fn shrink(root: &Path, id: &GateId, now: BTreeSet<String>) -> Result<
     let lines = save(&path, keep.into_iter())?;
     Ok(Written::listed(path, lines, unlisted))
 }
+
+#[cfg(test)]
+mod tests;

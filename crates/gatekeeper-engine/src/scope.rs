@@ -64,3 +64,6 @@ pub fn added_by(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Strin
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests;

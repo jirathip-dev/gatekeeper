@@ -254,3 +254,6 @@ pub struct Kept {
 #[cfg(kani)]
 #[path = "../tests/proofs/report.rs"]
 mod proofs;
+
+#[cfg(test)]
+mod tests;

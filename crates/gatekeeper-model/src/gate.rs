@@ -227,12 +227,9 @@ impl GateFile {
 
 fn reads_ci(run: &str) -> bool {
     let refs = ["$CI", "${CI", "$GITHUB_ACTIONS", "${GITHUB_ACTIONS"];
-    refs.iter().any(|r| {
-        run.match_indices(r).any(|(at, _)| {
-            let next = run[at + r.len()..].chars().next();
-            !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-        })
-    })
+    let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let bare = |r: &&str| run.split(*r).skip(1).any(|rest| !rest.starts_with(named));
+    refs.iter().any(bare)
 }
 
 /// `run` is the repo's toolchain through `sh -c`; `tool` a pinned tool; `check` a built-in check.
@@ -318,3 +315,6 @@ impl fmt::Display for Capability {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests;

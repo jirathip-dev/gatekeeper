@@ -150,3 +150,6 @@ pub(crate) fn generated(root: &Path) -> Result<Vec<Glob>> {
     let text = fs::read_opt(&root.join(PATH))?.unwrap_or_default();
     Ok(toml::from_str::<Generated>(&text).map_or_else(|_| vec![], |g| g.generated))
 }
+
+#[cfg(test)]
+mod tests;

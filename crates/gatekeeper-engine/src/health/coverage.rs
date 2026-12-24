@@ -111,3 +111,6 @@ pub(crate) fn judge(id: &GateId, cov: &Coverage, cx: &RunCtx) -> Result<Judged> 
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests;

@@ -129,3 +129,6 @@ fn in_token(c: char) -> bool {
 fn is_separator(c: char) -> bool {
     matches!(c, '/' | '\\' | ',' | '+' | ' ' | '\t') || QUOTES.contains(&c)
 }
+
+#[cfg(test)]
+mod tests;

@@ -13,9 +13,8 @@ fn selected(gate: &Gate, graph: &Graph, affected: Option<&Affected>) -> Vec<Stri
         Some(Affected::Projects(hit)) => hit.iter().collect(),
         _ => graph.projects.keys().collect(),
     };
-    let matched = roots.into_iter();
-    let matched = matched.filter(|root| any(&gate.projects, root));
-    matched.cloned().collect()
+    let own = |root: &&String| any(&gate.projects, root);
+    roots.into_iter().filter(own).cloned().collect()
 }
 
 const IGNORED_ONLY: [&str; 4] = ["docs", "hygiene", "pr-body", "rules"];
@@ -281,3 +280,6 @@ mod proofs;
 #[cfg(test)]
 #[path = "../tests/props/plan.rs"]
 mod props;
+
+#[cfg(test)]
+mod tests;

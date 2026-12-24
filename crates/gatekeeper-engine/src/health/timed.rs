@@ -3,7 +3,7 @@ use super::{flaky, junit, rerun, spans};
 use crate::arch::any;
 use crate::baseline::Baseline;
 use crate::graph::cargo;
-use crate::run::{RunCtx, Vars, filled, held, killed_after, said};
+use crate::run::{RunCtx, Vars, filled, held, said};
 use crate::runner::{self, Ended as Exit};
 use crate::{Error, Result, fs};
 use gatekeeper_model::{
@@ -199,7 +199,7 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
     fs::dir(&cx.out)?;
     let path = cx.out.join(format!("{}.log", gate.id.file_stem()));
     let mut log = File::create(&path).map_err(|e| Error::at(&path, e))?;
-    let deadline = Instant::now() + killed_after(gate);
+    let deadline = runner::within(gate.budget.limit());
     let since = SystemTime::now();
     runner::shell(&line, (&cx.root, &cx.gate_env(), &[]), &mut log, deadline)?;
     let cases = fresh(cx, timed, since)
@@ -208,3 +208,6 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
     let slow = slow.filter(|c| judge::over(c.took, cx.config.tests.budget_secs));
     Ok(slow.map(|c| format!("{SLOW}{}", c.id())).collect())
 }
+
+#[cfg(test)]
+mod tests;

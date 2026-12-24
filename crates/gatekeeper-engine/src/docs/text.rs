@@ -35,3 +35,24 @@ pub(crate) fn read(root: &Path, doc: &Doc) -> Result<Text> {
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::docs::scope::Class;
+    use crate::testing::Dir;
+
+    #[test]
+    fn spans_and_links_are_read_once_each_outside_code_blocks() {
+        let text = "`a` and `b`, `a`\n[x](c.md) [y](c.md#d) [z](e.md \"t\") [w](#f)\n[u](https://g)\n```sh\n`no` [no](no.md)\n  ```\n`h`\n";
+        let dir = Dir::of("doc-text", &[("a.md", text)]);
+        let doc = |path: &str| Doc {
+            path: path.into(),
+            class: Class::Current,
+        };
+        let got = read(dir.path(), &doc("a.md")).expect("text");
+        assert_eq!(got.spans, ["a", "b", "h"]);
+        assert_eq!(got.links, ["c.md", "e.md"]);
+        assert!(read(dir.path(), &doc("gone.md")).is_err());
+    }
+}

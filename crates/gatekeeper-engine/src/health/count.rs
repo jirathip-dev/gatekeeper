@@ -52,3 +52,6 @@ pub(crate) fn lines(side: Side, text: &str) -> Lines {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;

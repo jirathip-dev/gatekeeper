@@ -98,3 +98,6 @@ pub(crate) fn done(jobs: &[JobReport], entry: Option<&Path>, out: Option<&Path>)
     }
     Ok(text)
 }
+
+#[cfg(test)]
+mod tests;

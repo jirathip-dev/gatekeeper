@@ -1,0 +1,12 @@
+#97 without its fix: deps measures growth from the PR base alone, not from the integration branch
+Run: -p gatekeeper --test check
+
+--- a/crates/gatekeeper-engine/src/check/deps.rs
++++ b/crates/gatekeeper-engine/src/check/deps.rs
+@@ -187,4 +187,4 @@
+     let base = cx.base.map(|b| {
+-        runner::git(cx.root, &["merge-base", "HEAD", b, &integration])
+-            .or_else(|_| runner::git(cx.root, &["merge-base", b, "HEAD"]))
++        runner::git(cx.root, &["merge-base", b, "HEAD"])
++            .or_else(|_| runner::git(cx.root, &["merge-base", b, &integration]))
+     });

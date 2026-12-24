@@ -385,3 +385,6 @@ pub enum RunKind {
 #[cfg(kani)]
 #[path = "../tests/proofs/health.rs"]
 mod proofs;
+
+#[cfg(test)]
+mod tests;
