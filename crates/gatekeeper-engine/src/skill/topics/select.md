@@ -4,4 +4,3 @@ That file names each selected file with every rule that selected it: `closure` (
 Rerun a failing test with the same command: the same tree and base select the same files.
 A selection that cannot be computed fails the gate with its `.select.log`; it never runs fewer tests.
 A `[select]` gate with `shards = N` writes vitest's JSON report to `{report}`; each shard selects the same list and runs its slice, split by the times in `check --timings DIR` (`<pack>-<gate>.json`), and a shard no file fell into prints `skip` and passes.
-`./.gatekeeper/run replay --gate <pack>/<gate> --runs runs.jsonl --other '<cmd> {base}'` measures it against another selector: each line of `runs.jsonl` is `{"pr", "base", "head", "failed"}`, both select in a scratch worktree of the head, and it prints per run the counts, the files only one chose and each missed failure, then the totals, into `target/gatekeeper/replay/`; it exits 1 when gatekeeper missed a failure.

@@ -1,5 +1,4 @@
 mod readers;
-pub mod replay;
 mod rules;
 mod split;
 pub mod vitest;

@@ -32,7 +32,6 @@ mod coverage;
 mod hygiene;
 mod nightly;
 mod pin;
-mod replay;
 mod select;
 mod skill;
 mod supabase;

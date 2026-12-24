@@ -10,8 +10,6 @@ crates/gatekeeper-engine/src/select/
   split.rs     files, timings and a shard in, the slice out; pure
   vitest.rs    the only place that finds and runs the repo's vitest: the universe, the closure, the JSON report
   mod.rs       one gate's selection: install, gather the evidence, select, split, note, selection.json
-  replay.rs    runs in, Replay out: a scratch worktree per run
-crates/gatekeeper/src/cmd/replay.rs          the verb; parses `--runs`, prints the table
 crates/gatekeeper-engine/tests/select/<case>/case.toml    one folder a case (cases.md)
 .gatekeeper/gates/select-vitest.toml         gatekeeper's own gate: the same cases against a real vitest
 .github/workflows/gates.yml                  looks up, restores and saves the timings folder; decides nothing
@@ -35,9 +33,8 @@ one constant in `readers.rs`.
 | `cache::key` | the slice's file list, as one more part | selecting |
 | `plan` | nothing of `select`: the plan stays pure and never sees the change | running vitest; reading timings |
 | `ci` | `Selected` in the reports (the agreement check, the summary), the merged timings | selecting; splitting |
-| `select::replay` | `select` (`mod.rs`), `runner` (git worktrees, the `--other` command) | running a test; writing outside `target/gatekeeper/replay` |
 | `selftest` | nothing of `select`: no pack gate selects | |
-| the cli | `select::replay`; passes `--timings` through | selecting |
+| the cli | passes `--timings` through | selecting |
 | `gates.yml` | cache lookup, restore and save of the timings folder, by the strings `ci plan` gave | a condition on the event or the branch |
 
 Rules that follow, each with its enforcer:

@@ -94,37 +94,3 @@ FAIL local/unit: its shards selected different lists (1/4 a1b2c3d4, 3/4 9e8f7a6b
 ```
 
 A shard no file fell into prints `skip`, "no selected test file fell in this shard", and passes.
-
-## Measuring it against a consumer's own selector
-
-The consumer writes the gate file on a branch and one line per pull-request run it wants replayed:
-
-```
-# runs.jsonl
-{"pr": 4101, "base": "3f9c2ab8…", "head": "88e01d4c…", "failed": []}
-{"pr": 4102, "base": "51d0e77a…", "head": "7a1b3c9d…", "failed": ["apps/web/src/price.test.ts"]}
-```
-
-`failed` is the test files that failed in that run, from the consumer's own CI reports. A failure that escaped to
-the integration branch is one more line: the pull request's merged head, with the tests the full run saw fail.
-
-```
-$ ./.gatekeeper/run replay --gate local/unit --runs runs.jsonl --other 'node scripts/select-tests.mjs --base {base}'
-replay local/unit · 32 runs of 30 pull requests · 2140 test files
-| pr   | head    | changed | gatekeeper          | other      | only gatekeeper | only other | failed | missed: gatekeeper | other |
-| 4101 | 88e01d4 |       3 | 37                  | 41         |               2 |          6 |      0 |                  0 |     0 |
-| 4102 | 7a1b3c9 |       1 | 12                  | all (2140) |               0 |       2128 |      1 |                  0 |     0 |
-| 4107 | 51d0e77 |      14 | all: pnpm-lock.yaml | all (2140) |               0 |          0 |      0 |                  0 |     0 |
-totals: gatekeeper 3412 file runs (5.0 %), 2 full · other 9655 (14.1 %), 9 full · missed: gatekeeper 0, other 0
-by rule: closure 2204 · always 640 · readers 512 · project readers 18 · widened 38
-wrote target/gatekeeper/replay/replay.json and replay.md
-```
-
-- For each line `replay` checks the head out into a scratch worktree, runs `[ts] install`, selects against the
-  merge base, and runs `--other` in the same worktree. That command prints the test files its selector would
-  run, one a line; every file of the suite printed means "all".
-- `replay.json` holds the same rows with the lists: each file only one selector chose, and each missed failure
-  with the run it failed in. It exits 1 when gatekeeper missed a failure.
-- The gate replaces the consumer's selector when, over at least 30 merged pull requests: gatekeeper missed no
-  failure, selected no more file runs in total, and went to the full suite no more often. The adoption issue
-  quotes the totals line and reads every file in `only other`.

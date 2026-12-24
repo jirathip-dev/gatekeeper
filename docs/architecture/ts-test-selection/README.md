@@ -6,16 +6,16 @@ Decision: a test gate may ask for per-file selection. gatekeeper then runs only 
 reach: those whose imports reach a changed file (asked of the repo's own vitest), the always-run guards, tests
 that read a changed file by path or walk its project or a folder above it, and a deleted file's project. A file
 outside every project no longer runs everything. Shards cut one list by recorded time; one cache record per job.
-Slices: the rules and their cases; vitest and the run; shards and timings; the replay report; one adoption each.
+Slices: the rules and their cases; vitest and the run; shards and timings; one adoption each.
 Open questions: none. Revised on the owner's answers: walkers narrowed, project readers per test, vitest allowed.
 
 ## Read in this order
 
 | File | What |
 |---|---|
-| `usage.md` | a gate's `[select]` table, a lane's run, the CI summary, the replay against a consumer's own selector |
+| `usage.md` | a gate's `[select]` table, a lane's run, the CI summary |
 | `adr.md` | the question, what the code says first, the options, the eight decisions, the criteria mapped, consequences, the slices, the owner's answers, the `.drover/arch.toml` lines |
-| `shapes.md` | the gate table, the change, the evidence and the selection, each rule's exact wording, the split, the report, the key, the replay report |
+| `shapes.md` | the gate table, the change, the evidence and the selection, each rule's exact wording, the split, the report, the key |
 | `boundaries.md` | where the code goes, which module may call which, the statecharts of a selecting gate's run and of a timings entry |
 | `cases.md` | each union member, each widening and each full-suite rule with the named case that proves it |
 

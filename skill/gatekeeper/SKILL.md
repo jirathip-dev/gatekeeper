@@ -32,7 +32,6 @@ That file names each selected file with every rule that selected it: `closure` (
 Rerun a failing test with the same command: the same tree and base select the same files.
 A selection that cannot be computed fails the gate with its `.select.log`; it never runs fewer tests.
 A `[select]` gate with `shards = N` writes vitest's JSON report to `{report}`; each shard selects the same list and runs its slice, split by the times in `check --timings DIR` (`<pack>-<gate>.json`), and a shard no file fell into prints `skip` and passes.
-`./.gatekeeper/run replay --gate <pack>/<gate> --runs runs.jsonl --other '<cmd> {base}'` measures it against another selector: each line of `runs.jsonl` is `{"pr", "base", "head", "failed"}`, both select in a scratch worktree of the head, and it prints per run the counts, the files only one chose and each missed failure, then the totals, into `target/gatekeeper/replay/`; it exits 1 when gatekeeper missed a failure.
 
 A repo's own test gate with `[timed]` names its `runner` (`nextest` or `vitest`) and the `junit` file its `run` line leaves; the line carries `{only}`, empty on the first run and the runner's own filter on a rerun.
 Each test has `[tests] budget_secs` in `.gatekeeper/config.toml` (default 2): a test over it that the change adds or edits runs twice more and fails at its fastest in CI, listed or not; on a lane's host it is a warning. A test over it that the change does not touch is a warning everywhere (`warn: over N s, listed` or `not listed`) and runs once: host load decides which untouched tests run slow.

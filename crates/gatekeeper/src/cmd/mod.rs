@@ -3,7 +3,6 @@ pub mod check;
 pub mod fixture;
 pub mod list;
 pub mod pin;
-pub mod replay;
 pub mod selftest;
 pub mod setup;
 pub mod skill;
@@ -20,7 +19,6 @@ pub(crate) const RUN: &[(&str, Verb)] = &[
     ("fixture", fixture::run),
     ("list", list::run),
     ("pin", pin::run),
-    ("replay", replay::run),
     ("selftest", selftest::run),
     ("setup", setup::run),
     ("skill", skill::run),
