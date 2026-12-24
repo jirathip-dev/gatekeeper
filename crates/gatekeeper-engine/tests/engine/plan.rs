@@ -108,7 +108,22 @@ fn each_shards_and_legs_case_plans_and_runs_as_its_folder_expects() {
         run_case(&entry.expect("entry").path());
         seen += 1;
     }
-    assert_eq!(seen, 10);
+    assert_eq!(seen, 16);
+}
+
+#[test]
+fn each_committed_seed_file_of_the_props_is_where_proptest_looks_for_it() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let looked = engine.join("proptest-regressions/../tests/props");
+    let mut seen = 0;
+    for entry in fs::read_dir(engine.join("tests/props")).expect("tests/props") {
+        let name = entry.expect("entry").file_name();
+        if Path::new(&name).extension().is_some_and(|e| e == "txt") {
+            assert!(looked.join(&name).is_file(), "{}", name.display());
+            seen += 1;
+        }
+    }
+    assert!(seen > 0, "no committed seeds");
 }
 
 const RUST: &str = "packs = [\"rust\"]\nintegration = \"main\"\npin = \"checkout\"\n";

@@ -13,6 +13,9 @@ the same locally and in CI. It is not a build orchestrator (see README "Non-goal
 - `ci/` ratchet and CI tests.
 - `crates/*/tests/proofs/` Kani proofs of private functions, each held by a `[law]` gate `.gatekeeper/gates/law-*.toml`:
   changing one needs the owner's decision. Run one with `./.gatekeeper/run check --gate local/law-glob`.
+- `crates/gatekeeper-engine/tests/props/` proptest properties of private functions, for decisions and formats made of
+  text, which Kani cannot search. A law holds `select.rs`, `findings.rs` and `plan.rs`: changing one needs the owner's
+  decision. Names hold `prop` (`rust/proptest`).
 
 ## Check and test
 

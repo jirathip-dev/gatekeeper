@@ -277,3 +277,7 @@ pub fn repo(
 #[cfg(kani)]
 #[path = "../tests/proofs/plan.rs"]
 mod proofs;
+
+#[cfg(test)]
+#[path = "../tests/props/plan.rs"]
+mod props;

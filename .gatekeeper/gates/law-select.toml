@@ -1,0 +1,9 @@
+about = "a full or .gatekeeper/ change runs every test file, a selection is never empty, and it drops no test a rule matched (2000 random cases, fixed seed)"
+fix = "the log names the smallest change that lost a test: fix select in crates/gatekeeper-engine/src/select/rules.rs, not the property; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/select/**", "crates/gatekeeper-engine/tests/props/select.rs"]
+run = "PROPTEST_CASES=2000 PROPTEST_RNG_SEED=0 {tool:cargo-nextest} nextest run -p gatekeeper-engine --lib --all-features --locked -E 'test(/^select::rules::props::/)'"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/props/select.rs"]

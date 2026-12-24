@@ -2,13 +2,40 @@ use crate::Result;
 use crate::ratchet::{change, trailer};
 use crate::run::CheckCx as Cx;
 
+pub(crate) fn judged(
+    grown: &[change::Grown],
+    touched: &[change::Touched],
+    laws: &[change::Changed],
+    bodies: &str,
+) -> Vec<String> {
+    let raised = trailer::find(bodies, "Ratchet");
+    let decided = trailer::laws(bodies);
+    let grown: Vec<_> = grown.iter().map(change::Grown::touched).collect();
+    let named = |r: &String| raised.iter().any(|t| t.record.as_ref() == Some(r));
+    let held = grown.iter().chain(touched).filter(|t| !named(&t.count));
+    let held = held.map(|t| {
+        format!(
+            "{}: {} (a raise carries `Ratchet: {} <old> → <new> (#issue, q<N>)`)",
+            t.file, t.why, t.count
+        )
+    });
+    let open = laws.iter().filter(|c| !decided.contains(&c.law));
+    let open = open.map(|c| {
+        format!(
+            "{}: {}; a law changes with the owner's decision (a commit carries `Law: {} (#issue, q<N>)`)",
+            c.file, c.why, c.law
+        )
+    });
+    held.chain(open).collect()
+}
+
 /// No pack gate's list or base-configured `[shrink]` entry grew, loosened or dropped, no ceiling under `ci/ratchet/` was edited, deleted or raised and no law changed against the base, unless a commit carries its `Ratchet:` or `Law:` trailer; a moved `[pin]` lets a pack gate's list grow, never a shrink list.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let Some(base) = cx.base else {
         cx.say("no base: nothing to compare");
         return Ok(Vec::new());
     };
-    let grown = change::grown(cx.root, base)?;
+    let mut grown = change::grown(cx.root, base)?;
     let mut touched = change::shrink_touched(cx.root, base, &cx.config.shrink)?;
     touched.extend(change::touched(cx.root, base)?);
     let laws = change::laws(cx.root, base)?;
@@ -17,26 +44,9 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         return Ok(Vec::new());
     }
     let bodies = change::bodies(cx.root, base)?;
-    let raised = trailer::find(&bodies, "Ratchet");
-    let decided = trailer::laws(&bodies);
     if !grown.is_empty() && change::pin_moved(cx.root, base) {
         cx.say("[pin] moved: a release may list more");
-    } else {
-        touched.splice(0..0, grown);
+        grown.clear();
     }
-    touched.retain(|t| !raised.iter().any(|r| r.record.as_ref() == Some(&t.record)));
-    let raise = touched.into_iter().map(|t| {
-        format!(
-            "{}: {} (a raise carries `Ratchet: {} <old> → <new> (#issue, q<N>)`)",
-            t.file, t.why, t.record
-        )
-    });
-    let open = laws.into_iter().filter(|t| !decided.contains(&t.record));
-    let open = open.map(|t| {
-        format!(
-            "{}: {}; a law changes with the owner's decision (a commit carries `Law: {} (#issue, q<N>)`)",
-            t.file, t.why, t.record
-        )
-    });
-    Ok(raise.chain(open).collect())
+    Ok(judged(&grown, &touched, &laws, &bodies))
 }

@@ -1,7 +1,13 @@
 use super::Results;
-use crate::Result;
-use gatekeeper_model::{Hit, Key, KeyParts, ProjectCache, Record, Refusal, Tier};
+use gatekeeper_model::{Key, KeyParts, Record, Refusal, Tier};
 use sha2::{Digest, Sha256};
+
+pub(crate) enum Lookup<R = Record> {
+    Miss,
+    Refused(Tier, Refusal),
+    Hit(R),
+    Recheck(Tier, R),
+}
 
 fn judge(
     tier: Tier,
@@ -31,25 +37,39 @@ fn sampled(key: &Key, res: &Results) -> bool {
 pub(super) fn lookup(
     key: &Key,
     parts: &KeyParts,
-    found: impl Iterator<Item = (Tier, Result<Record>)>,
+    found: impl Iterator<Item = (Tier, Option<Record>)>,
     res: &Results,
-) -> (Option<Tier>, ProjectCache) {
-    let mut refused = None;
+) -> Lookup {
+    let refusal = |tier, record: &Record| judge(tier, key, parts, record, res);
+    choose(found, refusal, || sampled(key, res))
+}
+
+fn choose<R>(
+    found: impl IntoIterator<Item = (Tier, Option<R>)>,
+    refusal: impl Fn(Tier, &R) -> Option<Refusal>,
+    recheck: impl Fn() -> bool,
+) -> Lookup<R> {
+    let mut refused = Lookup::Miss;
     for (tier, record) in found {
-        let record = record.map_err(|_| Refusal::Unreadable);
-        match record.and_then(|r| judge(tier, key, parts, &r, res).map_or(Ok(r), Err)) {
-            Ok(r) if sampled(key, res) => return (Some(tier), ProjectCache::Rechecked(r.proof)),
-            Ok(Record { proof, took, .. }) => {
-                return (Some(tier), ProjectCache::Cached(Hit { proof, took }));
-            }
-            Err(why) => _ = refused.get_or_insert((tier, why)),
+        let why = match record {
+            None => Refusal::Unreadable,
+            Some(record) => match refusal(tier, &record) {
+                Some(why) => why,
+                None if recheck() => return Lookup::Recheck(tier, record),
+                None => return Lookup::Hit(record),
+            },
+        };
+        if matches!(refused, Lookup::Miss) {
+            refused = Lookup::Refused(tier, why);
         }
     }
-    refused.map_or((None, ProjectCache::Ran), |(tier, why)| {
-        (Some(tier), ProjectCache::Refused(why))
-    })
+    refused
 }
 
 #[cfg(kani)]
 #[path = "../../tests/proofs/lookup.rs"]
 mod proofs;
+
+#[cfg(kani)]
+#[path = "../../tests/proofs/choose.rs"]
+mod choice;

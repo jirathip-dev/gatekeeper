@@ -14,6 +14,7 @@ use gatekeeper_model::{
     CacheConfig, CacheNote, Failure, GateReport, Hit, Key, KeyParts, Millis, Outcome, Planned,
     ProjectCache, Proof, Record, Refusal, Shard, Tier, Workspace,
 };
+use lookup::Lookup;
 use std::path::{Path, PathBuf};
 use store::Ran;
 
@@ -49,31 +50,33 @@ struct Unit<'a> {
     projects: &'a [String],
     key: Key,
     parts: Box<KeyParts>,
-    tier: Option<Tier>,
+    recheck: Option<Tier>,
     note: ProjectCache,
 }
 
 impl<'a> Unit<'a> {
     fn find(res: &Results, projects: &'a [String], (key, parts): (Key, Box<KeyParts>)) -> Unit<'a> {
         let tiers = res.read.iter();
-        let found = tiers.filter_map(|t| Some((*t, store::read(&res.store, *t, &key)?)));
-        let (tier, note) = lookup::lookup(&key, &parts, found, res);
-        let unit = Unit {
+        let found = tiers.filter_map(|t| Some((*t, store::read(&res.store, *t, &key)?.ok())));
+        let (recheck, note) = match lookup::lookup(&key, &parts, found, res) {
+            Lookup::Miss => (None, ProjectCache::Ran),
+            Lookup::Refused(tier, why) => {
+                if why == Refusal::Expired {
+                    store::remove(&res.store, tier, &key);
+                }
+                (None, ProjectCache::Refused(why))
+            }
+            Lookup::Hit(Record { proof, took, .. }) => {
+                (None, ProjectCache::Cached(Hit { proof, took }))
+            }
+            Lookup::Recheck(tier, r) => (Some(tier), ProjectCache::Rechecked(r.proof)),
+        };
+        Unit {
             projects,
             key,
             parts,
-            tier,
+            recheck,
             note,
-        };
-        if matches!(unit.note, ProjectCache::Refused(Refusal::Expired)) {
-            unit.forget(res);
-        }
-        unit
-    }
-
-    fn forget(&self, res: &Results) {
-        if let Some(tier) = self.tier {
-            store::remove(&res.store, tier, &self.key);
         }
     }
 }
@@ -91,16 +94,24 @@ fn note(found: &[Unit], each: bool) -> Option<CacheNote> {
     }
 }
 
-fn all_hit(found: &[Unit]) -> Option<Hit> {
-    let hits = found.iter().filter_map(|u| match &u.note {
-        ProjectCache::Cached(hit) => Some(hit),
+fn all_hit<'a>(notes: impl Iterator<Item = &'a ProjectCache>) -> Option<Hit> {
+    let mut all: Option<Hit> = None;
+    for note in notes {
+        let ProjectCache::Cached(hit) = note else {
+            return None;
+        };
+        let (proof, took) = (hit.proof.clone(), Millis(0));
+        let all = all.get_or_insert(Hit { proof, took });
+        all.took.0 = all.took.0.saturating_add(hit.took.0);
+    }
+    all
+}
+
+fn mismatch<'a>(mut notes: impl Iterator<Item = &'a ProjectCache>) -> Option<Proof> {
+    notes.try_fold(None, |_, note| match note {
+        ProjectCache::Rechecked(proof) => Some(Some(proof.clone())),
         _ => None,
-    });
-    let hits: Vec<&Hit> = hits.collect();
-    let first = hits.first().filter(|_| hits.len() == found.len())?;
-    let took = Millis(hits.iter().map(|h| h.took.0).sum());
-    let proof = first.proof.clone();
-    Some(Hit { proof, took })
+    })?
 }
 
 pub(crate) fn gate(
@@ -123,7 +134,7 @@ pub(crate) fn gate(
         }
     }
     let cache = note(&found, per_project(planned, shard));
-    if let Some(hit) = all_hit(&found) {
+    if let Some(hit) = all_hit(found.iter().map(|u| &u.note)) {
         let mut report = GateReport::unrun(&planned.gate, Outcome::Cached(hit));
         report.projects.clone_from(&planned.projects);
         report.cache = cache;
@@ -136,38 +147,50 @@ pub(crate) fn gate(
     settle(res, report, found)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Keep,
+    Remove(Tier),
+    Record(Tier),
+}
+
+fn act(outcome: &Outcome, recheck: Option<Tier>, write: Option<Tier>) -> Act {
+    match (outcome, recheck, write) {
+        (Outcome::Failed(_), Some(tier), _) => Act::Remove(tier),
+        (Outcome::Passed { .. }, _, Some(tier)) => Act::Record(tier),
+        _ => Act::Keep,
+    }
+}
+
 fn settle(res: &Results, mut report: GateReport, ran: Vec<Unit>) -> Result<GateReport> {
-    if matches!(report.outcome, Outcome::Failed(_)) {
-        let rechecked = |u: &Unit| match &u.note {
-            ProjectCache::Rechecked(proof) => {
-                u.forget(res);
-                Some(proof.clone())
+    let took = Millis(report.took.0 / u64::try_from(ran.len()).unwrap_or(1).max(1));
+    let differed = mismatch(ran.iter().map(|u| &u.note));
+    for u in ran {
+        match act(&report.outcome, u.recheck, res.write) {
+            Act::Keep => {}
+            Act::Remove(tier) => store::remove(&res.store, tier, &u.key),
+            Act::Record(tier) => {
+                let (at, commit) = (res.now, res.inputs.commit.clone());
+                let proof = Proof { tier, at, commit };
+                let (key, parts) = (u.key, *u.parts);
+                let record = Record {
+                    key,
+                    parts,
+                    proof,
+                    took,
+                };
+                if let Some(ran) = Ran::of(&report, record) {
+                    store::write(&res.store, &ran)?;
+                }
             }
-            _ => None,
-        };
-        let proofs: Vec<Option<Proof>> = ran.iter().map(rechecked).collect();
-        if let Some(Some(proof)) = proofs.into_iter().reduce(Option::and) {
-            report.outcome = Outcome::Failed(Failure::CacheMismatch(proof));
         }
     }
-    let Some(tier) = res.write else {
-        return Ok(report);
-    };
-    let took = Millis(report.took.0 / u64::try_from(ran.len()).unwrap_or(1).max(1));
-    for u in ran {
-        let record = Record {
-            key: u.key,
-            parts: *u.parts,
-            proof: Proof {
-                tier,
-                at: res.now,
-                commit: res.inputs.commit.clone(),
-            },
-            took,
-        };
-        if let Some(ran) = Ran::of(&report, record) {
-            store::write(&res.store, &ran)?;
-        }
+    if let (Outcome::Failed(_), Some(proof)) = (&report.outcome, differed) {
+        report.outcome = Outcome::Failed(Failure::CacheMismatch(proof));
     }
     Ok(report)
 }
+
+#[cfg(kani)]
+#[path = "../../tests/proofs/lifecycle.rs"]
+mod proofs;

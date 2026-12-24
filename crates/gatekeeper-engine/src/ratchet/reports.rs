@@ -156,3 +156,7 @@ pub(crate) fn diagnostics(report: &Value) -> &[Value] {
 pub fn oxlint(report: &Value) -> Vec<String> {
     numbered(diagnostics(report).iter().filter_map(oxlint_unit).collect())
 }
+
+#[cfg(test)]
+#[path = "../../tests/props/text.rs"]
+mod props;

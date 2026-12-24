@@ -365,3 +365,29 @@ fn bug_322_dead_code_gives_cargo_machete_only_the_cargo_projects_of_a_mixed_work
         "machete ran on no cargo project"
     );
 }
+
+#[test]
+fn a_change_under_gatekeeper_widens_the_run_even_when_the_root_is_a_project() {
+    let config = format!("{CONFIG}\n[scope]\ngraphs = [\"cargo\"]\nignore = [\"docs/**\"]\n");
+    let root = repo("root-project", &config, &[("unit", UNIT)]);
+    workspace(&root);
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"top\"\n\n[workspace]\nmembers = [\"crates/*\"]\n",
+    )
+    .expect("root crate");
+    git(&root, &["init", "-q"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    let gate = root.join(".gatekeeper/gates/unit.toml");
+    fs::write(&gate, UNIT.replace("echo ran", "echo changed")).expect("gate");
+    let (code, out) = gk(&root, &["check", "--base", &base], &[]);
+    assert_eq!(code, 0, "{out}");
+    let selected = "      selected: crates/a crates/b crates/c";
+    assert!(out.contains(selected), "{out}");
+    git(&root, &["checkout", "-q", "."]);
+    fs::write(root.join("build.rs"), "fn main() {}\n").expect("root file");
+    let (_, out) = gk(&root, &["check", "--base", &base], &[]);
+    assert!(out.contains("scope: 1 affected projects: ."), "{out}");
+}

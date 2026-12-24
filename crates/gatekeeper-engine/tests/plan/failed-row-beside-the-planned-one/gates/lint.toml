@@ -1,0 +1,4 @@
+about = "lint"
+fix = "none"
+budget_secs = 5
+run = "echo lint"

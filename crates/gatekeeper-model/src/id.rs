@@ -1,6 +1,7 @@
 use serde::de::value::{self, StrDeserializer};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::str::FromStr;
 
 /// A pack of gates: a built-in one, or `local` for the repo's own `.gatekeeper/gates/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -91,6 +92,13 @@ pub fn is_name(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// A number written in ASCII digits and nothing else: no sign, no space.
+#[must_use]
+pub fn number<T: FromStr>(s: &str) -> Option<T> {
+    let digits = s.bytes().all(|b| b.is_ascii_digit());
+    s.parse().ok().filter(|_| digits)
 }
 
 /// Whole seconds: a budget.

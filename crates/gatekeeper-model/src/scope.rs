@@ -1,4 +1,4 @@
-use crate::{Change, Gate, Glob, Platform, Toolchain};
+use crate::{Change, Gate, Glob, Platform, Toolchain, number};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -49,19 +49,95 @@ impl Graph {
             .max_by_key(|root| if root.as_str() == "." { 0 } else { root.len() })
     }
 
+    /// Where `file` lies; `widens` says whether one outside every project reaches them all.
+    #[must_use]
+    pub fn place(&self, file: &str, widens: impl Fn(&str) -> bool) -> Place<&String> {
+        let config = file.starts_with(".gatekeeper/");
+        match self.owner(file).filter(|_| !config) {
+            Some(root) => Place::In(root),
+            None if widens(file) => Place::Shared,
+            None if config => Place::Config,
+            None => Place::Ignored,
+        }
+    }
+
     /// `roots` and every project they need, directly or through another.
     #[must_use]
     pub fn reach(&self, roots: &[String]) -> BTreeSet<String> {
-        let mut reach: BTreeSet<String> = roots.iter().cloned().collect();
-        let mut todo: Vec<String> = roots.to_vec();
-        while let Some(root) = todo.pop() {
-            for need in self.projects.get(&root).into_iter().flatten() {
-                if reach.insert(need.clone()) {
-                    todo.push(need.clone());
-                }
-            }
+        let mut reach = BTreeSet::new();
+        for root in roots {
+            let (all, needs) = (self.projects.keys(), |p, q| self.needs(p, q));
+            walk(root, &all, &needs, &mut |p| reach.insert(p.clone()));
         }
         reach
+    }
+
+    /// # Errors
+    pub fn affected<'a, F>(
+        &'a self,
+        files: impl IntoIterator<Item = (F, Place<&'a String>)>,
+    ) -> Result<BTreeSet<String>, F> {
+        let mut hit = BTreeSet::new();
+        let (all, users) = (self.projects.keys(), |p, q| self.needs(q, p));
+        spread(files, &all, &users, &mut |p| hit.insert(p.clone()))?;
+        Ok(hit)
+    }
+
+    fn needs(&self, project: &String, other: &String) -> bool {
+        let needs = self.projects.get(project);
+        needs.is_some_and(|needs| needs.contains(other))
+    }
+}
+
+/// Where a changed file lies, for a gate's scope and its cache key alike; `Config` is under `.gatekeeper/` and in `[scope] ignore`: it widens nothing, and every key still covers it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place<P> {
+    In(P),
+    Shared,
+    Config,
+    Ignored,
+}
+
+impl<P> Place<P> {
+    /// Whether the record of a gate whose projects reach what `reach` names covers a file here.
+    #[must_use]
+    pub fn read_by(self, reach: impl Fn(P) -> bool) -> bool {
+        match self {
+            Place::In(root) => reach(root),
+            Place::Shared | Place::Config => true,
+            Place::Ignored => false,
+        }
+    }
+}
+
+fn spread<P: Copy, F>(
+    files: impl IntoIterator<Item = (F, Place<P>)>,
+    all: &(impl Iterator<Item = P> + Clone),
+    linked: &impl Fn(P, P) -> bool,
+    new: &mut impl FnMut(P) -> bool,
+) -> Result<(), F> {
+    for (file, place) in files {
+        match place {
+            Place::In(root) => walk(root, all, linked, new),
+            Place::Shared => return Err(file),
+            Place::Config | Place::Ignored => {}
+        }
+    }
+    Ok(())
+}
+
+fn walk<P: Copy>(
+    at: P,
+    all: &(impl Iterator<Item = P> + Clone),
+    linked: &impl Fn(P, P) -> bool,
+    new: &mut impl FnMut(P) -> bool,
+) {
+    if new(at) {
+        for next in all.clone() {
+            if linked(at, next) {
+                walk(next, all, linked, new);
+            }
+        }
     }
 }
 
@@ -76,13 +152,8 @@ impl Workspace {
     /// Whether `gate`'s result over a project set reads `file`: a file of one it reaches, or one outside every project that widens it.
     #[must_use]
     pub fn reads(&self, gate: &Gate, reach: &BTreeSet<String>, file: &str) -> bool {
-        if file.starts_with(".gatekeeper/") {
-            return true;
-        }
-        match self.graph.owner(file) {
-            Some(root) => reach.contains(root),
-            None => gate.widens(file, &self.ignore),
-        }
+        let place = self.graph.place(file, |f| gate.widens(f, &self.ignore));
+        place.read_by(|root| reach.contains(root))
     }
 }
 
@@ -199,7 +270,7 @@ impl TryFrom<String> for Shard {
 
     fn try_from(s: String) -> Result<Shard, String> {
         s.split_once('/')
-            .and_then(|(i, n)| Some((i.parse().ok()?, n.parse().ok()?)))
+            .and_then(|(i, n)| Some((number(i)?, number(n)?)))
             .filter(|(index, of)| index <= of)
             .map(|(index, of)| Shard { index, of })
             .ok_or_else(|| format!("`{s}` is not a shard (i/n, 1 <= i <= n)"))
@@ -217,3 +288,7 @@ impl fmt::Display for Shard {
         write!(f, "{}/{}", self.index, self.of)
     }
 }
+
+#[cfg(kani)]
+#[path = "../tests/proofs/scope.rs"]
+mod proofs;

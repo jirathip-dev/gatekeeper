@@ -172,7 +172,11 @@ pub(crate) fn report(name: &str, out: &Output) -> Result<serde_json::Value> {
 }
 
 pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String> {
-    ok("git", args, root)
+    ok(
+        "git",
+        &[&["-c", "core.quotePath=false"], args].concat(),
+        root,
+    )
 }
 
 pub(crate) fn listed(root: &Path, args: &[&str]) -> Result<Vec<String>> {
@@ -184,12 +188,11 @@ pub(crate) fn listed(root: &Path, args: &[&str]) -> Result<Vec<String>> {
 pub(crate) const PRESENT: [&str; 3] = ["--cached", "--others", "--exclude-standard"];
 
 pub(crate) fn changes(root: &Path, args: &[&str]) -> Result<Vec<(String, String)>> {
-    let diff = git(
-        root,
-        &[&["diff", "--name-status", "--no-renames"], args].concat(),
-    )?;
-    let each = diff.lines().filter_map(|l| l.split_once('\t'));
-    Ok(each.map(|(s, p)| (s.to_owned(), p.to_owned())).collect())
+    let named = ["diff", "-z", "--name-status", "--no-renames"];
+    let diff = git(root, &[&named, args].concat())?;
+    let mut fields = diff.split('\0').map(str::to_owned);
+    let each = std::iter::from_fn(|| fields.next().zip(fields.next()));
+    Ok(each.collect())
 }
 
 pub(crate) fn show(root: &Path, rev: &str, path: &str) -> Option<String> {

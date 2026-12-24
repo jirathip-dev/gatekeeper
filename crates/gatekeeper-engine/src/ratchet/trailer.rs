@@ -1,3 +1,5 @@
+use gatekeeper_model::number;
+
 /// One `<word>: [<record>] <old> → <new> (#<issue>, q<N>)` line of a commit body.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Trailer {
@@ -8,14 +10,9 @@ pub struct Trailer {
     pub ask: u32,
 }
 
-fn num(t: &str) -> Option<u32> {
-    let digits = t.bytes().all(|b| b.is_ascii_digit());
-    t.parse().ok().filter(|_| digits)
-}
-
 pub(crate) fn asked(refs: &str) -> Option<(u32, u32)> {
     let (issue, ask) = refs.strip_suffix(')')?.split_once(", q")?;
-    Some((num(issue)?, num(ask)?))
+    Some((number(issue)?, number(ask)?))
 }
 
 fn parse(line: &str, word: &str) -> Option<Trailer> {
@@ -30,8 +27,8 @@ fn parse(line: &str, word: &str) -> Option<Trailer> {
     let (issue, ask) = asked(refs)?;
     Some(Trailer {
         record,
-        old: num(old)?,
-        new: num(new)?,
+        old: number(old)?,
+        new: number(new)?,
         issue,
         ask,
     })

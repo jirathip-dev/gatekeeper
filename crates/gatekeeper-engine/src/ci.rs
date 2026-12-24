@@ -1,7 +1,7 @@
 use crate::{Result, fs, health};
 use gatekeeper_model::{
-    CacheNote, CacheTotals, GateId, GateReport, JobReport, Millis, Outcome, Plan, Report, Timings,
-    artifact, job_label,
+    CacheNote, CacheTotals, Decision, GateId, GateReport, Job, JobReport, Millis, Outcome, Plan,
+    Report, Skip, Timings, artifact, job_label,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -30,23 +30,20 @@ fn mismatch(id: &GateId, shards: &Shards) -> Option<String> {
     let selected = shards.iter();
     let selected = selected.filter_map(|(label, g)| Some((label, g.selection.as_ref()?)));
     let selected: Vec<_> = selected.collect();
-    let (_, first) = selected.first()?;
-    if selected.iter().any(|(_, s)| s.digest != first.digest) {
-        let short = |s: &str| s.get(..8).unwrap_or(s).to_owned();
-        let each = selected.iter();
-        let each = each.map(|(label, s)| format!("{label} {}", short(&s.digest)));
-        return Some(format!(
-            "{id}: its shards selected different lists ({}); rerun all jobs",
-            each.collect::<Vec<_>>().join(", ")
-        ));
-    }
-    let ran: u32 = selected.iter().map(|(_, s)| s.slice).sum();
-    (selected.len() == shards.len() && first.selected != ran).then(|| {
-        format!(
-            "{id}: its shards ran {ran} of the {} selected test files; rerun all jobs",
-            first.selected
-        )
-    })
+    let slices = selected.iter();
+    let slices = slices.map(|(_, s)| (&s.digest, s.selected, s.slice));
+    let why = match torn(shards.len(), slices)? {
+        Torn::Lists => {
+            let short = |s: &str| s.get(..8).unwrap_or(s).to_owned();
+            let each = selected.iter();
+            let each = each.map(|(label, s)| format!("{label} {}", short(&s.digest)));
+            let each = each.collect::<Vec<_>>().join(", ");
+            format!("its shards selected different lists ({each})")
+        }
+        Torn::Unselected(n) => format!("{n} of its {} shards selected no list", shards.len()),
+        Torn::Ran(ran, of) => format!("its shards ran {ran} of the {of} selected test files"),
+    };
+    Some(format!("{id}: {why}; rerun all jobs"))
 }
 
 fn save_times(dir: &Path, id: &GateId, shards: &Shards) -> Result<()> {
@@ -56,6 +53,67 @@ fn save_times(dir: &Path, id: &GateId, shards: &Shards) -> Result<()> {
     }
     let path = dir.join(format!("{}.json", id.file_stem()));
     fs::write_json(&path, &Timings { schema: 1, files })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Torn {
+    Lists,
+    Unselected(usize),
+    Ran(u64, u32),
+}
+
+fn torn<D: PartialEq>(
+    reports: usize,
+    mut slices: impl Iterator<Item = (D, u32, u32)>,
+) -> Option<Torn> {
+    let (digest, selected, slice) = slices.next()?;
+    let (mut ran, mut shards) = (u64::from(slice), 1);
+    for (other, _, slice) in slices {
+        if other != digest {
+            return Some(Torn::Lists);
+        }
+        (ran, shards) = (ran + u64::from(slice), shards + 1);
+    }
+    match () {
+        () if shards < reports => Some(Torn::Unselected(reports - shards)),
+        () if ran != u64::from(selected) => Some(Torn::Ran(ran, selected)),
+        () => None,
+    }
+}
+
+fn unmet(planned: &Decision, got: Option<&Outcome>) -> Option<&'static str> {
+    match (planned, got) {
+        (_, None) => Some("no result"),
+        (_, Some(o)) if o.fails() => Some(o.word()),
+        (_, Some(Outcome::Skipped(Skip::AfterFailed))) => Some("the leg it waits for did not pass"),
+        (_, Some(Outcome::Skipped(Skip::EmptyShard))) => None,
+        (Decision::Run, Some(Outcome::Skipped(_) | Outcome::Off(_))) => {
+            Some("planned to run and did not")
+        }
+        _ => None,
+    }
+}
+
+fn gaps(job: &Job, report: &Report) -> Vec<String> {
+    let ours = |j: &&JobReport| j.leg == job.leg && j.shard == job.shard;
+    let mine = report.jobs.iter().find(ours);
+    let label = job_label(&job.leg, job.shard);
+    let other = || format!("job {label}: its report is of another job");
+    let mut found: Vec<String> = mine.is_none().then(other).into_iter().collect();
+    let mut judged: Vec<&GateReport> = Vec::new();
+    for p in job.gates.iter().filter(|_| mine.is_some()) {
+        let got = mine.and_then(|j| j.gates.iter().find(|g| g.id == p.gate.id));
+        judged.extend(got);
+        let why = unmet(&p.decision, got.map(|g| &g.outcome));
+        found.extend(why.map(|why| format!("{}: {why}", p.gate.id)));
+    }
+    for j in &report.jobs {
+        let rest = j.gates.iter().filter(|g| g.outcome.fails());
+        let rest = rest.filter(|g| !judged.iter().any(|seen| std::ptr::eq(*seen, *g)));
+        let label = job_label(&j.leg, j.shard);
+        found.extend(rest.map(|g| format!("{} in job {label}: {}", g.id, g.outcome.word())));
+    }
+    found
 }
 
 fn row(jr: &JobReport, g: &GateReport) -> String {
@@ -92,6 +150,7 @@ pub fn done(
             continue;
         }
         let report: Report = fs::json(&path)?;
+        problems.extend(gaps(job, &report));
         if let (true, Some(affected)) = (selected.is_empty(), &report.affected) {
             writeln!(selected, "\nscope: {affected}\n").ok();
         }
@@ -102,9 +161,6 @@ pub fn done(
             }
             for g in &jr.gates {
                 table.push_str(&row(jr, g));
-                if g.outcome.fails() {
-                    problems.push(format!("{}: {}", g.id, g.outcome.word()));
-                }
             }
         }
         jobs.extend(report.jobs);
@@ -145,3 +201,7 @@ fn proved(g: &GateReport) -> String {
         _ => String::new(),
     }
 }
+
+#[cfg(kani)]
+#[path = "../tests/proofs/fanin.rs"]
+mod proofs;

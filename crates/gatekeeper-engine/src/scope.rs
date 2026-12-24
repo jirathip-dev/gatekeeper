@@ -10,28 +10,12 @@ pub fn affected(graph: &Graph, trigger: &Trigger, widens: impl Fn(&str) -> bool)
         Trigger::Everything(why) => return Affected::All(why.clone()),
         Trigger::Change(files) => files,
     };
-    let mut hit = BTreeSet::new();
-    for file in files.iter().map(|c| &c.path) {
-        match graph.owner(file) {
-            Some(root) => {
-                hit.insert(root.clone());
-            }
-            None if widens(file) => {
-                return Affected::All(Widened::OutsideEveryProject(file.clone()));
-            }
-            None => {}
-        }
-    }
-    loop {
-        let before = hit.len();
-        for (root, needs) in &graph.projects {
-            if !needs.is_disjoint(&hit) {
-                hit.insert(root.clone());
-            }
-        }
-        if hit.len() == before {
-            return Affected::Projects(hit);
-        }
+    let places = files
+        .iter()
+        .map(|c| (&c.path, graph.place(&c.path, &widens)));
+    match graph.affected(places) {
+        Ok(hit) => Affected::Projects(hit),
+        Err(file) => Affected::All(Widened::OutsideEveryProject(file.clone())),
     }
 }
 
@@ -57,6 +41,7 @@ pub fn added_by(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Strin
     let range = format!("{base}..HEAD");
     let args = [
         "log",
+        "-z",
         "--no-merges",
         "--diff-filter=A",
         "--name-only",
@@ -72,7 +57,8 @@ pub fn added_by(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Strin
         let [sha, body, files] = parts[..] else {
             continue;
         };
-        for file in files.lines().filter(|l| !l.is_empty()) {
+        let files = files.trim_start_matches(['\0', '\n']).split('\0');
+        for file in files.filter(|f| !f.is_empty()) {
             out.push((file.to_owned(), sha.to_owned(), body.to_owned()));
         }
     }

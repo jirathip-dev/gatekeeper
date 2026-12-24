@@ -1,5 +1,5 @@
 use crate::{Error, Result};
-use gatekeeper_model::{Case, Ended, Millis};
+use gatekeeper_model::{Case, Ended, Millis, number};
 
 fn unescape(text: &str) -> String {
     let named = [
@@ -23,12 +23,10 @@ fn attr(tag: &str, key: &str) -> Option<String> {
 fn millis(secs: &str) -> Option<Millis> {
     let (whole, frac) = secs.split_once('.').unwrap_or((secs, ""));
     let frac: String = frac.chars().chain("000".chars()).take(3).collect();
-    let whole = if whole.is_empty() {
-        0
-    } else {
-        whole.parse().ok()?
-    };
-    Some(Millis(whole * 1000 + frac.parse::<u64>().ok()?))
+    let whole: u64 = number(if whole.is_empty() { "0" } else { whole })?;
+    Some(Millis(
+        whole.checked_mul(1000)?.checked_add(number(&frac)?)?,
+    ))
 }
 
 fn case(tag: &str, body: &str) -> Result<Case> {

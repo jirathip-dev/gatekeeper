@@ -169,14 +169,22 @@ fn each_proof_file_and_the_file_that_picks_it_is_held_and_read_by_its_laws() {
         let law = g.law.as_ref();
         law.is_some_and(|l| l.holds.iter().any(|h| h.matches(file)))
     };
-    for name in ["engine", "model"] {
-        let dir = format!("crates/gatekeeper-{name}/tests/proofs");
+    for (name, kind) in [
+        ("engine", "proofs"),
+        ("model", "proofs"),
+        ("engine", "props"),
+    ] {
+        let dir = format!("crates/gatekeeper-{name}/tests/{kind}");
         for entry in fs::read_dir(root.join(&dir)).expect("proofs") {
             let path = entry.expect("entry").path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
             let file = path.file_name().expect("name").to_string_lossy();
             let file = format!("{dir}/{file}");
             let laws: Vec<&Gate> = gates.iter().filter(|g| holds(g, &file)).collect();
-            assert!(!laws.is_empty(), "{file}: no law holds it");
+            let free = kind == "props" && file.ends_with("/text.rs");
+            assert!(free || !laws.is_empty(), "{file}: no law holds it");
             for law in &laws {
                 assert!(law.reads(&file), "{}: paths omit {file}", law.id);
                 let model =

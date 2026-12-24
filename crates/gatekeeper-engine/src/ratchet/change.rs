@@ -8,25 +8,33 @@ use std::path::Path;
 
 const LISTS: &str = ".gatekeeper/baseline";
 
+pub(crate) struct Grown {
+    pub(crate) list: String,
+    pub(crate) gate: String,
+    pub(crate) added: usize,
+}
+
+impl Grown {
+    pub(crate) fn touched(&self) -> Touched {
+        let s = if self.added == 1 { "" } else { "s" };
+        let why = format!("{} line{s} added; a list only shrinks", self.added);
+        Touched::new(&self.list, &*self.gate, why)
+    }
+}
+
 pub(crate) struct Touched {
     pub(crate) file: String,
-    pub(crate) record: String,
+    pub(crate) count: String,
     pub(crate) why: String,
 }
 
 impl Touched {
-    fn new(file: &str, record: impl Into<String>, why: impl Into<String>) -> Touched {
+    fn new(file: &str, count: impl Into<String>, why: impl Into<String>) -> Touched {
         Touched {
             file: file.to_owned(),
-            record: record.into(),
+            count: count.into(),
             why: why.into(),
         }
-    }
-
-    fn grew(list: &str, record: String, added: usize) -> Option<Touched> {
-        let s = if added == 1 { "" } else { "s" };
-        let why = format!("{added} line{s} added; a list only shrinks");
-        (added > 0).then(|| Touched::new(list, record, why))
     }
 }
 
@@ -79,12 +87,13 @@ fn shrink_list_touched(
         let after = fs::read_opt(&root.join(&now.list))?.unwrap_or_default();
         let entries = |text: &str| judge::parse_shrink_list(text).entries;
         let added = entries(&after).difference(&entries(&before)).count();
-        out.extend(Touched::grew(&now.list, record, added));
+        let (list, gate) = (now.list.clone(), record);
+        out.extend((added > 0).then(|| Grown { list, gate, added }.touched()));
     }
     Ok(out)
 }
 
-fn shrink_count_touched(was: &ShrinkCount, head: &[ShrinkCount]) -> Option<Touched> {
+pub(crate) fn shrink_count_touched(was: &ShrinkCount, head: &[ShrinkCount]) -> Option<Touched> {
     let how = match head.iter().find(|c| c.name == was.name) {
         None => "was removed or renamed",
         Some(now) if now.run.trim() != was.run.trim() => "changed its command",
@@ -106,7 +115,7 @@ pub(crate) fn shrink_touched(root: &Path, base: &str, head: &ShrinkConfig) -> Re
     Ok(out)
 }
 
-pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Touched>> {
+pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
     let args = ["diff", "--numstat", "--no-renames", base, "--", LISTS];
     let out = runner::git(root, &args)?;
     let each = out.lines().filter_map(|l| {
@@ -121,7 +130,8 @@ pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Touched>> {
         let before = runner::show(root, base, list).unwrap_or_default();
         let after = fs::text(&root.join(list));
         let added = judge::added(&before, &after).len();
-        Touched::grew(list, format!("{pack}/{name}"), added)
+        let (list, gate) = (list.to_owned(), format!("{pack}/{name}"));
+        (added > 0).then_some(Grown { list, gate, added })
     });
     Ok(each.collect())
 }
@@ -160,11 +170,19 @@ pub(crate) fn touched(root: &Path, base: &str) -> Result<Vec<Touched>> {
 
 const GATES: &str = ".gatekeeper/gates/";
 
+pub(crate) struct Changed {
+    pub(crate) file: String,
+    pub(crate) why: String,
+    pub(crate) law: String,
+}
+
 fn show(root: &Path, rev: &str, path: &str) -> Option<Value> {
     toml::from_str(&runner::show(root, rev, path)?).ok()
 }
 
-fn laws_at(root: &Path, rev: &str, laws: &mut BTreeMap<String, (String, Vec<Glob>)>) -> Result<()> {
+pub(crate) type Laws = BTreeMap<String, (String, Vec<Glob>)>;
+
+fn laws_at(root: &Path, rev: &str, laws: &mut Laws) -> Result<()> {
     let files = runner::git(root, &["ls-tree", "--name-only", rev, GATES])?;
     for file in files.lines() {
         let name = file
@@ -188,26 +206,37 @@ fn off(root: &Path, rev: &str) -> BTreeSet<String> {
     off.into_iter().flat_map(|t| t.keys().cloned()).collect()
 }
 
-pub(crate) fn laws(root: &Path, base: &str) -> Result<Vec<Touched>> {
-    let mut laws = BTreeMap::new();
+pub(crate) fn laws(root: &Path, base: &str) -> Result<Vec<Changed>> {
+    let mut laws = Laws::new();
     laws_at(root, base, &mut laws)?;
     laws_at(root, "HEAD", &mut laws)?;
     if laws.is_empty() {
         return Ok(Vec::new());
     }
     let entries = runner::changes(root, &[base, "HEAD"])?;
-    let (before, now) = (off(root, base), off(root, "HEAD"));
+    let off = (&off(root, base), &off(root, "HEAD"));
+    Ok(law_changes(&laws, &entries, off))
+}
+
+pub(crate) fn law_changes(
+    laws: &Laws,
+    entries: &[(String, String)],
+    (before, now): (&BTreeSet<String>, &BTreeSet<String>),
+) -> Vec<Changed> {
     let mut out = Vec::new();
-    for (law, (gate, holds)) in &laws {
-        let touched = |file: &str, why: String| Touched::new(file, law, why);
+    for (law, (gate, holds)) in laws {
+        let changed = |file: &str, why: String| {
+            let (file, law) = (file.to_owned(), law.clone());
+            Changed { file, why, law }
+        };
         if entries.iter().any(|(_, f)| f == gate) {
-            out.push(touched(gate, "a law changed".into()));
+            out.push(changed(gate, "a law changed".into()));
         }
         let edited = entries.iter().filter(|(s, f)| s != "A" && any(holds, f));
-        out.extend(edited.map(|(_, f)| touched(f, format!("held by law {law}"))));
+        out.extend(edited.map(|(_, f)| changed(f, format!("held by law {law}"))));
         if now.contains(law) && !before.contains(law) {
-            out.push(touched(config::PATH, format!("[off] names law {law}")));
+            out.push(changed(config::PATH, format!("[off] names law {law}")));
         }
     }
-    Ok(out)
+    out
 }

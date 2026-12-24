@@ -1,4 +1,5 @@
 use super::count::{self, Side};
+use crate::arch::frozen::named;
 use crate::text::{ext, within, word};
 use gatekeeper_model::{Changed, TestsConfig};
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +12,7 @@ pub fn hunks(diff: &str) -> BTreeMap<String, BTreeSet<u32>> {
     let mut file = None;
     for line in diff.lines() {
         if let Some(path) = line.strip_prefix("+++ ") {
-            file = path.strip_prefix("b/").map(str::to_owned);
+            file = named(path, "b/");
             continue;
         }
         let (Some(path), Some(hunk)) = (&file, line.strip_prefix("@@ ")) else {

@@ -1,0 +1,9 @@
+about = "a list that grew, a ceiling that rose or was edited and a law that changed are each a finding until a commit carries that record's own trailer (2000 random cases, fixed seed)"
+fix = "the log names the smallest change that passed unseen: fix crates/gatekeeper-engine/src/ratchet/ or check/ratchet.rs, not the property; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/arch/mod.rs", "crates/gatekeeper-engine/src/ratchet/**", "crates/gatekeeper-engine/src/check/ratchet.rs", "crates/gatekeeper-engine/tests/props/findings.rs"]
+run = "PROPTEST_CASES=2000 PROPTEST_RNG_SEED=0 {tool:cargo-nextest} nextest run -p gatekeeper-engine --lib --all-features --locked -E 'test(/^ratchet::props::/)'"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/props/findings.rs"]

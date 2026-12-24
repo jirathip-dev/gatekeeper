@@ -160,6 +160,17 @@ fn each_pure_case_reruns_and_judges_as_its_folder_expects() {
 }
 
 #[test]
+fn the_hunks_of_a_file_whose_name_git_quotes_are_its_own() {
+    let diff = "+++ \"b/src/caf\\303\\251 \\\"x\\\".rs\"\n@@ -1 +2 @@\n+a\n+++ b/src/b c.rs\t\n@@ -1 +5,2 @@\n";
+    let touched = spans::hunks(diff);
+    let want = [
+        ("src/b c.rs".to_owned(), BTreeSet::from([5, 6])),
+        ("src/caf\u{e9} \"x\".rs".to_owned(), BTreeSet::from([2])),
+    ];
+    assert_eq!(touched, BTreeMap::from(want));
+}
+
+#[test]
 fn bug_378_for_any_times_a_slow_test_the_pull_request_did_not_touch_never_fails_it() {
     let mut next = rng::rng();
     for _ in 0..500 {

@@ -1,3 +1,4 @@
+use crate::number;
 use serde::Deserialize;
 use std::num::NonZeroUsize;
 
@@ -40,10 +41,9 @@ impl std::str::FromStr for FailLines {
     fn from_str(s: &str) -> Result<FailLines, String> {
         match s {
             "all" => Ok(FailLines::All),
-            n => n
-                .parse::<NonZeroUsize>()
+            n => number::<NonZeroUsize>(n)
                 .map(|count| FailLines::First(count.get()))
-                .map_err(|_| format!("fail_lines is a count above 0 or \"all\", not `{n}`")),
+                .ok_or_else(|| format!("fail_lines is a count above 0 or \"all\", not `{n}`")),
         }
     }
 }

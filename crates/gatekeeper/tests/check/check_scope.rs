@@ -43,3 +43,56 @@ fn a_gate_with_no_changed_file_in_its_paths_is_skipped_unless_all_or_no_base() {
     assert!(no_base.contains("base none · every gate"), "{no_base}");
     assert!(no_base.contains("ok    local/web"), "{no_base}");
 }
+
+#[test]
+fn a_changed_file_with_a_non_ascii_name_runs_the_gate_that_reads_it() {
+    let src = SRC.replace("src/*.rs", "src/**");
+    let root = repo("scope-non-ascii", CONFIG, &[("web", WEB), ("src", &src)]);
+    fs::create_dir_all(root.join("src")).expect("src");
+    fs::write(root.join("src/caf\u{e9} \u{e0b}.rs"), "a").expect("file");
+    git(&root, &["init", "-q"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    fs::write(root.join("src/caf\u{e9} \u{e0b}.rs"), "b").expect("edit");
+    let (code, out) = gk(&root, &["check", "--base", &base], &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("ok    local/src"), "{out}");
+    assert!(out.contains("skip  local/web"), "{out}");
+}
+
+#[test]
+fn a_line_added_to_a_frozen_file_is_found_whatever_its_name() {
+    let config = CONFIG.replace("packs = []", "packs = [\"core\"]");
+    let root = repo("frozen-names", &config, &[]);
+    fs::create_dir_all(root.join(".drover")).expect(".drover");
+    fs::write(root.join(".drover/arch.toml"), "frozen = [\"src/*.rs\"]\n").expect("arch");
+    fs::create_dir_all(root.join("src")).expect("src");
+    let names = [
+        "a",
+        "b c",
+        "caf\u{e9}",
+        "d\"e",
+        "f\\g",
+        "h\ti",
+        "j\u{1}\u{e9}k",
+    ];
+    let write = |text: &str| {
+        for name in names {
+            fs::write(root.join(format!("src/{name}.rs")), text).expect("file");
+        }
+    };
+    write("one\n");
+    git(&root, &["init", "-q"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    write("one\ntwo\n");
+    let args = ["check", "--gate", "core/arch", "--base", &base];
+    let (code, out) = gk(&root, &args, &[]);
+    assert_eq!(code, 1, "{out}");
+    for name in names {
+        let found = format!("src/{name}.rs:2: `two` added to a frozen list");
+        assert!(out.contains(&found), "{found}\n{out}");
+    }
+}

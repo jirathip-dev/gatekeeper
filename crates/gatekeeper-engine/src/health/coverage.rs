@@ -17,13 +17,7 @@ fn measured(root: &Path, cov: &Coverage) -> Result<Tenths> {
     let at = &cov.summary;
     let text = fs::read(&root.join(at))?;
     let json: Value = serde_json::from_str(&text).map_err(|e| Error(format!("{at}: {e}")))?;
-    let (lines, count) = match cov.tool {
-        CoverageTool::LlvmCov => (json.pointer("/data/0/totals/lines"), "count"),
-        CoverageTool::Vitest => (json.pointer("/total/lines"), "total"),
-    };
-    let num = |k: &str| lines.and_then(|l| l.get(k)).and_then(Value::as_u64);
-    let tenths = num("covered").zip(num(count));
-    tenths.and_then(|(c, n)| Tenths::of(c, n)).ok_or_else(|| {
+    totals(cov.tool, &json).ok_or_else(|| {
         Error(format!(
             "{at}: no line totals: is it a {} summary of a run that counted lines?",
             match cov.tool {
@@ -34,13 +28,22 @@ fn measured(root: &Path, cov: &Coverage) -> Result<Tenths> {
     })
 }
 
+pub(crate) fn totals(tool: CoverageTool, json: &Value) -> Option<Tenths> {
+    let (lines, count) = match tool {
+        CoverageTool::LlvmCov => (json.pointer("/data/0/totals/lines")?, "count"),
+        CoverageTool::Vitest => (json.pointer("/total/lines")?, "total"),
+    };
+    let num = |k: &str| lines.get(k)?.as_u64();
+    Tenths::of(num("covered")?, num(count)?)
+}
+
 fn integration(cx: &RunCtx, gate: &GateId) -> Option<Tenths> {
     let health: Health = fs::json(&cx.timings.as_ref()?.join("health.json")).ok()?;
     let mut coverage = health.coverage.into_iter();
     Some(coverage.find(|c| c.gate == *gate)?.lines)
 }
 
-fn trailer(line: &str) -> Option<Tenths> {
+pub(crate) fn trailer(line: &str) -> Option<Tenths> {
     let (old, rest) = line.trim().strip_prefix("Coverage: ")?.split_once(" → ")?;
     let (new, refs) = rest.split_once(" (#")?;
     asked(refs)?;

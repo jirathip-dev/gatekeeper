@@ -2,6 +2,9 @@ packs = ["core", "rust", "ts"]
 integration = "staging"
 pin = "checkout"
 
+[rust.proptest]
+paths = ["Cargo.lock", "crates/gatekeeper-engine/**", "crates/gatekeeper-model/**"]
+
 [rust.own_process]
 perf = "asserts wall-clock limits, so no other test may run beside it"
 

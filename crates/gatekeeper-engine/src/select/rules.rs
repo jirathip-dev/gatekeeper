@@ -74,3 +74,7 @@ fn reads(code: &str, walks: bool, own: Option<&str>, change: &Change, ev: &Evide
     ];
     rules.into_iter().flatten().collect()
 }
+
+#[cfg(test)]
+#[path = "../../tests/props/select.rs"]
+mod props;

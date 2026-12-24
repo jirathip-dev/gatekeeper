@@ -1,0 +1,9 @@
+about = "a changed file selects exactly the projects whose cache record covers it, except one under .gatekeeper/ that [scope] ignore lists, for 3 projects with any needs and 2 changed files"
+fix = "Kani found a project that is skipped though its record reads the change, or the reverse: fix Place, spread or walk in crates/gatekeeper-model/src/scope.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-model/tests/proofs/scope.rs"]
+run = "{tool:kani} kani -p gatekeeper-model --target-dir target/kani --exact --harness scope::proofs::a_project_reaches_another_exactly_when_a_change_there_reaches_it --harness scope::proofs::every_changed_file_a_record_covers_selects_its_project"
+
+[law]
+holds = ["crates/gatekeeper-model/tests/proofs/scope.rs"]

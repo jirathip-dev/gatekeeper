@@ -25,9 +25,42 @@ pub(crate) fn at_base(root: &Path, base: &str) -> Result<Vec<Glob>> {
     Ok(f.frozen)
 }
 
+pub(crate) fn named(header: &str, side: &str) -> Option<String> {
+    let quoted = header.strip_prefix('"').and_then(|h| h.strip_suffix('"'));
+    let path = quoted.map_or_else(
+        || header.strip_suffix('\t').unwrap_or(header).to_owned(),
+        unquoted,
+    );
+    path.strip_prefix(side).map(str::to_owned)
+}
+
+fn unquoted(text: &str) -> String {
+    let mut bytes = text.bytes();
+    let mut out = Vec::new();
+    while let Some(byte) = bytes.next() {
+        let escaped = (byte == b'\\').then(|| bytes.next()).flatten();
+        out.push(match escaped {
+            None => byte,
+            Some(b'a') => 7,
+            Some(b'b') => 8,
+            Some(b't') => b'\t',
+            Some(b'n') => b'\n',
+            Some(b'v') => 11,
+            Some(b'f') => 12,
+            Some(b'r') => b'\r',
+            Some(high @ b'0'..=b'3') => {
+                let low = bytes.by_ref().take(2);
+                low.fold(high - b'0', |n, d| (n << 3) | (d & 7))
+            }
+            Some(other) => other,
+        });
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn changes(diff: &str) -> Vec<Change> {
     let (mut v, mut from, mut to, mut old, mut new, mut head, mut hunk) =
-        (vec![], "", "", 0, 0, true, 0);
+        (vec![], String::new(), String::new(), 0, 0, true, 0);
     let mut created = false;
     for l in diff.lines() {
         if l.starts_with("diff --git ") {
@@ -43,17 +76,20 @@ fn changes(diff: &str) -> Vec<Change> {
             (old, new, head, hunk) = (num(o), num(n), false, hunk + 1);
         } else if head {
             created |= l == "--- /dev/null";
-            from = l.strip_prefix("--- a/").unwrap_or(from);
-            to = l.strip_prefix("+++ b/").unwrap_or(to);
+            if let Some(h) = l.strip_prefix("--- ") {
+                from = named(h, "a/").unwrap_or_default();
+            } else if let Some(h) = l.strip_prefix("+++ ") {
+                to = named(h, "b/").unwrap_or_default();
+            }
         } else if let Some((sign @ ("+" | "-"), text)) = l.split_at_checked(1) {
             let added = sign == "+";
             let (file, line) = if added {
-                (to, &mut new)
+                (&to, &mut new)
             } else {
-                (from, &mut old)
+                (&from, &mut old)
             };
             v.push(Change {
-                file: file.into(),
+                file: file.clone(),
                 hunk,
                 line: *line,
                 added,

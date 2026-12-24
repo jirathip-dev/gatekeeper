@@ -72,9 +72,13 @@ fn pr(root: &Path, base: &str, summary: &str) -> (i32, String) {
 }
 
 fn drop_commit(root: &Path, message: &str) {
+    drop_named(root, "2026-12-10-local-coverage-68", message);
+}
+
+fn drop_named(root: &Path, name: &str, message: &str) {
     fs::create_dir_all(root.join("ci/tests/coverage.d")).expect("dir");
     fs::write(
-        root.join("ci/tests/coverage.d/2026-12-10-local-coverage-68.toml"),
+        root.join(format!("ci/tests/coverage.d/{name}.toml")),
         "gate = \"local/coverage\"\nfloor = 68.0\nwhy = \"owner decision q3410: duplicate tests go\"\n",
     )
     .expect("drop");
@@ -148,6 +152,16 @@ fn a_drop_with_its_trailer_passes_and_one_without_fails() {
             && out.contains("carries no `Coverage: <old> → 68.0 (#issue, q<N>)` trailer"),
         "{out}"
     );
+}
+
+#[test]
+fn a_drop_in_a_file_whose_name_git_quotes_is_read() {
+    let (root, base) = repo("coverage-drop-quoted", LLVM, Some(716));
+    let message = "test diet\n\nCoverage: 71.6 → 68.0 (#1760, q3410)\n";
+    drop_named(&root, "caf\u{e9} \"68\"", message);
+    let (code, out) = pr(&root, &base, &llvm(685, 1000));
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("a deliberate drop to 68.0 %"), "{out}");
 }
 
 #[test]

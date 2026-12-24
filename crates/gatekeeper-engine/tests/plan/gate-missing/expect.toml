@@ -1,0 +1,3 @@
+host = { kind = "ci", warm_cache = true }
+jobs = ["local"]
+done = ["local/unit: no result"]
