@@ -2,7 +2,7 @@ use crate::{Error, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::fs::{self, DirEntry};
+use std::fs::{self, DirEntry, File};
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -86,6 +86,17 @@ pub(crate) fn remove_dir(path: &Path) -> Result<()> {
 pub(crate) fn fresh(path: &Path) -> Result<()> {
     remove_dir(path)?;
     dir(path)
+}
+
+pub(crate) fn lock(path: &Path) -> Result<File> {
+    let file = File::open(path).map_err(|e| Error::at(path, e))?;
+    file.lock().map_err(|e| Error::at(path, e))?;
+    Ok(file)
+}
+
+pub(crate) fn unheld(path: &Path) -> Option<File> {
+    let file = File::open(path).ok()?;
+    file.try_lock().is_ok().then_some(file)
 }
 
 pub(crate) fn executable(path: &Path) -> Result<()> {

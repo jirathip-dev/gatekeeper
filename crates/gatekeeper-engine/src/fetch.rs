@@ -2,6 +2,7 @@ use crate::{Error, Result, fs, packs, runner};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -182,18 +183,53 @@ fn alone() -> MutexGuard<'static, ()> {
     FETCHING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+struct Work {
+    path: PathBuf,
+    _held: File,
+}
+
+impl Work {
+    fn begin(tools: &Path, dir: &Path) -> Result<Work> {
+        fs::dir(tools)?;
+        let _turn = fs::lock(tools)?;
+        for left in fs::named(tools, "work") {
+            if let Some(_dead) = fs::unheld(&left) {
+                fs::remove(&left).ok();
+            }
+        }
+        let pid = std::process::id();
+        let mut names = (0_u32..).map(|n| dir.with_extension(format!("{pid}-{n}.work")));
+        let path = names.find(|p| !p.exists()).unwrap_or_default();
+        fs::dir(&path)?;
+        let held = fs::lock(&path)?;
+        Ok(Work { path, _held: held })
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        fs::remove(&self.path).ok();
+    }
+}
+
 fn installed(dir: &Path, bin: &str, lay: impl FnOnce(&Path) -> Result<()>) -> Result<PathBuf> {
     let _alone = alone();
-    if !dir.join(bin).is_file() {
-        let part = dir.with_extension("part");
-        fs::remove(dir)?;
-        fs::remove(&part)?;
-        fs::dir(&part)?;
-        lay(&part)?;
-        fs::executable(&part.join(bin))?;
-        fs::rename(&part, dir)?;
+    let ready = dir.join(bin);
+    if ready.is_file() {
+        return Ok(ready);
     }
-    Ok(dir.join(bin))
+    let tools = dir.parent().unwrap_or(dir);
+    let work = Work::begin(tools, dir)?;
+    let tree = work.path.join("tree");
+    fs::dir(&tree)?;
+    lay(&tree)?;
+    fs::executable(&tree.join(bin))?;
+    let _turn = fs::lock(tools)?;
+    if !ready.is_file() {
+        fs::remove(dir)?;
+        fs::rename(&tree, dir)?;
+    }
+    Ok(ready)
 }
 
 /// # Errors
@@ -201,9 +237,9 @@ pub fn node_path(tool: &NodeTool, target: &str, cache: &Path) -> Result<PathBuf>
     let pins: Vec<&str> = tool.wanted(target).map(|p| p.sha256.as_str()).collect();
     let dir = cache.join("tools");
     let dir = dir.join(sha256_hex(pins.join("\n").as_bytes()));
-    installed(&dir, &format!("node_modules/{}", tool.bin), |part| {
+    installed(&dir, &format!("node_modules/{}", tool.bin), |tree| {
         tool.wanted(target).try_for_each(|p| {
-            let into = part.join("node_modules").join(&p.name);
+            let into = tree.join("node_modules").join(&p.name);
             unpack(&p.url, &p.sha256, &into, &["--strip-components=1"])
         })
     })
@@ -214,14 +250,14 @@ pub fn asset_path(asset: &Asset, setup: Option<&str>, cache: &Path) -> Result<Pa
     let (url, sha256) = (&asset.url, &asset.sha256);
     let dir = cache.join("tools").join(sha256);
     let Some(bin) = &asset.bin else {
-        return installed(&dir, "tool", |part| {
-            download(url, sha256, &part.join("tool"))
+        return installed(&dir, "tool", |tree| {
+            download(url, sha256, &tree.join("tool"))
         });
     };
-    installed(&dir, bin, |part| {
-        unpack(url, sha256, part, &[])?;
+    installed(&dir, bin, |tree| {
+        unpack(url, sha256, tree, &[])?;
         setup.map_or(Ok(()), |script| {
-            runner::ok("sh", &["-euc", script], part).map(drop)
+            runner::ok("sh", &["-euc", script], tree).map(drop)
         })
     })
 }
