@@ -1,6 +1,4 @@
-mod common;
-
-use common::git;
+use crate::common::git;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

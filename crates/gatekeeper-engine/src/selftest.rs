@@ -4,7 +4,11 @@ use gatekeeper_model::{Facts, Gate, GateId, Host, PackId, Platform, Shard, Skip}
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::SystemTime;
+
+const WORKERS: usize = 4;
 
 /// One gate's fixture run: how many cases it has and what went wrong.
 pub struct GateResult {
@@ -22,19 +26,28 @@ pub struct Bench {
     pub tools: BTreeMap<String, PathBuf>,
 }
 
-const GIT: [&str; 6] = [
+/// A gate's pack `_base`, committed once: each case starts from a copy.
+pub struct Base {
+    dir: PathBuf,
+    sha: String,
+}
+
+const GIT: [&str; 8] = [
     "-c",
     "user.name=gatekeeper",
     "-c",
     "user.email=gatekeeper@localhost",
     "-c",
     "commit.gpgsign=false",
+    "-c",
+    "maintenance.auto=false",
 ];
 
-fn commit(dir: &Path, message: &str) -> Result<String> {
+fn commit(dir: &Path, message: &str, how: &[&str]) -> Result<String> {
     runner::ok("git", &["add", "-A"], dir)?;
     let mut args = GIT.to_vec();
     args.extend(["commit", "-q", "--allow-empty", "-m", message]);
+    args.extend(how);
     runner::ok("git", &args, dir)?;
     Ok(runner::ok("git", &["rev-parse", "HEAD"], dir)?
         .trim()
@@ -91,18 +104,50 @@ fn lay_case(prefix: &str, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prepare_base(gate: &Gate, case: Option<&str>, dir: &Path) -> Result<String> {
+fn emptied(dir: &Path) -> Result<()> {
     if dir.exists() {
         fs::remove_dir_all(dir).map_err(|e| Error::at(dir, e))?;
     }
-    let pack = gate.id.pack;
-    packs::materialize(&format!("{pack}/fixtures/_base/"), dir)?;
-    if let Some(case) = case {
-        let before = format!("{pack}/fixtures/{}/{case}/_base/", gate.id.name());
-        packs::materialize(&before, dir)?;
+    fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))
+}
+
+fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let at = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy(&entry.path(), &at)?;
+        } else {
+            fs::copy(entry.path(), at)?;
+        }
     }
-    runner::ok("git", &["init", "-q"], dir)?;
-    commit(dir, "base")
+    Ok(())
+}
+
+/// # Errors
+pub fn pack_base(gate: &Gate, out: &Path) -> Result<Base> {
+    let pack = gate.id.pack;
+    let dir = case_dir(gate, "_base", out);
+    emptied(&dir)?;
+    packs::materialize(&format!("{pack}/fixtures/_base/"), &dir)?;
+    runner::ok("git", &["init", "-q", "--template="], &dir)?;
+    let sha = commit(&dir, "base", &[])?;
+    Ok(Base { dir, sha })
+}
+
+fn prepare_base(gate: &Gate, case: Option<&str>, base: &Base, dir: &Path) -> Result<String> {
+    emptied(dir)?;
+    copy(&base.dir, dir).map_err(|e| Error::at(dir, e))?;
+    let Some(case) = case else {
+        return Ok(base.sha.clone());
+    };
+    let before = format!("{}/fixtures/{}/{case}/_base/", gate.id.pack, gate.id.name());
+    if packs::under(&before).next().is_none() {
+        return Ok(base.sha.clone());
+    }
+    packs::materialize(&before, dir)?;
+    commit(dir, "base", &["--amend"])
 }
 
 fn typed<'a>(env: &'a [(String, String)], key: &str) -> &'a str {
@@ -110,14 +155,22 @@ fn typed<'a>(env: &'a [(String, String)], key: &str) -> &'a str {
     last.map_or("", |(_, v)| v.as_str())
 }
 
-/// # Errors
-pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> Result<RunCtx> {
-    let pack = gate.id.pack;
-    let dir = out
-        .join(pack.as_str())
+fn case_dir(gate: &Gate, case: &str, out: &Path) -> PathBuf {
+    out.join(gate.id.pack.as_str())
         .join(gate.id.name())
-        .join(case.unwrap_or("clean"));
-    let base = prepare_base(gate, case, &dir)?;
+        .join(case)
+}
+
+/// # Errors
+pub fn case_ctx(
+    on: &Base,
+    (gate, case): (&Gate, Option<&str>),
+    out: &Path,
+    bench: &Bench,
+) -> Result<RunCtx> {
+    let pack = gate.id.pack;
+    let dir = case_dir(gate, case.unwrap_or("clean"), out);
+    let base = prepare_base(gate, case, on, &dir)?;
     let mut head = base.clone();
     let mut prefixes = vec![format!("{pack}/fixtures/{}/", gate.id.name())];
     let mut pr_body = None;
@@ -129,6 +182,7 @@ pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> R
         head = commit(
             &dir,
             packs::text(&format!("{prefix}message")).unwrap_or(case),
+            &[],
         )?;
         pr_body = write_body(&prefix, (&base, &head), &dir.with_extension("body"))?;
         names = packs::text(&format!("{prefix}names"));
@@ -167,8 +221,13 @@ pub fn case_ctx(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> R
     Ok(cx)
 }
 
-fn run_case(gate: &Gate, case: Option<&str>, out: &Path, bench: &Bench) -> Result<(bool, String)> {
-    let cx = case_ctx(gate, case, out, bench)?;
+fn run_case(
+    on: &Base,
+    (gate, case): (&Gate, Option<&str>),
+    out: &Path,
+    bench: &Bench,
+) -> Result<(bool, String)> {
+    let cx = case_ctx(on, (gate, case), out, bench)?;
     let report = run::gate(gate, (Shard::ONE, None), &[], &cx)?;
     let log = fs::read_to_string(cx.root.join(&report.log)).unwrap_or_default();
     Ok((report.outcome.fails(), log))
@@ -214,7 +273,7 @@ pub(crate) fn expect(gate: &Gate, case: &str) -> String {
 fn report_differs(gate: &Gate, case: &str, out: &Path) -> Option<String> {
     let (pack, name) = (gate.id.pack, gate.id.name());
     let want = packs::text(&format!("{pack}/fixtures/{name}/{case}/checks.json"))?;
-    let dir = out.join(pack.as_str()).join(name).join(case);
+    let dir = case_dir(gate, case, out);
     let checks = fs::read_dir(run::out_dir(&dir).join("check"));
     let got = (checks.into_iter().flatten().flatten())
         .find_map(|e| fs::read_to_string(e.path().join("checks.json")).ok());
@@ -226,20 +285,49 @@ fn report_differs(gate: &Gate, case: &str, out: &Path) -> Option<String> {
     })
 }
 
+/// `f` of each item, four at a time, in the items' order.
+pub fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(at) else {
+                return done;
+            };
+            done.push((at, f(item)));
+        }
+    };
+    let mut all: Vec<(usize, R)> = thread::scope(|s| {
+        let hands: Vec<_> = (0..WORKERS.min(items.len()))
+            .map(|_| s.spawn(work))
+            .collect();
+        let done = hands
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)));
+        done.flatten().collect()
+    });
+    all.sort_by_key(|(at, _)| *at);
+    all.into_iter().map(|(_, r)| r).collect()
+}
+
 /// # Errors
 pub fn gate(gate: &Gate, out: &Path, bench: &Bench) -> Result<GateResult> {
-    let cases = cases(gate);
+    let cases: Vec<&str> = cases(gate).into_iter().collect();
     let mut problems = Vec::new();
     if cases.iter().all(|case| passes(gate, case)) {
         problems.push("no failing fixture case".to_owned());
     }
-    let (failed, log) = run_case(gate, None, out, bench)?;
+    let base = pack_base(gate, out)?;
+    let (failed, log) = run_case(&base, (gate, None), out, bench)?;
     if failed {
         problems.push(format!("clean: failed on the base\n{}", log.trim_end()));
     }
-    for case in &cases {
-        let want = expect(gate, case);
-        let run = run_case(gate, Some(case), out, bench)?;
+    let runs = each(&cases, |case| {
+        run_case(&base, (gate, Some(case)), out, bench)
+    });
+    for (case, run) in cases.iter().zip(runs) {
+        let (want, run) = (expect(gate, case), run?);
         problems.extend(report_differs(gate, case, out));
         if passes(gate, case) {
             if run.0 {

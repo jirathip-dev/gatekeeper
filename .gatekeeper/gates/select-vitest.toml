@@ -2,8 +2,8 @@ about = "cargo nextest against a real vitest: each selection case lists exactly 
 fix = "make the case's `closure` what vitest lists for it, or fix select/vitest.rs; the pinned vitest is in tests/select/_base"
 budget_secs = 180
 setup = ["rust", "node"]
-paths = ["crates/gatekeeper-engine/src/select/**", "crates/gatekeeper-engine/tests/select/**", "crates/gatekeeper-engine/tests/select.rs"]
-run = "mkdir -p target/select-vitest && cp crates/gatekeeper-engine/tests/select/_base/package.json crates/gatekeeper-engine/tests/select/_base/package-lock.json target/select-vitest/ && npm ci --prefix target/select-vitest --no-audit --no-fund --loglevel=error && {tool:cargo-nextest} nextest run -p gatekeeper-engine --test select --locked --profile select --run-ignored only {only}"
+paths = ["crates/gatekeeper-engine/src/select/**", "crates/gatekeeper-engine/tests/select/**", "crates/gatekeeper-engine/tests/engine/select.rs"]
+run = "mkdir -p target/select-vitest && cp crates/gatekeeper-engine/tests/select/_base/package.json crates/gatekeeper-engine/tests/select/_base/package-lock.json target/select-vitest/ && npm ci --prefix target/select-vitest --no-audit --no-fund --loglevel=error && {tool:cargo-nextest} nextest run -p gatekeeper-engine --test engine --locked --profile select --run-ignored only -E 'test(/^select::/)' {only}"
 
 [timed]
 runner = "nextest"

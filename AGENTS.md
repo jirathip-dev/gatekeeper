@@ -15,7 +15,8 @@ the same locally and in CI. It is not a build orchestrator (see README "Non-goal
 ## Check and test
 
 - One gate: `./.gatekeeper/run check --gate core/docs` (`./.gatekeeper/run list` shows every gate and its budget).
-- Targeted tests: `cargo nextest run -p <crate>`, or `cargo test -p <crate> --test <name>`.
+- Targeted tests: `cargo nextest run -p <crate>`, or `cargo test -p <crate> --test <harness> <module>::`
+  (harnesses: `model`, `engine`, `check`; `perf` is alone in its own).
 - Format: `cargo fmt`. The full set (`just check`) is CI's job; lanes run targeted tests only.
 - After touching CLI flags or config keys, run `just gen` and update `docs/` (the docs gate watches them).
 

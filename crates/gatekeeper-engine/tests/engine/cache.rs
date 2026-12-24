@@ -2,6 +2,7 @@ use gatekeeper_engine::cache::{self, Ident, Results};
 use gatekeeper_engine::fetch::{self, ToolFile};
 use gatekeeper_engine::plan;
 use gatekeeper_engine::run::{self, RunCtx};
+use gatekeeper_engine::selftest::each;
 use gatekeeper_model::{CacheMode, Change, ChangeKind, Config, Event, Filter, Host, Trigger};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,7 +76,7 @@ const NOW: u64 = 1_795_000_000;
 fn git(root: &Path, args: &[&str]) {
     let out = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
-        .args(["-c", "commit.gpgsign=false"])
+        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
         .args(args)
         .current_dir(root)
         .output()
@@ -257,12 +258,10 @@ fn run_case(case_dir: &Path) {
 #[test]
 fn each_cache_case_reports_what_its_runs_expect() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cache");
-    let mut seen = 0;
-    for entry in fs::read_dir(&dir).expect("tests/cache") {
-        run_case(&entry.expect("entry").path());
-        seen += 1;
-    }
-    assert_eq!(seen, 39);
+    let entries = fs::read_dir(&dir).expect("tests/cache");
+    let cases: Vec<PathBuf> = entries.map(|e| e.expect("entry").path()).collect();
+    each(&cases, |case| run_case(case));
+    assert_eq!(cases.len(), 39);
 }
 
 fn run_step(at: &str, step: &Run, config: &Config, dir: &Path, i: u64) {

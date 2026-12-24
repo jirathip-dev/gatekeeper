@@ -4,6 +4,8 @@ mod common;
 #[path = "../../../gatekeeper-engine/tests/support/ci.rs"]
 mod ci;
 
+mod arch_baseline;
+mod cache;
 mod check;
 mod check_baseline;
 mod check_budget;
@@ -25,4 +27,14 @@ mod check_shrink_list;
 mod check_surface;
 mod check_test_runner;
 mod check_tools;
+mod coverage;
+mod hygiene;
+mod nightly;
+mod pin;
+mod replay;
+mod select;
+mod skill;
+mod supabase;
 mod support;
+mod test_health;
+mod wrapper;

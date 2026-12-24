@@ -1,6 +1,3 @@
-#[path = "release/targets.rs"]
-mod release_targets;
-
 use gatekeeper_engine::selftest::{self, Bench};
 use gatekeeper_model::{Gate, GateId, Host, PackId, Platform};
 use std::collections::BTreeMap;
@@ -108,7 +105,8 @@ fn head_of(cx: &gatekeeper_engine::run::RunCtx) -> String {
 fn a_case_env_file_fills_the_typed_names_and_head() {
     let (out, bench) = out("selftest-typed");
     let gate = always_passing("hygiene");
-    let cx = selftest::case_ctx(&gate, Some("name-in-tree"), &out, &bench).expect("case");
+    let base = selftest::pack_base(&gate, &out).expect("base");
+    let cx = selftest::case_ctx(&base, (&gate, Some("name-in-tree")), &out, &bench).expect("case");
     assert_eq!(
         cx.facts
             .names
@@ -118,9 +116,11 @@ fn a_case_env_file_fills_the_typed_names_and_head() {
     );
     assert_eq!(cx.facts.head.as_deref(), Some(head_of(&cx).as_str()));
     assert_eq!(cx.config.integration, "main");
-    let none = selftest::case_ctx(&gate, Some("list-missing"), &out, &bench).expect("case");
+    let none =
+        selftest::case_ctx(&base, (&gate, Some("list-missing")), &out, &bench).expect("case");
     assert!(none.facts.names.is_none());
-    let file = selftest::case_ctx(&gate, Some("shared-names"), &out, &bench).expect("case");
+    let file =
+        selftest::case_ctx(&base, (&gate, Some("shared-names")), &out, &bench).expect("case");
     assert_eq!(
         file.facts
             .names
@@ -135,7 +135,9 @@ fn a_case_env_file_fills_the_typed_names_and_head() {
 fn an_empty_head_in_the_env_file_is_the_case_commit() {
     let (out, bench) = out("selftest-head");
     let gate = always_passing("pr-body");
-    let cx = selftest::case_ctx(&gate, Some("names-the-head"), &out, &bench).expect("case");
+    let base = selftest::pack_base(&gate, &out).expect("base");
+    let cx =
+        selftest::case_ctx(&base, (&gate, Some("names-the-head")), &out, &bench).expect("case");
     assert_eq!(cx.facts.head.as_deref(), Some(head_of(&cx).as_str()));
     assert!(cx.facts.names.is_none());
     assert!(cx.pr_body.is_some());

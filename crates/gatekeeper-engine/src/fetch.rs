@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// `packs/<pack>/tools/<tool>.toml`: one pinned version, an executable or archive per target, or npm tarballs.
 #[derive(Debug, Deserialize)]
@@ -158,6 +159,11 @@ pub(crate) fn resolve(
         .map_or_else(|| tool(name, cache), |path| Ok(path.clone()))
 }
 
+fn alone() -> MutexGuard<'static, ()> {
+    static FETCHING: Mutex<()> = Mutex::new(());
+    FETCHING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn download(url: &str, sha256: &str, to: &Path, cache: &Path) -> Result<()> {
     runner::ok("curl", &["-sSfL", "-o", &to.to_string_lossy(), url], cache)?;
     let got = sha256_hex(&fs::read(to).map_err(|e| Error::at(to, e))?);
@@ -186,6 +192,7 @@ pub fn node_path(tool: &NodeTool, target: &str, cache: &Path) -> Result<PathBuf>
         .join("tools")
         .join(sha256_hex(pins.join("\n").as_bytes()));
     let bin = dir.join("node_modules").join(&tool.bin);
+    let _alone = alone();
     if bin.is_file() {
         return Ok(bin);
     }
@@ -216,6 +223,7 @@ pub fn asset_path(asset: &Asset, setup: Option<&str>, cache: &Path) -> Result<Pa
     let dir = cache.join("tools").join(&asset.sha256);
     let rel = asset.bin.as_deref().unwrap_or("tool");
     let bin = dir.join(rel);
+    let _alone = alone();
     if bin.is_file() {
         return Ok(bin);
     }

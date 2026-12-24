@@ -1,6 +1,7 @@
 use gatekeeper_engine::fetch::{
     Asset, BinaryTool, NodeTool, Package, ToolFile, asset_path, node_path, sha256_hex,
 };
+use gatekeeper_engine::selftest::each;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,6 +56,24 @@ fn a_download_with_the_pinned_sha256_is_cached_and_runnable() {
         asset_path(&asset, None, &cache).expect("served from the cache"),
         got
     );
+}
+
+#[test]
+fn four_threads_that_fetch_one_tool_at_once_all_get_it() {
+    let dir = scratch("fetch-at-once");
+    let (url, sha256) = tarball(&dir, "tool", "#!/bin/sh\necho tool\n");
+    let asset = Asset {
+        url,
+        sha256,
+        bin: Some("package/bin/run.js".into()),
+    };
+    let caches: Vec<PathBuf> = (0..5)
+        .flat_map(|round| std::iter::repeat_n(dir.join(format!("cache-{round}")), 4))
+        .collect();
+    let got = each(&caches, |cache| asset_path(&asset, None, cache));
+    for path in got {
+        assert!(path.expect("fetched").is_file());
+    }
 }
 
 fn tarball(dir: &Path, name: &str, script: &str) -> (String, String) {

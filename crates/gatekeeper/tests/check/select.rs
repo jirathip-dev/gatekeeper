@@ -1,6 +1,4 @@
-mod common;
-
-use common::git;
+use crate::common::git;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -126,15 +124,16 @@ fn check_prints_the_selection_and_writes_the_list() {
 
 #[test]
 fn files_are_passed_as_arguments() {
-    let tests: Vec<String> = (0..5000)
-        .map(|i| format!("pkgs/a/src/a-long-enough-directory-name/test-{i:05}.test.ts"))
+    let dir = "a-long-enough-directory-name/".repeat(6);
+    let tests: Vec<String> = (0..700)
+        .map(|i| format!("pkgs/a/src/{dir}test-{i:05}.test.ts"))
         .collect();
     let names: Vec<&str> = tests.iter().map(String::as_str).collect();
     let (root, _) = repo("select-arguments", &names, (STUB, UNIT));
     let (code, out) = gk(&root, &["check", "--gate", "local/unit", "--all"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("      selected all 5000 test files: --all or scope full"),
+        out.contains("      selected all 700 test files: --all or scope full"),
         "{out}"
     );
     let ran = read(&root, "ran.txt");

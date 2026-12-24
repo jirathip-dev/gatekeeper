@@ -1,6 +1,7 @@
 use gatekeeper_engine::health::judge::{self, Evidence};
 use gatekeeper_engine::health::{junit, rerun, spans};
 use gatekeeper_engine::run::{self, RunCtx};
+use gatekeeper_engine::selftest::each;
 use gatekeeper_engine::{baseline, ci, plan};
 use gatekeeper_model::{
     Case, Changed, Config, Date, Ended, Filter, Flaky, Glob, Host, Millis, Plan, Report, RunKind,
@@ -12,8 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-#[path = "support/rng.rs"]
-mod rng;
+use crate::rng;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -411,7 +411,7 @@ fn junit_files_of_both_runners_read_every_case() {
 fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
-        .args(["-c", "commit.gpgsign=false"])
+        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
         .args(args)
         .current_dir(root)
         .output()
@@ -492,61 +492,62 @@ fn a_timed_gate_runs_through_a_stand_in_runner_as_its_folder_expects() {
     let config: Config =
         toml::from_str("packs = []\nintegration = \"staging\"\npin = \"checkout\"\n")
             .expect("config");
-    let mut seen = 0;
-    for (name, case) in cases::<Run>(true) {
-        let (root, sha) = repo(&name, &case);
-        seen += 1;
-        let plan = plan::repo(&config, &root, &|_| Host::Lane, &Filter::default());
-        if let Some(want) = &case.refused {
-            let got = plan.err().map_or_else(String::new, |e| e.0);
-            assert!(got.contains(want.as_str()), "{name}: refused with {got}");
-            continue;
-        }
-        let plan = plan.expect("plan");
-        let cache = root.join("cache");
-        if let Some(want) = &case.baseline {
-            let gate = &plan.jobs[0].gates[0].gate;
-            let mut cx = RunCtx::lane(&root, &cache);
-            cx.facts.today = "2026-11-25".parse().expect("date");
-            baseline::write(gate, &cx).expect("baseline");
-            let got = fs::read_to_string(baseline::path(&root, &gate.id)).expect("slow list");
-            assert_eq!(&got, want, "{name}");
-            continue;
-        }
-        let mut cx = RunCtx::lane(&root, &cache);
-        cx.facts.today = today().parse().expect("today");
-        cx.config.tests.soak.clone_from(&case.soak);
-        match case.trigger {
-            RunKind::Integration => cx.host = Host::Ci { warm_cache: false },
-            RunKind::PullRequest => {
-                cx.host = Host::Ci { warm_cache: false };
-                cx.base = Some(sha.clone());
-            }
-            RunKind::Lane => cx.base = Some(sha.clone()),
-        }
-        let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
-        let written = written_by_done(&plan, &root, &report, (&sha, cx.facts.today));
-        assert_eq!(written, case.written, "{name}: written entries");
-        let gate = &report.jobs[0].gates[0];
-        assert_eq!(
-            gate.outcome.fails(),
-            case.fails,
-            "{name}: {:?}",
-            gate.outcome
-        );
-        let calls = fs::read_to_string(root.join("calls")).unwrap_or_default();
-        assert_eq!(
-            calls.lines().collect::<Vec<_>>(),
-            case.calls,
-            "{name}: calls"
-        );
-        let log = fs::read_to_string(root.join(&gate.log)).expect("log");
-        for line in &case.log {
-            assert!(
-                log.contains(line.as_str()),
-                "{name}: the log lacks `{line}`:\n{log}"
-            );
-        }
+    let cases = cases::<Run>(true);
+    each(&cases, |(name, case)| timed_case(&config, name, case));
+    assert_eq!(cases.len(), 10);
+}
+
+fn timed_case(config: &Config, name: &str, case: &Run) {
+    let (root, sha) = repo(name, case);
+    let plan = plan::repo(config, &root, &|_| Host::Lane, &Filter::default());
+    if let Some(want) = &case.refused {
+        let got = plan.err().map_or_else(String::new, |e| e.0);
+        assert!(got.contains(want.as_str()), "{name}: refused with {got}");
+        return;
     }
-    assert_eq!(seen, 10);
+    let plan = plan.expect("plan");
+    let cache = root.join("cache");
+    if let Some(want) = &case.baseline {
+        let gate = &plan.jobs[0].gates[0].gate;
+        let mut cx = RunCtx::lane(&root, &cache);
+        cx.facts.today = "2026-11-25".parse().expect("date");
+        baseline::write(gate, &cx).expect("baseline");
+        let got = fs::read_to_string(baseline::path(&root, &gate.id)).expect("slow list");
+        assert_eq!(&got, want, "{name}");
+        return;
+    }
+    let mut cx = RunCtx::lane(&root, &cache);
+    cx.facts.today = today().parse().expect("today");
+    cx.config.tests.soak.clone_from(&case.soak);
+    match case.trigger {
+        RunKind::Integration => cx.host = Host::Ci { warm_cache: false },
+        RunKind::PullRequest => {
+            cx.host = Host::Ci { warm_cache: false };
+            cx.base = Some(sha.clone());
+        }
+        RunKind::Lane => cx.base = Some(sha.clone()),
+    }
+    let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
+    let written = written_by_done(&plan, &root, &report, (&sha, cx.facts.today));
+    assert_eq!(written, case.written, "{name}: written entries");
+    let gate = &report.jobs[0].gates[0];
+    assert_eq!(
+        gate.outcome.fails(),
+        case.fails,
+        "{name}: {:?}",
+        gate.outcome
+    );
+    let calls = fs::read_to_string(root.join("calls")).unwrap_or_default();
+    assert_eq!(
+        calls.lines().collect::<Vec<_>>(),
+        case.calls,
+        "{name}: calls"
+    );
+    let log = fs::read_to_string(root.join(&gate.log)).expect("log");
+    for line in &case.log {
+        assert!(
+            log.contains(line.as_str()),
+            "{name}: the log lacks `{line}`:\n{log}"
+        );
+    }
 }

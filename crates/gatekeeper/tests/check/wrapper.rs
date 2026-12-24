@@ -1,9 +1,7 @@
-mod common;
-#[path = "scripts/release.rs"]
 mod release;
-#[path = "scripts/tools.rs"]
 mod tools;
 
+use crate::common;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};

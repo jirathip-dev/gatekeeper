@@ -6,8 +6,7 @@ use std::fs;
 use std::num::NonZeroU32;
 use std::path::Path;
 
-#[path = "support/rng.rs"]
-mod rng;
+use crate::rng;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

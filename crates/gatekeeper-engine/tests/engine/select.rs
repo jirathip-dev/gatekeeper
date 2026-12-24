@@ -1,4 +1,5 @@
 use gatekeeper_engine::select::{self, vitest};
+use gatekeeper_engine::selftest::each;
 use gatekeeper_model::{
     Always, Change, ChangeKind, Evidence, Full, Graph, Read, Select, Selection, TestFile, Trigger,
     Walk, Why, Widen,
@@ -204,7 +205,7 @@ fn cases(dir: &Path) -> Vec<(String, Case)> {
 fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
-        .args(["-c", "commit.gpgsign=false"])
+        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
         .args(args)
         .current_dir(root)
         .output()
@@ -235,36 +236,47 @@ fn each_case_lists_its_closure_and_its_tests_under_a_real_vitest() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("select-vitest");
     let cases = cases(&dir);
     assert_eq!(cases.len(), 23);
-    let mut wrong = Vec::new();
-    for (name, case) in cases {
-        let root = out.join(&name);
-        if root.exists() {
-            fs::remove_dir_all(&root).expect("clean");
-        }
-        let [before, head] = trees(&case, &base);
-        lay_out(&root, &before);
-        fs::write(root.join(".gitignore"), "node_modules\n").expect("ignore");
-        std::os::unix::fs::symlink(&modules, root.join("node_modules")).expect("link");
-        git(&root, &["init", "-q"]);
-        git(&root, &["add", "-A"]);
-        git(&root, &["commit", "-q", "-m", "base"]);
-        let sha = git(&root, &["rev-parse", "HEAD"]);
-        for path in &case.delete {
-            fs::remove_file(root.join(path)).expect("delete");
-        }
-        lay_out(&root, &case.change);
-        git(&root, &["add", "-A"]);
-        git(&root, &["commit", "-q", "--allow-empty", "-m", "change"]);
-        let config = "vitest.config.ts";
-        let closure = vitest::list(&root, config, Some(&sha)).expect("vitest --changed");
-        if closure != case.closure {
-            wrong.push(format!("{name}: vitest lists the closure {closure:?}"));
-        }
-        let universe = vitest::list(&root, config, None).expect("vitest list");
-        let want: BTreeSet<TestFile> = tests(&head).into_keys().collect();
-        if universe != want {
-            wrong.push(format!("{name}: vitest lists the tests {universe:?}"));
-        }
-    }
+    let wrong = each(&cases, |(name, case)| {
+        real_vitest(&out.join(name), &modules, name, case, &base)
+    });
+    let wrong: Vec<String> = wrong.into_iter().flatten().collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+fn real_vitest(
+    root: &Path,
+    modules: &Path,
+    name: &str,
+    case: &Case,
+    base: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut wrong = Vec::new();
+    if root.exists() {
+        fs::remove_dir_all(root).expect("clean");
+    }
+    let [before, head] = trees(case, base);
+    lay_out(root, &before);
+    fs::write(root.join(".gitignore"), "node_modules\n").expect("ignore");
+    std::os::unix::fs::symlink(modules, root.join("node_modules")).expect("link");
+    git(root, &["init", "-q"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "base"]);
+    let sha = git(root, &["rev-parse", "HEAD"]);
+    for path in &case.delete {
+        fs::remove_file(root.join(path)).expect("delete");
+    }
+    lay_out(root, &case.change);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "--allow-empty", "-m", "change"]);
+    let config = "vitest.config.ts";
+    let closure = vitest::list(root, config, Some(&sha)).expect("vitest --changed");
+    if closure != case.closure {
+        wrong.push(format!("{name}: vitest lists the closure {closure:?}"));
+    }
+    let universe = vitest::list(root, config, None).expect("vitest list");
+    let want: BTreeSet<TestFile> = tests(&head).into_keys().collect();
+    if universe != want {
+        wrong.push(format!("{name}: vitest lists the tests {universe:?}"));
+    }
+    wrong
 }

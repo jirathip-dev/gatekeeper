@@ -75,6 +75,12 @@ tests() {
 
 index crates/gatekeeper-model/src
 
+tests crates/gatekeeper-model/tests/model ''
+
+tests crates/gatekeeper-engine/tests/engine \
+    '#[path = "../support/rng.rs"]
+mod rng;'
+
 tests crates/gatekeeper/tests/check \
     '#[path = "../common/mod.rs"]
 mod common;

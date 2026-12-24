@@ -6,8 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-#[path = "support/rng.rs"]
-mod rng;
+use crate::rng;
 
 #[derive(Deserialize)]
 struct Dir {
