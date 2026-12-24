@@ -1,9 +1,8 @@
 use super::judge;
 use crate::baseline::Written;
-use crate::{Error, Result, config};
+use crate::{Error, Result, fs};
 use gatekeeper_model::{Counted, Date};
 use std::fmt::Display;
-use std::fs;
 use std::path::Path;
 use std::str::FromStr;
 
@@ -11,27 +10,60 @@ pub(crate) fn read<T>(root: &Path, dir: &str) -> Result<Vec<(String, T)>>
 where
     T: FromStr<Err: Display>,
 {
-    let mut out = Vec::new();
-    for e in fs::read_dir(root.join(dir)).into_iter().flatten().flatten() {
-        let path = e.path();
-        if path.extension().is_none_or(|x| x != "toml") {
-            continue;
-        }
-        let at = format!("{dir}/{}", e.file_name().to_string_lossy());
-        let table = config::read_toml(&path)?;
-        let value = table.get("ceiling").map(ToString::to_string);
-        let ceiling = value
-            .unwrap_or_default()
-            .parse()
-            .map_err(|e| Error(format!("{at}: {e}")))?;
-        out.push((at, ceiling));
-    }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(out)
+    let files = fs::named(&root.join(dir), "toml").into_iter();
+    let each = files.map(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let at = format!("{dir}/{name}");
+        let value = fs::toml(&path)?.get("ceiling").map(ToString::to_string);
+        let ceiling = value.unwrap_or_default().parse();
+        ceiling
+            .map(|c| (at.clone(), c))
+            .map_err(|e| Error(format!("{at}: {e}")))
+    });
+    each.collect()
 }
 
 pub(crate) fn lowest<T: Ord>(files: &[(String, T)]) -> Option<&(String, T)> {
     files.iter().min_by(|a, b| a.1.cmp(&b.1))
+}
+
+pub(crate) fn top(root: &Path, c: &Counted) -> Result<(Option<u32>, String)> {
+    let files = read::<u32>(root, &c.name.dir())?;
+    let top = lowest(&files).map(|(_, n)| *n);
+    let said = top.map_or_else(|| "none".to_owned(), |n| n.to_string());
+    Ok((top, format!("ceiling {said}")))
+}
+
+pub(crate) fn held(root: &Path, counts: &[Counted]) -> Result<(Vec<String>, Vec<String>)> {
+    let (mut found, mut notes) = (Vec::new(), Vec::new());
+    for c in counts {
+        let (lowest, ceiling) = top(root, c)?;
+        found.extend(judge::ceiling(c, lowest));
+        notes.push(format!("{} {} {} / {ceiling}", c.name, c.n, c.unit));
+    }
+    Ok((found, notes))
+}
+
+pub(crate) fn broken<T: Ord + Display>(
+    files: &[(String, T)],
+    changes: &[(String, String)],
+    hint: &str,
+) -> Vec<(String, String)> {
+    let edits = changes.iter().filter(|(status, _)| status != "A");
+    let edits = edits.map(|(_, p)| {
+        let why = "a ceiling file is never edited or deleted; lower it with a new file";
+        (p.clone(), format!("{why}{hint}"))
+    });
+    let mut out: Vec<_> = edits.collect();
+    let added = |p: &String| changes.iter().any(|(status, a)| status == "A" && a == p);
+    let (new, old): (Vec<_>, Vec<_>) = files.iter().partition(|(p, _)| added(p));
+    if let Some(b) = old.iter().map(|(_, c)| c).min() {
+        out.extend(new.iter().filter(|(_, c)| c >= b).map(|(p, c)| {
+            let why = format!("ceiling {c} is not under the base's ceiling {b}");
+            (p.clone(), format!("{why}: a ceiling only falls"))
+        }));
+    }
+    out
 }
 
 pub(crate) fn write<T>(
@@ -47,61 +79,31 @@ where
     let path = root.join(dir);
     let note = match lowest(&files) {
         Some((at, c)) if fits >= *c => {
-            return Ok(Written {
-                path,
-                lines: 0,
-                unlisted: Vec::new(),
-                note: Some(format!(
-                    "{what} fits {fits}, the ceiling is {c} ({at}): nothing written"
-                )),
-            });
+            let note = format!("{what} fits {fits}, the ceiling is {c} ({at}): nothing written");
+            return Ok(Written::note(path, note));
         }
         Some((_, c)) => format!("ceiling {fits} (was {c})"),
         None => format!("ceiling {fits} (the first)"),
     };
-    fs::create_dir_all(&path).map_err(|e| Error::at(&path, e))?;
     let file = path.join(format!("{today}-{stem}.toml"));
-    fs::write(&file, format!("ceiling = {fits}\n")).map_err(|e| Error::at(&file, e))?;
+    fs::write(&file, format!("ceiling = {fits}\n"))?;
     Ok(Written {
-        path: file,
         lines: 1,
-        unlisted: Vec::new(),
-        note: Some(note),
+        ..Written::note(file, note)
     })
 }
 
 pub(crate) fn ceilings(
     root: &Path,
     today: Date,
-    measured: Vec<Counted>,
+    measured: &[Counted],
     none: &str,
 ) -> Result<Written> {
-    let mut each = Vec::new();
-    for c in measured {
+    let each = measured.iter().map(|c| {
         let fits = judge::fits(c.n, c.step);
-        let (dir, what) = (c.name.dir(), c.name.to_string());
-        each.push(write(root, (&dir, &what), today, (fits, fits))?);
-    }
-    if each.len() == 1 {
-        return Ok(each.remove(0));
-    }
-    let said = each.iter().map(|w| {
-        let path = w.path.strip_prefix(root).unwrap_or(&w.path);
-        format!(
-            "{}: {}",
-            path.display(),
-            w.note.as_deref().unwrap_or_default()
-        )
+        let named = (&*c.name.dir(), &*c.name.to_string());
+        write(root, named, today, (fits, fits))
     });
-    let said: Vec<String> = said.collect();
-    Ok(Written {
-        path: root.join("ci/ratchet"),
-        lines: each.iter().map(|w| w.lines).sum(),
-        unlisted: Vec::new(),
-        note: Some(if said.is_empty() {
-            none.to_owned()
-        } else {
-            said.join("; ")
-        }),
-    })
+    let each = each.collect::<Result<_>>()?;
+    Ok(Written::join(root, "ci/ratchet", each, none))
 }

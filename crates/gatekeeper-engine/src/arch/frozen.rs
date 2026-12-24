@@ -16,15 +16,11 @@ pub(crate) struct Change {
 
 pub(crate) fn diff(root: &Path, base: &str) -> Result<Vec<Change>> {
     let args = ["diff", "-U0", "--no-color", "--no-ext-diff", base];
-    Ok(changes(&runner::ok("git", &args, root)?))
+    Ok(changes(&runner::git(root, &args)?))
 }
 
 pub(crate) fn at_base(root: &Path, base: &str) -> Result<Vec<Glob>> {
-    let out = runner::capture("git", &["show", &format!("{base}:./{PATH}")], root)?;
-    if !out.status.success() {
-        return Ok(Vec::new());
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
+    let text = runner::show(root, base, &format!("./{PATH}")).unwrap_or_default();
     let f: Frozen =
         toml::from_str(&text).map_err(|e| Error(format!("parsing {base}:{PATH}: {e}")))?;
     Ok(f.frozen)

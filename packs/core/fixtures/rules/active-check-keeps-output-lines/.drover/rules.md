@@ -1,0 +1,2 @@
+- don't add a line to list.txt (enforced by: CI arch-check)
+- don't glue output (enforced by: two-streams `printf out-no-newline; printf '\n  indented err\n' >&2; false`, active since 2026-11-20)

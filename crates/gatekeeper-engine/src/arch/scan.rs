@@ -24,9 +24,10 @@ struct Line<'a> {
 }
 
 pub(crate) fn scan(root: &Path, a: &Arch, listed: &Listed) -> Scan {
-    let mut s = Scan::default();
-    walk(root, "", &a.named(), &mut s.files);
-    s.files.sort();
+    let mut s = Scan {
+        files: walk(root, &a.named()),
+        ..Scan::default()
+    };
     for p in &s.files.clone() {
         file(root, a, listed, p, &mut s);
     }
@@ -41,16 +42,12 @@ fn file(root: &Path, a: &Arch, listed: &Listed, p: &str, s: &mut Scan) {
     let rust = ext == "rs";
     let code = rust || ext == "ts" || ext == "tsx";
     let slashes = code || SLASHES.contains(&ext);
-    let bans: Vec<&Ban> = a
-        .ban
-        .iter()
-        .filter(|b| any(&b.paths, p) && !any(&b.except, p))
-        .collect();
-    let rules: Vec<&Size> = a
-        .size
-        .iter()
-        .filter(|r| any(&r.paths, p) && !any(&r.exclude, p))
-        .collect();
+    let bans = a.ban.iter();
+    let bans = bans.filter(|b| any(&b.paths, p) && !any(&b.except, p));
+    let bans: Vec<&Ban> = bans.collect();
+    let rules = a.size.iter();
+    let rules = rules.filter(|r| any(&r.paths, p) && !any(&r.exclude, p));
+    let rules: Vec<&Size> = rules.collect();
     if !code && bans.is_empty() && rules.is_empty() {
         return;
     }

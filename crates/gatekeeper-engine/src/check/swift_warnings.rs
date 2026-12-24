@@ -1,6 +1,5 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, runner};
-use std::fs;
+use crate::{Result, fs, runner};
 use std::process::Output;
 
 const FLAG: &str = "GATEKEEPER_STRICT";
@@ -19,12 +18,9 @@ fn errors(what: &str, out: &Output) -> Vec<String> {
     if out.status.success() {
         return Vec::new();
     }
-    let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
-    let lines: Vec<String> = text
-        .lines()
-        .filter(|l| l.contains("error:"))
-        .map(|l| format!("{what}: {}", l.trim()))
-        .collect();
+    let text = runner::said(out);
+    let lines = text.lines().filter(|l| l.contains("error:"));
+    let lines: Vec<String> = lines.map(|l| format!("{what}: {}", l.trim())).collect();
     if lines.is_empty() {
         vec![format!("{what}: exited {}", out.status)]
     } else {
@@ -38,17 +34,9 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let mut findings = Vec::new();
     for package in &swift.packages {
         let path = cx.root.join(package).join("Package.swift");
-        let manifest = fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?;
-        findings.extend(floor(package, &manifest));
-        let flag = format!("{FLAG}=1");
-        let args = [
-            flag.as_str(),
-            "swift",
-            "build",
-            "--build-tests",
-            "--package-path",
-            package,
-        ];
+        findings.extend(floor(package, &fs::read(&path)?));
+        let line = format!("{FLAG}=1 swift build --build-tests --package-path");
+        let args: Vec<&str> = line.split(' ').chain([package.as_str()]).collect();
         let out = runner::capture("env", &args, cx.root)?;
         findings.extend(errors(&args.join(" "), &out));
     }

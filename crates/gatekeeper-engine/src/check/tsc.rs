@@ -23,25 +23,15 @@ fn tsc(root: &Path, project: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn floor(project: &str, shown: &[u8]) -> Vec<String> {
-    let options = serde_json::from_slice::<Value>(shown)
-        .ok()
-        .and_then(|v| v.get("compilerOptions").cloned())
-        .unwrap_or_default();
-    let mut findings = Vec::new();
-    if options.get("strict").and_then(Value::as_bool) != Some(true) {
-        findings.push(format!(
-            "{project}/tsconfig.json: does not set \"strict\": true"
-        ));
-    }
-    for flag in STRICT_FLAGS {
-        if options.get(flag).and_then(Value::as_bool) == Some(false) {
-            findings.push(format!(
-                "{project}/tsconfig.json: switches {flag} off; strict needs every strict flag on"
-            ));
-        }
-    }
-    findings
+fn floor(project: &str, shown: &str) -> Vec<String> {
+    let shown: Value = serde_json::from_str(shown).unwrap_or_default();
+    let option = |f: &str| shown.pointer(&format!("/compilerOptions/{f}"))?.as_bool();
+    let at = format!("{project}/tsconfig.json");
+    let loose = option("strict") != Some(true);
+    let loose = loose.then(|| format!("{at}: does not set \"strict\": true"));
+    let off = STRICT_FLAGS.iter().filter(|f| option(f) == Some(false));
+    let off = off.map(|f| format!("{at}: switches {f} off; strict needs every strict flag on"));
+    loose.into_iter().chain(off).collect()
 }
 
 /// After `[ts] install`, each project's tsconfig holds the strict floor and `tsc --noEmit -p` passes.
@@ -56,19 +46,15 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         })?;
         let tsc = tsc.to_string_lossy();
         let shown = runner::capture(&tsc, &["--showConfig", "-p", project], cx.root)?;
-        findings.extend(floor(project, &shown.stdout));
-        let out = runner::capture(
-            &tsc,
-            &["--noEmit", "--pretty", "false", "-p", project],
-            cx.root,
-        )?;
+        findings.extend(floor(project, &runner::stdout(&shown)));
+        let args = ["--noEmit", "--pretty", "false", "-p", project];
+        let out = runner::capture(&tsc, &args, cx.root)?;
         if !out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let errors: Vec<String> = text.lines().map(str::to_owned).collect();
-            if errors.is_empty() {
+            let text = runner::stdout(&out);
+            if text.is_empty() {
                 findings.push(format!("{project}: tsc exited {}", out.status));
             }
-            findings.extend(errors);
+            findings.extend(text.lines().map(str::to_owned));
         }
     }
     Ok(findings)

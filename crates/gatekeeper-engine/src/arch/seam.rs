@@ -2,7 +2,7 @@ use super::any;
 use super::frozen::Change;
 use super::pattern::Pattern;
 use super::scan::SLASHES;
-use crate::{Error, Result};
+use crate::{Error, Result, fs};
 use gatekeeper_model::Glob;
 use serde::Deserialize;
 use std::path::Path;
@@ -123,7 +123,7 @@ pub(crate) fn findings(
         if on.is_empty() {
             continue;
         }
-        let src = std::fs::read_to_string(root.join(f)).unwrap_or_default();
+        let src = fs::text(&root.join(f));
         for (i, t) in src.lines().enumerate() {
             line(&on, (f, i + 1, t), &mut out);
         }

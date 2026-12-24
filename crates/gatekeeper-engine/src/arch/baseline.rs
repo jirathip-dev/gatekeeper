@@ -1,9 +1,8 @@
 use super::config::{self, PATH};
 use super::scan::{self, Scan};
-use crate::baseline::Written;
-use crate::{Error, Result};
+use crate::baseline::{Written, save};
+use crate::{Error, Result, fs};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 #[derive(Default)]
@@ -26,7 +25,7 @@ fn parse(text: &str) -> Listed {
 }
 
 pub(crate) fn read(root: &Path, file: &str) -> Listed {
-    parse(&fs::read_to_string(root.join(file)).unwrap_or_default())
+    parse(&fs::text(&root.join(file)))
 }
 
 fn shrink(old: &Listed, now: Scan) -> (Listed, Vec<String>) {
@@ -57,7 +56,7 @@ pub fn write(root: &Path) -> Result<Written> {
     let a = config::load(root)?.ok_or_else(|| Error(format!("no {PATH}: no arch baseline")))?;
     let path = root.join(a.baseline());
     let now = scan::scan(root, &a, &Listed::default());
-    let (kept, unlisted) = match fs::read_to_string(&path) {
+    let (kept, unlisted) = match fs::read(&path) {
         Ok(text) => shrink(&parse(&text), now),
         Err(_) => (
             Listed {
@@ -67,21 +66,8 @@ pub fn write(root: &Path) -> Result<Written> {
             vec![],
         ),
     };
-    let lines = kept.sizes.len() + kept.crossings.len();
-    if lines == 0 {
-        if path.exists() {
-            fs::remove_file(&path).map_err(|e| Error::at(&path, e))?;
-        }
-    } else {
-        let sizes = kept.sizes.iter().map(|(k, n)| format!("{k} {n}\n"));
-        let text: String = sizes
-            .chain(kept.crossings.iter().map(|k| format!("{k}\n")))
-            .collect();
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
-        }
-        fs::write(&path, text).map_err(|e| Error::at(&path, e))?;
-    }
+    let sizes = kept.sizes.iter().map(|(k, n)| format!("{k} {n}"));
+    let lines = save(&path, sizes.chain(kept.crossings.iter().cloned()))?;
     Ok(Written {
         path,
         lines,

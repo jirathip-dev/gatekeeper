@@ -5,49 +5,41 @@ use gatekeeper_model::Gate;
 const SHOWN_LINES: usize = 20;
 
 fn case_change(prefix: &str) -> String {
-    packs::under(prefix)
-        .map(|(rel, bytes)| match (rel, std::str::from_utf8(bytes)) {
-            ("message", Ok(text)) => format!(
-                "Commits with the message:\n\n```\n{}\n```\n\n",
-                text.trim_end()
+    let files = packs::under(prefix).map(|(rel, bytes)| {
+        let text = std::str::from_utf8(bytes).ok();
+        let fenced = |head: &str, lang: &str| {
+            let text = text.unwrap_or_default().trim_end();
+            format!("{head}:\n\n```{lang}\n{text}\n```\n\n")
+        };
+        match rel {
+            "message" => fenced("Commits with the message", ""),
+            "body" => fenced(
+                "With the PR body (`{head}` is the case's commit, `{base}` its parent)",
+                "",
             ),
-            ("body", Ok(text)) => format!(
-                "With the PR body (`{{head}}` is the case's commit, `{{base}}` its parent):\n\n```\n{}\n```\n\n",
-                text.trim_end()
-            ),
-            ("branch", Ok(text)) => format!("On the branch `{}`.\n\n", text.trim()),
-            ("env", Ok(text)) => {
-                format!("With the environment:\n\n```\n{}\n```\n\n", text.trim_end())
+            "branch" => format!("On the branch `{}`.\n\n", text.unwrap_or_default().trim()),
+            "env" => fenced("With the environment", ""),
+            "expect" | "passes" => String::new(),
+            "release" => "The integration branch is at the case's commit: a release PR moves main up to it.\n\n".to_owned(),
+            "checks.json" => fenced("The check writes `checks.json`", "json"),
+            "remove" => {
+                let gone = text.unwrap_or_default().lines().filter(|l| !l.is_empty());
+                gone.flat_map(|gone| ["Removes `", gone, "`.\n\n"]).collect()
             }
-            ("expect" | "passes", _) => String::new(),
-            ("release", _) => "The integration branch is at the case's commit: a release PR moves main up to it.\n\n".to_owned(),
-            ("checks.json", Ok(text)) => format!(
-                "The check writes `checks.json`:\n\n```json\n{}\n```\n\n",
-                text.trim_end()
-            ),
-            ("remove", Ok(text)) => text
-                .lines()
-                .filter(|l| !l.is_empty())
-                .map(|gone| format!("Removes `{gone}`.\n\n"))
-                .collect::<Vec<_>>()
-                .concat(),
-            (_, Ok(text)) if rel.starts_with("_base/") && text.lines().count() <= SHOWN_LINES => {
-                let path = rel.trim_start_matches("_base/");
-                format!(
-                    "On the base, writes `{path}`:\n\n```\n{}\n```\n\n",
-                    text.trim_end()
-                )
+            _ => {
+                let wrote = match rel.strip_prefix("_base/") {
+                    Some(path) => format!("On the base, writes `{path}`"),
+                    None => format!("Writes `{rel}`"),
+                };
+                if text.is_some_and(|t| t.lines().count() <= SHOWN_LINES) {
+                    fenced(&wrote, "")
+                } else {
+                    format!("{wrote} (not shown).\n\n")
+                }
             }
-            (_, _) if rel.starts_with("_base/") => {
-                let path = rel.trim_start_matches("_base/");
-                format!("On the base, writes `{path}` (not shown).\n\n")
-            }
-            (_, Ok(text)) if text.lines().count() <= SHOWN_LINES => {
-                format!("Writes `{rel}`:\n\n```\n{}\n```\n\n", text.trim_end())
-            }
-            (_, _) => format!("Writes `{rel}` (not shown).\n\n"),
-        })
-        .collect()
+        }
+    });
+    files.collect()
 }
 
 pub(super) fn example_md(gate: &Gate) -> String {
@@ -59,25 +51,17 @@ pub(super) fn example_md(gate: &Gate) -> String {
     );
     let cases = selftest::cases(gate).into_iter().map(|case| {
         let prefix = format!("{}/fixtures/{}/{case}/", gate.id.pack, gate.id.name());
-        if selftest::passes(gate, case) {
-            let want = selftest::expect(gate, case);
-            let prints = if want.is_empty() {
-                String::new()
-            } else {
-                format!(" and its log prints `{want}`")
-            };
-            return format!(
-                "\n## {case}\n\n{}The gate passes{prints}.\n",
-                case_change(&prefix)
-            );
-        }
-        format!(
-            "\n## {case}\n\n{}The gate fails and its log prints `{}`.\n\nFix: {}. Rerun: `{}`\n",
-            case_change(&prefix),
-            selftest::expect(gate, case),
-            gate.fix,
-            rerun(gate)
-        )
-    }).collect::<Vec<_>>().concat();
-    head + &cases
+        let (change, want) = (case_change(&prefix), selftest::expect(gate, case));
+        let what = match (selftest::passes(gate, case), want.is_empty()) {
+            (true, true) => "The gate passes.\n".to_owned(),
+            (true, false) => format!("The gate passes and its log prints `{want}`.\n"),
+            (false, _) => format!(
+                "The gate fails and its log prints `{want}`.\n\nFix: {}. Rerun: `{}`\n",
+                gate.fix,
+                rerun(gate)
+            ),
+        };
+        format!("\n## {case}\n\n{change}{what}")
+    });
+    head + &cases.collect::<String>()
 }

@@ -1,12 +1,10 @@
 use super::build_shape::targets;
 use super::machete::workspace;
-use crate::config::read_toml;
 use crate::run::CheckCx as Cx;
-use crate::{Result, graph, packs};
+use crate::{Result, fs, graph, packs};
 use gatekeeper_model::{Gate, PackId, Step};
-use std::fs;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
-use toml::{Table, Value};
 
 #[derive(Default)]
 struct Runs {
@@ -55,8 +53,23 @@ pub(crate) fn script<'a>(root: &Path, words: &[&'a str]) -> Option<(&'a str, Str
         path.contains('/') && !path.starts_with(['/', '~', '-', '.']) && !path.contains(['$', '{']);
     let file = root.join(path).canonicalize().ok()?;
     let inside = file.starts_with(root.canonicalize().ok()?);
-    let text = fs::read_to_string(&file).ok().filter(|_| local && inside)?;
+    let text = fs::read(&file).ok().filter(|_| local && inside)?;
     Some((path, text))
+}
+
+pub(crate) fn code(text: &str) -> impl Iterator<Item = &str> {
+    let lines = text.lines();
+    lines.filter(|l| !l.trim_start().starts_with('#'))
+}
+
+pub(crate) fn find_command<'a>(
+    root: &Path,
+    lines: impl Iterator<Item = &'a str>,
+    hit: impl Fn(&[&str]) -> Option<String>,
+) -> Option<String> {
+    let find = |text: &str| code(text).flat_map(commands).find_map(|w| hit(&w));
+    let mut each = lines.flat_map(commands);
+    each.find_map(|w| hit(&w).or_else(|| find(&script(root, &w)?.1)))
 }
 
 fn read_runs(root: &Path, gates: &[Gate]) -> Runs {
@@ -66,17 +79,14 @@ fn read_runs(root: &Path, gates: &[Gate]) -> Runs {
             PackId::Local => format!(".gatekeeper/gates/{}.toml", gate.id.name()),
             _ => gate.id.to_string(),
         };
-        for line in run_lines(gate) {
-            for words in commands(&line) {
-                runs.scan(&file, &words);
-                let Some((path, text)) = script(root, &words) else {
-                    continue;
-                };
-                for (l, n) in text.lines().zip(1..) {
-                    for words in commands(l) {
-                        runs.scan(&format!("{path}:{n}"), &words);
-                    }
-                }
+        let lines = run_lines(gate);
+        for words in lines.iter().flat_map(|l| commands(l)) {
+            runs.scan(&file, &words);
+            let Some((path, text)) = script(root, &words) else {
+                continue;
+            };
+            for (l, n) in text.lines().zip(1..) {
+                commands(l).for_each(|w| runs.scan(&format!("{path}:{n}"), &w));
             }
         }
     }
@@ -91,16 +101,16 @@ fn gates(cx: &Cx) -> Result<Vec<Gate>> {
     }
 }
 
-fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
-    for e in entries {
-        let path = e.path();
+fn rs_files(dir: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let each = entries.map(|e| e.path()).flat_map(|path| {
         if path.is_dir() {
-            rs_files(&path, out);
-        } else if path.extension().is_some_and(|x| x == "rs") {
-            out.push(path);
+            return rs_files(&path);
         }
-    }
+        let file = fs::has_ext(&path, "rs").then_some(path);
+        file.into_iter().collect()
+    });
+    each.collect()
 }
 
 fn is_test_attr(line: &str) -> bool {
@@ -147,12 +157,11 @@ fn has_doctest(text: &str) -> bool {
     false
 }
 
-fn lib_src(root: &Path, manifest: &Table) -> Option<PathBuf> {
-    let lib = manifest.get("lib");
-    if lib.and_then(|l| l.get("doctest")).and_then(Value::as_bool) == Some(false) {
+fn lib_src(root: &Path, manifest: &Value) -> Option<PathBuf> {
+    if manifest.pointer("/lib/doctest") == Some(&Value::Bool(false)) {
         return None;
     }
-    let path = lib.and_then(|l| l.get("path")).and_then(Value::as_str);
+    let path = manifest.pointer("/lib/path").and_then(Value::as_str);
     let file = root.join(path.unwrap_or("src/lib.rs"));
     file.is_file().then(|| file.parent().map(Path::to_owned))?
 }
@@ -165,20 +174,16 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let (mut tested, mut doc_crates) = (false, Vec::new());
     for m in graph::cargo::read(&dir)? {
         let root = dir.join(&m.root);
-        let manifest = read_toml(&root.join("Cargo.toml"))?;
-        let mut files = Vec::new();
-        rs_files(&root.join("src"), &mut files);
-        let texts: Vec<String> = files.iter().flat_map(fs::read_to_string).collect();
+        let manifest = fs::toml(&root.join("Cargo.toml"))?;
+        let mut files = rs_files(&root.join("src")).into_iter();
         tested |= !targets(&root, &manifest).is_empty()
-            || texts.iter().any(|t| t.lines().any(is_test_attr));
+            || files.any(|f| fs::text(&f).lines().any(is_test_attr));
         let Some(src) = lib_src(&root, &manifest) else {
             continue;
         };
-        let mut lib = Vec::new();
-        rs_files(&src, &mut lib);
-        let skip = |p: &PathBuf| p.ends_with("main.rs") || p.starts_with(src.join("bin"));
-        let lib = lib.iter().filter(|p| !skip(p));
-        if lib.flat_map(fs::read_to_string).any(|t| has_doctest(&t)) {
+        let lib = rs_files(&src).into_iter();
+        let mut lib = lib.filter(|p| !p.ends_with("main.rs") && !p.starts_with(src.join("bin")));
+        if lib.any(|f| has_doctest(&fs::text(&f))) {
             doc_crates.push(m.name);
         }
     }

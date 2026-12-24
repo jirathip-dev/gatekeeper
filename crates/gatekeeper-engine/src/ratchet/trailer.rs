@@ -8,6 +8,16 @@ pub struct Trailer {
     pub ask: u32,
 }
 
+fn num(t: &str) -> Option<u32> {
+    let digits = t.bytes().all(|b| b.is_ascii_digit());
+    t.parse().ok().filter(|_| digits)
+}
+
+pub(crate) fn asked(refs: &str) -> Option<(u32, u32)> {
+    let (issue, ask) = refs.strip_suffix(')')?.split_once(", q")?;
+    Some((num(issue)?, num(ask)?))
+}
+
 fn parse(line: &str, word: &str) -> Option<Trailer> {
     let rest = line.trim().strip_prefix(word)?.strip_prefix(": ")?;
     let (left, rest) = rest.split_once(" → ")?;
@@ -17,18 +27,13 @@ fn parse(line: &str, word: &str) -> Option<Trailer> {
         None => (None, left),
     };
     let (new, refs) = rest.split_once(" (#")?;
-    let (issue, ask) = refs.strip_suffix(')')?.split_once(", q")?;
-    let num = |t: &str| {
-        t.bytes()
-            .all(|b| b.is_ascii_digit())
-            .then(|| t.parse().ok())?
-    };
+    let (issue, ask) = asked(refs)?;
     Some(Trailer {
         record,
         old: num(old)?,
         new: num(new)?,
-        issue: num(issue)?,
-        ask: num(ask)?,
+        issue,
+        ask,
     })
 }
 
@@ -43,12 +48,10 @@ pub(crate) fn laws(bodies: &str) -> Vec<String> {
     let parse = |line: &str| {
         let rest = line.trim().strip_prefix("Law: ")?;
         let (law, refs) = rest.split_once(" (#")?;
-        let (issue, ask) = refs.strip_suffix(')')?.split_once(", q")?;
-        let num = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
-        let named = law
-            .split_once('/')
-            .is_some_and(|(p, g)| !p.is_empty() && !g.is_empty());
-        (named && !law.contains(' ') && num(issue) && num(ask)).then(|| law.to_owned())
+        asked(refs)?;
+        let (pack, gate) = law.split_once('/')?;
+        let named = !pack.is_empty() && !gate.is_empty() && !law.contains(' ');
+        named.then(|| law.to_owned())
     };
     bodies.lines().filter_map(parse).collect()
 }

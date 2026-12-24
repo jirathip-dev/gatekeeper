@@ -18,7 +18,7 @@ fn grown_line(g: &change::Grown) -> String {
 /// No pack gate's list or base-configured `[shrink]` entry grew, loosened or dropped, no ceiling under `ci/ratchet/` was edited, deleted or raised and no law changed against the base, unless a commit carries its `Ratchet:` or `Law:` trailer; a moved `[pin]` lets a pack gate's list grow, never a shrink list.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let Some(base) = cx.base else {
-        cx.note.set("no base: nothing to compare".into()).ok();
+        cx.say("no base: nothing to compare");
         return Ok(Vec::new());
     };
     let grown = change::grown(cx.root, base)?;
@@ -26,9 +26,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     touched.extend(change::touched(cx.root, base)?);
     let laws = change::laws(cx.root, base)?;
     if grown.is_empty() && touched.is_empty() && laws.is_empty() {
-        cx.note
-            .set("no list grew, no ceiling rose, no law changed".into())
-            .ok();
+        cx.say("no list grew, no ceiling rose, no law changed");
         return Ok(Vec::new());
     }
     let bodies = change::bodies(cx.root, base)?;
@@ -37,9 +35,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let named = |r: &str| raised.iter().any(|t| t.record.as_deref() == Some(r));
     let mut out = Vec::new();
     if !grown.is_empty() && change::pin_moved(cx.root, base) {
-        cx.note
-            .set("[pin] moved: a release may list more".into())
-            .ok();
+        cx.say("[pin] moved: a release may list more");
     } else {
         out.extend(grown.iter().filter(|g| !named(&g.gate)).map(grown_line));
     }

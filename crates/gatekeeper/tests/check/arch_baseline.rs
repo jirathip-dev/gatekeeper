@@ -6,8 +6,8 @@ const CONFIG: &str = "packs = [\"core\"]\nintegration = \"staging\"\npin = \"che
 const ARCH: &str = "[[layer]]\nname = \"core\"\npaths = [\"src/core/**\"]\n\n[[layer]]\nname = \"server\"\npaths = [\"src/server/**\"]\nmods = [\"server\"]\n\n[[size]]\npaths = [\"src/**/*.rs\"]\nmax_file_lines = 3\nmax_fn_lines = 2\n";
 const LISTED: &str = "src/big.rs 4\nsrc/big.rs:big 4\nsrc/core/a.rs -> server\n";
 
-fn repo() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("arch-baseline");
+fn repo(name: &str) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     if root.exists() {
         fs::remove_dir_all(&root).expect("clean");
     }
@@ -42,7 +42,7 @@ fn gk(root: &Path, args: &[&str]) -> (i32, String) {
 
 #[test]
 fn baseline_core_arch_writes_the_arch_baseline_once_and_then_only_shrinks_it() {
-    let root = repo();
+    let root = repo("arch-baseline");
     let file = root.join(".drover/arch-baseline.txt");
     let check = ["check", "--gate", "core/arch"];
     let (code, out) = gk(&root, &check);
@@ -95,4 +95,18 @@ fn baseline_core_arch_writes_the_arch_baseline_once_and_then_only_shrinks_it() {
     assert_eq!(code, 0, "{out}");
     assert!(!file.exists());
     assert_eq!(gk(&root, &check).0, 0);
+}
+
+#[test]
+fn an_empty_baseline_never_removes_a_folder_at_the_list_path() {
+    let root = repo("arch-baseline-folder");
+    let arch = format!("baseline = \".gatekeeper/baseline\"\n\n{ARCH}");
+    write(&root, ".drover/arch.toml", &arch);
+    write(&root, "src/core/a.rs", "use std::fmt;\n");
+    write(&root, "src/big.rs", "fn big() {}\n");
+    write(&root, ".gatekeeper/baseline/core-other.txt", "kept\n");
+    let (code, out) = gk(&root, &["baseline", "core/arch"]);
+    assert_eq!(code, 2, "{out}");
+    let other = root.join(".gatekeeper/baseline/core-other.txt");
+    assert_eq!(fs::read_to_string(other).expect("other list"), "kept\n");
 }

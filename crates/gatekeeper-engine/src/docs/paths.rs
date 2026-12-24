@@ -1,7 +1,7 @@
 use super::scope::Doc;
 use super::text::Text;
 use crate::arch::any;
-use crate::runner;
+use crate::{fs, runner};
 use gatekeeper_model::Glob;
 use std::path::{Path, PathBuf};
 
@@ -51,6 +51,6 @@ fn missing_path(s: &str, root: &Path) -> Option<String> {
         return (!ignored(path, root)).then(|| "no such path".into());
     }
     let n = line?;
-    let short = std::fs::read_to_string(&f).map_or(0, |t| t.lines().count()) < n;
+    let short = fs::text(&f).lines().count() < n;
     short.then(|| format!("{path} has fewer than {n} lines"))
 }

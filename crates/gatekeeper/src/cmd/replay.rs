@@ -1,18 +1,11 @@
 use crate::cli::{self, Args, say};
 use gatekeeper_engine::select::replay::{self, Picked, Replay, ReplayRun};
-use gatekeeper_engine::{Error, config, run};
+use gatekeeper_engine::{Error, Result, config, fs, run};
 use gatekeeper_model::GateId;
-use std::fs;
-use std::path::Path;
 use std::process::ExitCode;
 
-fn need<'a>(args: &'a Args, flag: &str) -> Result<&'a str, Error> {
-    args.value(flag)
-        .ok_or_else(|| Error(format!("replay needs {flag}")))
-}
-
-fn runs(path: &str) -> Result<Vec<ReplayRun>, Error> {
-    let text = fs::read_to_string(path).map_err(|e| Error(format!("--runs {path}: {e}")))?;
+fn runs(path: &str) -> Result<Vec<ReplayRun>> {
+    let text = std::fs::read_to_string(path).map_err(|e| Error(format!("--runs {path}: {e}")))?;
     let lines = text
         .lines()
         .enumerate()
@@ -30,14 +23,14 @@ fn row(cells: [&str; 10]) -> String {
         changed,
         ours,
         theirs,
-        only_ours,
-        only_theirs,
+        more,
+        less,
         failed,
         missed,
-        missed_other,
+        other,
     ] = cells;
     format!(
-        "| {pr:<4} | {head:<7} | {changed:>7} | {ours:<19} | {theirs:<10} | {only_ours:>15} | {only_theirs:>10} | {failed:>6} | {missed:>18} | {missed_other:>5} |"
+        "| {pr:<4} | {head:<7} | {changed:>7} | {ours:<19} | {theirs:<10} | {more:>15} | {less:>10} | {failed:>6} | {missed:>18} | {other:>5} |"
     )
 }
 
@@ -117,40 +110,29 @@ fn report(r: &Replay) -> Vec<String> {
     lines
 }
 
-fn replay(args: &Args, root: &Path) -> Result<bool, Error> {
-    let gate = GateId::try_from(need(args, "--gate")?.to_owned()).map_err(Error)?;
-    let runs = runs(need(args, "--runs")?)?;
-    let config = config::load(root)?;
-    let r = replay::replay(&config, root, &gate, &runs, need(args, "--other")?)?;
-    let lines = report(&r);
-    let dir = run::out_dir(root).join("replay");
-    let json = serde_json::to_string_pretty(&r).map_err(|e| Error(e.to_string()))?;
-    let (json_at, md_at) = (dir.join("replay.json"), dir.join("replay.md"));
-    fs::write(&json_at, json).map_err(|e| Error::at(&json_at, e))?;
-    let mut md = lines.clone();
-    md.insert(1, row(["---"; 10]));
-    fs::write(&md_at, md.join("\n") + "\n").map_err(|e| Error::at(&md_at, e))?;
+/// `replay --gate ID --runs FILE --other CMD`: both selectors over each listed run; exit 1 when gatekeeper missed a failure.
+pub fn run(args: &[String]) -> Result<ExitCode> {
+    let args = Args::parse(args, &["--gate", "--runs", "--other"], &[])?;
+    let need = |flag| args.need("replay", flag, "");
+    let root = cli::root()?;
+    let gate = GateId::try_from(need("--gate")?.to_owned())?;
+    let runs = runs(need("--runs")?)?;
+    let config = config::load(&root)?;
+    let r = replay::replay(&config, &root, &gate, &runs, need("--other")?)?;
+    let mut lines = report(&r);
+    let dir = run::out_dir(&root).join("replay");
+    fs::write_json(&dir.join("replay.json"), &r)?;
     let universe = r.runs.last().map_or(0, |run| run.universe);
+    let t = &r.totals;
     say(&format!(
         "replay {gate} · {} runs of {} pull requests · {universe} test files",
-        r.totals.runs, r.totals.pull_requests
+        t.runs, t.pull_requests
     ));
     for line in &lines {
         say(line);
     }
+    lines.insert(1, row(["---"; 10]));
+    fs::write(&dir.join("replay.md"), lines.join("\n") + "\n")?;
     say("wrote target/gatekeeper/replay/replay.json and replay.md");
-    Ok(r.totals.gatekeeper.missed > 0)
-}
-
-/// `replay --gate ID --runs FILE --other CMD`: both selectors over each listed run; exit 1 when gatekeeper missed a failure.
-pub fn run(args: &[String]) -> ExitCode {
-    let parsed = Args::parse(args, &["--gate", "--runs", "--other"], &[]);
-    let root = match cli::root() {
-        Ok(root) => root,
-        Err(e) => return cli::usage_error(&e),
-    };
-    match parsed.and_then(|a| replay(&a, &root)) {
-        Ok(missed) => cli::exit(missed),
-        Err(e) => cli::usage_error(&e),
-    }
+    Ok(cli::exit(t.gatekeeper.missed > 0))
 }

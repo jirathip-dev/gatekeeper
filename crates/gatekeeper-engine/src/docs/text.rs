@@ -1,5 +1,5 @@
 use super::scope::Doc;
-use crate::{Error, Result};
+use crate::{Result, fs};
 use std::path::Path;
 
 #[derive(Default)]
@@ -15,8 +15,7 @@ fn add(to: &mut Vec<String>, s: &str) {
 }
 
 pub(crate) fn read(root: &Path, doc: &Doc) -> Result<Text> {
-    let path = root.join(&doc.path);
-    let text = std::fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?;
+    let text = fs::read(&root.join(&doc.path))?;
     let (mut out, mut fence) = (Text::default(), false);
     for l in text.lines() {
         let edge = l.trim_start().starts_with("```");

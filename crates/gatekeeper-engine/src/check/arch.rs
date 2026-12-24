@@ -6,9 +6,7 @@ use crate::run::CheckCx as Cx;
 /// `.drover/arch.toml`'s layers, bans, seams, sizes, frozen, generated and shared files and comments; sizes and crossings in its baseline pass.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let Some(a) = config::load(cx.root)? else {
-        cx.note
-            .set(format!("no {}: nothing to check", config::PATH))
-            .ok();
+        cx.say(format!("no {}: nothing to check", config::PATH));
         return Ok(Vec::new());
     };
     let listed = baseline::read(cx.root, a.baseline());
@@ -30,7 +28,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     for s in &seams.shadow {
         note = format!("{note}; {s}");
     }
-    cx.note.set(note).ok();
+    cx.say(note);
     Ok(bad)
 }
 

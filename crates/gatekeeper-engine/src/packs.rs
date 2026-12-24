@@ -1,7 +1,8 @@
-use crate::{Error, Result, check, fetch, kept};
+use crate::{Error, Result, check, fetch, fs, kept};
 use gatekeeper_model::{Config, Gate, GateFile, GateId, PackFile, PackId, Platform, Step, is_name};
+use serde::de::DeserializeOwned;
 use std::collections::BTreeSet;
-use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 mod embedded {
@@ -20,6 +21,10 @@ pub(crate) fn text(path: &str) -> Option<&'static str> {
     std::str::from_utf8(bytes).ok()
 }
 
+pub(crate) fn data<T: DeserializeOwned>(path: &str, what: &str) -> Result<T> {
+    toml::from_str(text(path).unwrap_or_default()).map_err(|e| Error(format!("{what}: {e}")))
+}
+
 pub(crate) fn tool_files() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
     embedded::FILES.iter().filter_map(|(path, _)| {
         let (pack_dir, file) = path.split_once("/tools/")?;
@@ -35,30 +40,13 @@ pub(crate) fn tool_file(name: &str) -> Option<(&'static str, &'static str)> {
         .map(|(_, path, text)| (path, text))
 }
 
-#[cfg(unix)]
-fn ensure_exec(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let mode = fs::metadata(path)
-        .map_err(|e| Error::at(path, e))?
-        .permissions()
-        .mode();
-    if mode & 0o777 != 0o755 {
-        let perms = fs::Permissions::from_mode(0o755);
-        fs::set_permissions(path, perms).map_err(|e| Error::at(path, e))?;
-    }
-    Ok(())
-}
-
 pub(crate) fn lay(path: &Path, bytes: &[u8]) -> Result<()> {
-    if fs::read(path).ok().as_deref() != Some(bytes) {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
-        }
-        fs::write(path, bytes).map_err(|e| Error::at(path, e))?;
+    if std::fs::read(path).ok().as_deref() != Some(bytes) {
+        fs::write(path, bytes)?;
     }
-    #[cfg(unix)]
-    if bytes.starts_with(b"#!") {
-        ensure_exec(path)?;
+    let mode = std::fs::metadata(path).map(|m| m.permissions().mode());
+    if bytes.starts_with(b"#!") && mode.is_ok_and(|m| m & 0o777 != 0o755) {
+        fs::executable(path)?;
     }
     Ok(())
 }
@@ -93,7 +81,7 @@ fn parse_gate(id: GateId, path: &str, text: &str, pack: &PackFile) -> Result<Gat
     }
     for step in &gate.steps {
         match step {
-            Step::Check { check } if !check::NAMES.contains(&check.as_str()) => {
+            Step::Check { check } if !check::RUN.iter().any(|(n, _)| n == check) => {
                 return Err(Error(format!("{path}: no built-in check `{check}`")));
             }
             Step::Tool { tool, .. } if tool_file(tool).is_none() => {
@@ -128,9 +116,7 @@ pub(crate) fn pack_gates(pack: PackId) -> Result<Vec<Gate>> {
     let pack_file = pack_file(pack)?;
     let prefix = format!("{pack}/gates/");
     under(&prefix)
-        .filter(|(rel, _)| {
-            !rel.contains('/') && Path::new(rel).extension().is_some_and(|x| x == "toml")
-        })
+        .filter(|(rel, _)| !rel.contains('/') && fs::has_ext(Path::new(rel), "toml"))
         .map(|(rel, bytes)| {
             let path = format!("{prefix}{rel}");
             let text = std::str::from_utf8(bytes).map_err(|e| Error(format!("{path}: {e}")))?;
@@ -140,34 +126,21 @@ pub(crate) fn pack_gates(pack: PackId) -> Result<Vec<Gate>> {
 }
 
 pub(crate) fn local_gates(root: &Path) -> Result<Vec<Gate>> {
-    let dir = root.join(".gatekeeper/gates");
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Ok(Vec::new());
-    };
     let pack = PackFile {
         about: "the repo's own gates".into(),
         platform: Platform::Linux,
         setup: BTreeSet::new(),
     };
-    let mut paths: Vec<_> = entries
-        .filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
-        .collect();
-    paths.sort();
-    let gates: Vec<Gate> = paths
-        .iter()
-        .map(|path| {
-            let text = fs::read_to_string(path).map_err(|e| Error::at(path, e))?;
-            let shown = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
-            parse_gate(gate_id(PackId::Local, &shown)?, &shown, &text, &pack)
-        })
-        .collect::<Result<_>>()?;
+    let paths = fs::named(&root.join(".gatekeeper/gates"), "toml");
+    let gates = paths.iter().map(|path| {
+        let shown = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+        let id = gate_id(PackId::Local, &shown)?;
+        parse_gate(id, &shown, &fs::read(path)?, &pack)
+    });
+    let gates: Vec<Gate> = gates.collect::<Result<_>>()?;
     for gate in &gates {
         for glob in gate.law.iter().flat_map(|l| &l.holds) {
-            let dir = glob.dir();
-            let mut found = Vec::new();
-            kept::walk(&root.join(&dir), &dir, &root.join(".git"), &mut found)?;
-            if !found.iter().any(|f| glob.matches(f)) {
+            if kept::matching(root, glob, &root.join(".git")).is_empty() {
                 return Err(Error(format!(
                     ".gatekeeper/gates/{}.toml: [law] holds `{glob}`, which matches no file",
                     gate.id.name()
@@ -218,6 +191,7 @@ pub(crate) fn configured_packs(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};
 

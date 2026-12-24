@@ -1,8 +1,9 @@
+use crate::arch::any;
 use crate::ratchet::{folder, judge};
-use crate::{Error, Result, config, runner};
+use crate::{Error, Result, config, fs, runner};
 use gatekeeper_model::{Glob, ShrinkConfig, ShrinkCount, ShrinkList};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::ErrorKind;
 use std::path::Path;
 
 const LISTS: &str = ".gatekeeper/baseline";
@@ -14,136 +15,97 @@ pub(crate) struct Grown {
 }
 
 fn blob_at(root: &Path, rev: &str, path: &str) -> Result<Option<String>> {
-    let listed = runner::ok("git", &["ls-tree", "-z", rev, "--", path], root)?;
+    let listed = runner::git(root, &["ls-tree", "-z", rev, "--", path])?;
     let exists = listed.split('\0').any(|entry| {
         entry.split_once('\t').is_some_and(|(meta, name)| {
             name == path && meta.split_whitespace().nth(1) == Some("blob")
         })
     });
-    if !exists {
-        return Ok(None);
-    }
-    runner::ok("git", &["show", &format!("{rev}:{path}")], root).map(Some)
+    let show = || runner::git(root, &["show", &format!("{rev}:{path}")]);
+    exists.then(show).transpose()
 }
 
 fn shrink_at(root: &Path, rev: &str) -> Result<ShrinkConfig> {
-    let Some(text) = blob_at(root, rev, config::PATH)? else {
-        return Ok(ShrinkConfig::default());
-    };
-    let table: toml::Table =
-        toml::from_str(&text).map_err(|e| Error(format!("{rev}:{}: {e}", config::PATH)))?;
-    let Some(shrink) = table.get("shrink").cloned() else {
-        return Ok(ShrinkConfig::default());
-    };
-    shrink
-        .try_into()
-        .map_err(|e| Error(format!("{rev}:{} [shrink]: {e}", config::PATH)))
+    let text = blob_at(root, rev, config::PATH)?.unwrap_or_default();
+    let at = format!("{rev}:{}", config::PATH);
+    let table: toml::Table = toml::from_str(&text).map_err(|e| Error(format!("{at}: {e}")))?;
+    let shrink = table.get("shrink").cloned().map(toml::Value::try_into);
+    let shrink = shrink.transpose();
+    Ok(shrink
+        .map_err(|e| Error(format!("{at} [shrink]: {e}")))?
+        .unwrap_or_default())
 }
 
-fn read_opt(path: &Path) -> Result<String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(Error::at(path, e)),
-    }
-}
-
-fn glob_set(globs: &[Glob]) -> BTreeSet<String> {
-    globs.iter().map(ToString::to_string).collect()
+fn loosened(was: &[Glob], now: &[Glob]) -> bool {
+    let set =
+        |globs: &[Glob]| -> BTreeSet<String> { globs.iter().map(ToString::to_string).collect() };
+    !set(was).is_subset(&set(now))
 }
 
 fn shrink_list_touched(
     root: &Path,
     base: &str,
-    base_list: &ShrinkList,
-    head_lists: &[ShrinkList],
+    was: &ShrinkList,
+    head: &[ShrinkList],
 ) -> Result<Vec<Touched>> {
-    let record = format!("shrink-{}", base_list.name);
-    let Some(now_list) = head_lists.iter().find(|l| l.name == base_list.name) else {
-        return Ok(vec![Touched {
-            file: config::PATH.to_owned(),
-            count: record,
-            why: format!(
-                "[[shrink.list]] `{}` was removed or renamed; a list only shrinks",
-                base_list.name
-            ),
-        }]);
+    let touched = |file: &str, why: String| Touched {
+        file: file.to_owned(),
+        count: format!("shrink-{}", was.name),
+        why: format!("{why}; a list only shrinks"),
+    };
+    let named = |what: &str| {
+        let why = format!("[[shrink.list]] `{}` {what}", was.name);
+        touched(config::PATH, why)
+    };
+    let Some(now) = head.iter().find(|l| l.name == was.name) else {
+        return Ok(vec![named("was removed or renamed")]);
     };
     let mut out = Vec::new();
-    if !glob_set(&base_list.globs).is_subset(&glob_set(&now_list.globs)) {
-        out.push(Touched {
-            file: config::PATH.to_owned(),
-            count: record.clone(),
-            why: format!(
-                "[[shrink.list]] `{}` narrowed globs; a list only shrinks",
-                base_list.name
-            ),
-        });
+    if loosened(&was.globs, &now.globs) {
+        out.push(named("narrowed globs"));
     }
-    if !glob_set(&now_list.exclude).is_subset(&glob_set(&base_list.exclude)) {
-        out.push(Touched {
-            file: config::PATH.to_owned(),
-            count: record.clone(),
-            why: format!(
-                "[[shrink.list]] `{}` widened exclude; a list only shrinks",
-                base_list.name
-            ),
-        });
+    if loosened(&now.exclude, &was.exclude) {
+        out.push(named("widened exclude"));
     }
-    if let Some(before) = blob_at(root, base, &base_list.list)? {
-        let after = read_opt(&root.join(&now_list.list))?;
-        let old = judge::parse_shrink_list(&before).entries;
-        let now = judge::parse_shrink_list(&after).entries;
-        let added = now.difference(&old).count();
+    if let Some(before) = blob_at(root, base, &was.list)? {
+        let after = fs::read_opt(&root.join(&now.list))?.unwrap_or_default();
+        let entries = |text: &str| judge::parse_shrink_list(text).entries;
+        let added = entries(&after).difference(&entries(&before)).count();
         if added > 0 {
             let s = if added == 1 { "" } else { "s" };
-            out.push(Touched {
-                file: now_list.list.clone(),
-                count: record,
-                why: format!("{added} line{s} added; a list only shrinks"),
-            });
+            out.push(touched(&now.list, format!("{added} line{s} added")));
         }
     }
     Ok(out)
 }
 
-fn shrink_count_touched(base_count: &ShrinkCount, head_counts: &[ShrinkCount]) -> Option<Touched> {
-    let record = format!("shrink-{}", base_count.name);
-    let Some(now_count) = head_counts.iter().find(|c| c.name == base_count.name) else {
-        return Some(Touched {
-            file: config::PATH.to_owned(),
-            count: record,
-            why: format!(
-                "[[shrink.count]] `{}` was removed or renamed; a count only falls",
-                base_count.name
-            ),
-        });
+fn shrink_count_touched(was: &ShrinkCount, head: &[ShrinkCount]) -> Option<Touched> {
+    let how = match head.iter().find(|c| c.name == was.name) {
+        None => "was removed or renamed",
+        Some(now) if now.run.trim() != was.run.trim() => "changed its command",
+        Some(_) => return None,
     };
-    (now_count.run.trim() != base_count.run.trim()).then(|| Touched {
+    Some(Touched {
         file: config::PATH.to_owned(),
-        count: record,
-        why: format!(
-            "[[shrink.count]] `{}` changed its command; a count only falls",
-            base_count.name
-        ),
+        count: format!("shrink-{}", was.name),
+        why: format!("[[shrink.count]] `{}` {how}; a count only falls", was.name),
     })
 }
 
 pub(crate) fn shrink_touched(root: &Path, base: &str, head: &ShrinkConfig) -> Result<Vec<Touched>> {
-    let base_cfg = shrink_at(root, base)?;
+    let was = shrink_at(root, base)?;
     let mut out = Vec::new();
-    for base_list in &base_cfg.list {
-        out.extend(shrink_list_touched(root, base, base_list, &head.list)?);
+    for list in &was.list {
+        out.extend(shrink_list_touched(root, base, list, &head.list)?);
     }
-    for base_count in &base_cfg.count {
-        out.extend(shrink_count_touched(base_count, &head.count));
-    }
+    let counts = was.count.iter();
+    out.extend(counts.filter_map(|c| shrink_count_touched(c, &head.count)));
     Ok(out)
 }
 
 pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
     let args = ["diff", "--numstat", "--no-renames", base, "--", LISTS];
-    let out = runner::ok("git", &args, root)?;
+    let out = runner::git(root, &args)?;
     let each = out.lines().filter_map(|l| {
         let mut cols = l.splitn(3, '\t');
         let added: usize = cols.next()?.parse().ok()?;
@@ -151,8 +113,7 @@ pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
         let stem = Path::new(list).file_stem()?.to_str()?;
         let (pack, name) = stem.split_once('-')?;
         let gate = format!("{pack}/{name}");
-        let held =
-            added > 0 && pack != "local" && Path::new(list).extension().is_some_and(|x| x == "txt");
+        let held = added > 0 && pack != "local" && fs::has_ext(Path::new(list), "txt");
         held.then(|| Grown {
             list: list.to_owned(),
             gate,
@@ -160,9 +121,8 @@ pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
         })
     });
     let new = |mut g: Grown| {
-        let at = format!("{base}:{}", g.list);
-        let before = runner::ok("git", &["show", &at], root).unwrap_or_default();
-        let after = std::fs::read_to_string(root.join(&g.list)).unwrap_or_default();
+        let before = runner::show(root, base, &g.list).unwrap_or_default();
+        let after = fs::text(&root.join(&g.list));
         g.added = judge::added(&before, &after).len();
         (g.added > 0).then_some(g)
     };
@@ -170,19 +130,17 @@ pub(crate) fn grown(root: &Path, base: &str) -> Result<Vec<Grown>> {
 }
 
 pub(crate) fn pin_moved(root: &Path, base: &str) -> bool {
-    let at = format!("{base}:{}", config::PATH);
-    let before = runner::ok("git", &["show", &at], root).unwrap_or_default();
-    let pin = |t: &str| toml::from_str::<toml::Table>(t).ok()?.get("pin").cloned();
-    let now = std::fs::read_to_string(root.join(config::PATH)).unwrap_or_default();
-    pin(&before) != pin(&now)
+    let pin = |t: &str| toml::from_str::<Value>(t).ok()?.get("pin").cloned();
+    let before = runner::show(root, base, config::PATH).unwrap_or_default();
+    pin(&before) != pin(&fs::text(&root.join(config::PATH)))
 }
 
 pub(crate) fn bodies(root: &Path, base: &str) -> Result<String> {
     let range = format!("{base}..HEAD");
-    runner::ok("git", &["log", "--no-merges", "--format=%B", &range], root)
+    runner::git(root, &["log", "--no-merges", "--format=%B", &range])
 }
 
-const CEILINGS: &str = "ci/ratchet";
+const CEILINGS: &str = "ci/ratchet/";
 
 pub(crate) struct Touched {
     pub(crate) file: String,
@@ -191,46 +149,26 @@ pub(crate) struct Touched {
 }
 
 pub(crate) fn touched(root: &Path, base: &str) -> Result<Vec<Touched>> {
-    let args = [
-        "diff",
-        "--name-status",
-        "--no-renames",
-        base,
-        "HEAD",
-        "--",
-        CEILINGS,
-    ];
-    let diff = runner::ok("git", &args, root)?;
+    let changes = runner::changes(root, &[base, "HEAD", "--", CEILINGS])?;
+    let dirs = changes
+        .iter()
+        .filter_map(|(_, f)| Some(f.rsplit_once('/')?.0));
     let mut out = Vec::new();
-    for (status, file) in diff.lines().filter_map(|l| l.split_once('\t')) {
-        let Some(dir) = file.rsplit_once('/').map(|(d, _)| d) else {
+    for dir in dirs.collect::<BTreeSet<_>>() {
+        let count = dir
+            .strip_prefix(CEILINGS)
+            .and_then(|d| d.strip_suffix(".d"));
+        let Some(count) = count else {
             continue;
         };
-        let Some(count) = dir
-            .strip_prefix("ci/ratchet/")
-            .and_then(|d| d.strip_suffix(".d"))
-        else {
-            continue;
-        };
-        let why = if status == "A" {
-            let files = folder::read::<u32>(root, dir)?;
-            let new = |p: &str| diff.lines().any(|l| l == format!("A\t{p}"));
-            let base_lowest = files.iter().filter(|(p, _)| !new(p)).map(|(_, c)| *c).min();
-            let mine = files.iter().find(|(p, _)| p == file).map(|(_, c)| *c);
-            match (mine, base_lowest) {
-                (Some(c), Some(b)) if c >= b => {
-                    format!("ceiling {c} is not under the base's ceiling {b}: a ceiling only falls")
-                }
-                _ => continue,
-            }
-        } else {
-            "a ceiling file is never edited or deleted; lower it with a new file".to_owned()
-        };
-        out.push(Touched {
-            file: file.to_owned(),
+        let mut mine = changes.clone();
+        mine.retain(|(_, f)| f.rsplit_once('/').is_some_and(|(d, _)| d == dir));
+        let broken = folder::broken(&folder::read::<u32>(root, dir)?, &mine, "");
+        out.extend(broken.into_iter().map(|(file, why)| Touched {
+            file,
             count: count.to_owned(),
             why,
-        });
+        }));
     }
     Ok(out)
 }
@@ -243,27 +181,23 @@ pub(crate) struct Changed {
     pub(crate) law: String,
 }
 
-fn show(root: &Path, rev: &str, path: &str) -> Option<toml::Table> {
-    let text = runner::ok("git", &["show", &format!("{rev}:{path}")], root).ok()?;
-    toml::from_str(&text).ok()
+fn show(root: &Path, rev: &str, path: &str) -> Option<Value> {
+    toml::from_str(&runner::show(root, rev, path)?).ok()
 }
 
 fn laws_at(root: &Path, rev: &str, laws: &mut BTreeMap<String, (String, Vec<Glob>)>) -> Result<()> {
-    let files = runner::ok("git", &["ls-tree", "--name-only", rev, GATES], root)?;
+    let files = runner::git(root, &["ls-tree", "--name-only", rev, GATES])?;
     for file in files.lines() {
-        let Some(name) = file
+        let name = file
             .strip_prefix(GATES)
-            .and_then(|f| f.strip_suffix(".toml"))
-        else {
+            .and_then(|f| f.strip_suffix(".toml"));
+        let gate = show(root, rev, file);
+        let (Some(name), Some(law)) = (name, gate.as_ref().and_then(|g| g.get("law"))) else {
             continue;
         };
-        let Some(law) = show(root, rev, file).and_then(|t| t.get("law").cloned()) else {
-            continue;
-        };
-        let holds = law.get("holds").and_then(toml::Value::as_array);
-        let globs = holds.into_iter().flatten().filter_map(|v| v.as_str());
         let entry = laws.entry(format!("local/{name}"));
         let (_, held) = entry.or_insert_with(|| (file.to_owned(), Vec::new()));
+        let globs = fs::strings(law.get("holds"));
         held.extend(globs.filter_map(|g| Glob::try_from(g.to_owned()).ok()));
     }
     Ok(())
@@ -271,7 +205,7 @@ fn laws_at(root: &Path, rev: &str, laws: &mut BTreeMap<String, (String, Vec<Glob
 
 fn off(root: &Path, rev: &str) -> BTreeSet<String> {
     let config = show(root, rev, config::PATH).unwrap_or_default();
-    let off = config.get("off").and_then(toml::Value::as_table);
+    let off = config.get("off").and_then(Value::as_object);
     off.into_iter().flat_map(|t| t.keys().cloned()).collect()
 }
 
@@ -282,9 +216,7 @@ pub(crate) fn laws(root: &Path, base: &str) -> Result<Vec<Changed>> {
     if laws.is_empty() {
         return Ok(Vec::new());
     }
-    let args = ["diff", "--name-status", "--no-renames", base, "HEAD"];
-    let diff = runner::ok("git", &args, root)?;
-    let entries: Vec<(&str, &str)> = diff.lines().filter_map(|l| l.split_once('\t')).collect();
+    let entries = runner::changes(root, &[base, "HEAD"])?;
     let (before, now) = (off(root, base), off(root, "HEAD"));
     let mut out = Vec::new();
     let mut push = |file: &str, why: String, law: &str| {
@@ -298,8 +230,8 @@ pub(crate) fn laws(root: &Path, base: &str) -> Result<Vec<Changed>> {
         if entries.iter().any(|(_, f)| f == gate) {
             push(gate, "a law changed".into(), law);
         }
-        let edited = entries.iter().filter(|(s, _)| *s != "A").map(|(_, f)| *f);
-        for file in edited.filter(|f| holds.iter().any(|g| g.matches(f))) {
+        let edited = entries.iter().filter(|(s, _)| s != "A").map(|(_, f)| f);
+        for file in edited.filter(|f| any(holds, f)) {
             push(file, format!("held by law {law}"), law);
         }
         if now.contains(law) && !before.contains(law) {

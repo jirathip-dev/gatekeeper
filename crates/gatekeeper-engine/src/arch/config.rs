@@ -1,7 +1,6 @@
-use crate::{Error, Result};
+use crate::{Error, Result, fs};
 use gatekeeper_model::Glob;
 use serde::Deserialize;
-use std::io::ErrorKind;
 use std::path::Path;
 
 pub(crate) const PATH: &str = ".drover/arch.toml";
@@ -150,19 +149,11 @@ pub(crate) fn parse(text: &str, at: &str) -> Result<Arch> {
 }
 
 pub(crate) fn load(root: &Path) -> Result<Option<Arch>> {
-    let path = root.join(PATH);
-    match std::fs::read_to_string(&path) {
-        Ok(text) => parse(&text, PATH).map(Some),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Error::at(&path, e)),
-    }
+    let text = fs::read_opt(&root.join(PATH))?;
+    text.map(|t| parse(&t, PATH)).transpose()
 }
 
 pub(crate) fn generated(root: &Path) -> Result<Vec<Glob>> {
-    let path = root.join(PATH);
-    match std::fs::read_to_string(&path) {
-        Ok(text) => Ok(toml::from_str::<Generated>(&text).map_or_else(|_| vec![], |g| g.generated)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(vec![]),
-        Err(e) => Err(Error::at(&path, e)),
-    }
+    let text = fs::read_opt(&root.join(PATH))?.unwrap_or_default();
+    Ok(toml::from_str::<Generated>(&text).map_or_else(|_| vec![], |g| g.generated))
 }

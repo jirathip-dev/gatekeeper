@@ -1,5 +1,4 @@
 use crate::{Error, Result};
-use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -35,69 +34,39 @@ impl Duplication {
     /// `rust 120, typescript 8; 5 clones`.
     #[must_use]
     pub fn summary(&self) -> String {
-        let each: Vec<String> = (self.by_format.iter())
-            .map(|(f, n)| format!("{f} {n}"))
-            .collect();
+        let each = self.by_format.iter().map(|(f, n)| format!("{f} {n}"));
+        let each: Vec<String> = each.collect();
         format!("{}; {} clones", each.join(", "), self.clones.len())
     }
 }
 
-#[derive(Deserialize)]
-struct Report {
-    statistics: Statistics,
-    duplicates: Vec<Pair>,
-}
-
-#[derive(Deserialize)]
-struct Statistics {
-    total: Total,
-    formats: BTreeMap<String, Total>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Total {
-    duplicated_lines: u32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Pair {
-    first_file: Span,
-    second_file: Span,
-    lines: u32,
-}
-
-#[derive(Deserialize)]
-struct Span {
-    name: String,
-    start: u32,
-    end: u32,
-}
-
 /// # Errors
 pub fn jscpd(report: &str) -> Result<Duplication> {
-    let r: Report =
-        serde_json::from_str(report).map_err(|e| Error(format!("jscpd report: {e}")))?;
-    let at = |s: &Span| format!("{}:{}-{}", s.name, s.start, s.end);
-    let mut clones: Vec<String> = (r.duplicates.iter())
-        .map(|p| {
-            format!(
-                "{} ~ {} ({} lines)",
-                at(&p.first_file),
-                at(&p.second_file),
-                p.lines
-            )
-        })
-        .collect();
-    clones.sort();
-    Ok(Duplication {
-        duplicated_lines: r.statistics.total.duplicated_lines,
-        by_format: (r.statistics.formats.into_iter())
-            .map(|(f, s)| (f, s.duplicated_lines))
-            .collect(),
-        clones,
-    })
+    let bad = |e: &dyn std::fmt::Display| Error(format!("jscpd report: {e}"));
+    let r: Value = serde_json::from_str(report).map_err(|e| bad(&e))?;
+    let read = || {
+        let num = |v: &Value, key| u32::try_from(v.get(key)?.as_u64()?).ok();
+        let at = |s: &Value| {
+            let (name, from, to) = (s.get("name")?.as_str()?, num(s, "start")?, num(s, "end")?);
+            Some(format!("{name}:{from}-{to}"))
+        };
+        let clone = |p: &Value| {
+            let (a, b) = (at(p.get("firstFile")?)?, at(p.get("secondFile")?)?);
+            Some(format!("{a} ~ {b} ({} lines)", num(p, "lines")?))
+        };
+        let formats = r.pointer("/statistics/formats")?.as_object()?.iter();
+        let clones = r.get("duplicates")?.as_array()?.iter().map(clone);
+        let mut found = Duplication {
+            duplicated_lines: num(r.pointer("/statistics/total")?, "duplicatedLines")?,
+            by_format: formats
+                .map(|(f, s)| Some((f.clone(), num(s, "duplicatedLines")?)))
+                .collect::<Option<_>>()?,
+            clones: clones.collect::<Option<_>>()?,
+        };
+        found.clones.sort();
+        Some(found)
+    };
+    read().ok_or_else(|| bad(&"a field is missing"))
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -177,15 +146,13 @@ fn oxlint_unit(d: &Value) -> Option<Unit> {
     })
 }
 
+pub(crate) fn diagnostics(report: &Value) -> &[Value] {
+    let found = report.get("diagnostics").and_then(Value::as_array);
+    found.map_or(&[], Vec::as_slice)
+}
+
 /// oxlint's JSON report: one `<file>: function <name>: complexity over <n>` or `…: over <n> lines` line per function over a threshold; an unnamed one is `function`, the second in a file `function #2`.
 #[must_use]
 pub fn oxlint(report: &Value) -> Vec<String> {
-    let diagnostics = report.get("diagnostics").and_then(Value::as_array);
-    numbered(
-        diagnostics
-            .into_iter()
-            .flatten()
-            .filter_map(oxlint_unit)
-            .collect(),
-    )
+    numbered(diagnostics(report).iter().filter_map(oxlint_unit).collect())
 }

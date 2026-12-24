@@ -10,14 +10,15 @@ pub use split::split;
 use crate::fetch::sha256_hex;
 use crate::run::{RunCtx, Vars};
 use crate::runner::{self, Ended};
-use crate::{Error, Result};
+use crate::{Error, Result, fs};
 use gatekeeper_model::{
     Evidence, Failure, Files, Full, GateId, GateReport, Graph, Millis, Outcome, Plan, Planned,
     Select, Selected, Selection, Shard, Skip, TestFile, Timings, Trigger, TsPack, Why, Widened,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fmt::Write as _;
+use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -52,30 +53,22 @@ struct Written<'a> {
     files: BTreeMap<&'a TestFile, &'a BTreeSet<Why>>,
 }
 
-impl Written<'_> {
-    fn save(&self, out: &Path) -> Result<()> {
-        let path = out.join(format!("{}.selection.json", self.gate.file_stem()));
-        let json = serde_json::to_string_pretty(self).map_err(|e| Error(e.to_string()))?;
-        fs::write(&path, json).map_err(|e| Error::at(&path, e))
-    }
-}
+const UNREASONED: &BTreeSet<Why> = &BTreeSet::new();
 
-const FAMILIES: [&str; 5] = ["closure", "always", "readers", "project-readers", "widened"];
+type Family = fn(&Why) -> bool;
 
-fn family(why: &Why) -> &'static str {
-    match why {
-        Why::Closure => FAMILIES[0],
-        Why::Always(_) => FAMILIES[1],
-        Why::Reads(_) => FAMILIES[2],
-        Why::NamesProject(_) => FAMILIES[3],
-        Why::Widened(_) => FAMILIES[4],
-    }
-}
+const FAMILIES: [(&str, Family); 5] = [
+    ("closure", |w| matches!(w, Why::Closure)),
+    ("always", |w| matches!(w, Why::Always(_))),
+    ("readers", |w| matches!(w, Why::Reads(_))),
+    ("project-readers", |w| matches!(w, Why::NamesProject(_))),
+    ("widened", |w| matches!(w, Why::Widened(_))),
+];
 
 fn by(files: &Files) -> impl Iterator<Item = (&'static str, usize)> + '_ {
-    let count = move |name| {
-        let has = |whys: &BTreeSet<Why>| whys.iter().any(|w| family(w) == name);
-        (name, files.reasons().values().filter(|w| has(w)).count())
+    let count = move |(name, is): (_, Family)| {
+        let picked = files.reasons().values();
+        (name, picked.filter(|whys| whys.iter().any(is)).count())
     };
     FAMILIES.into_iter().map(count).filter(|(_, n)| *n > 0)
 }
@@ -103,12 +96,16 @@ fn line(selection: &Selection, universe: usize, took: Duration) -> String {
     format!("selected all {universe} test files: {why}")
 }
 
-fn count(n: usize) -> u32 {
-    u32::try_from(n).unwrap_or(u32::MAX)
+fn tally(selection: &Selection) -> BTreeMap<String, u32> {
+    let Selection::Files(files) = selection else {
+        return BTreeMap::new();
+    };
+    let by = by(files).map(|(name, n)| (name.to_owned(), count(n)));
+    by.collect()
 }
 
-fn report_path(out: &Path, gate: &GateId) -> PathBuf {
-    out.join(format!("{}.vitest.json", gate.file_stem()))
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 fn recorded(cx: &RunCtx, gate: &GateId) -> Result<Timings> {
@@ -116,9 +113,10 @@ fn recorded(cx: &RunCtx, gate: &GateId) -> Result<Timings> {
         return Ok(Timings::default());
     };
     let path = dir.join(format!("{}.json", gate.file_stem()));
-    match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| Error::at(&path, e)),
-        Err(_) => Ok(Timings::default()),
+    if path.is_file() {
+        fs::json(&path)
+    } else {
+        Ok(Timings::default())
     }
 }
 
@@ -139,12 +137,9 @@ fn gather(
         (Trigger::Change(_), Some(base)) => vitest::list(root, &select.vitest, Some(base))?,
         (Trigger::Change(_), None) => return Err(Error("a change with no base to list".into())),
     };
-    let mut texts = BTreeMap::new();
-    for test in &universe {
-        let path = root.join(&test.0);
-        let text = fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?;
-        texts.insert(test.clone(), text);
-    }
+    let texts = universe.iter();
+    let texts = texts.map(|t| Ok((t.clone(), fs::read(&root.join(&t.0))?)));
+    let texts = texts.collect::<Result<_>>()?;
     let ev = Evidence {
         universe: &universe,
         closure: &closure,
@@ -169,23 +164,18 @@ fn chosen(
         (&cx.root, &cx.gate_env(), cx.base.as_deref()),
         (log, deadline),
     )?;
-    let unreasoned = BTreeSet::new();
+    let every = universe.iter().map(|t| (t, UNREASONED));
     let (full, listed): (_, BTreeMap<_, _>) = match &selection {
-        Selection::Full(full) => (
-            Some(full),
-            universe.iter().map(|t| (t, &unreasoned)).collect(),
-        ),
+        Selection::Full(full) => (Some(full), every.collect()),
         Selection::Files(f) => (None, f.reasons().iter().collect()),
     };
     let all: BTreeSet<TestFile> = listed.keys().map(|t| (*t).clone()).collect();
     let timings = recorded(cx, &gate.id)?;
-    let split_by = serde_json::to_string(&timings).map_err(|e| Error(e.to_string()))?;
+    let split_by = serde_json::to_string(&timings)?;
     let whole: Vec<&str> = all.iter().map(|t| t.0.as_str()).collect();
     let digest = sha256_hex(format!("{}\n{split_by}", whole.join("\n")).as_bytes());
-    let files: Vec<String> = split(&all, &timings, shard)
-        .into_iter()
-        .map(|t| t.0)
-        .collect();
+    let files = split(&all, &timings, shard).into_iter().map(|t| t.0);
+    let files: Vec<String> = files.collect();
     let written = Written {
         gate: &gate.id,
         base: cx.base.as_deref(),
@@ -194,53 +184,30 @@ fn chosen(
         full,
         files: listed,
     };
-    written.save(&cx.out)?;
-    let note = line(&selection, universe.len(), start.elapsed());
-    let selected = Selected {
-        universe: count(universe.len()),
-        selected: count(all.len()),
-        slice: count(files.len()),
-        full: full.cloned(),
-        by: counts(&selection),
-        digest,
-        took: start.elapsed().into(),
-    };
-    Ok(sliced(
-        (files, selected),
-        note,
-        shard,
-        (&cx.out, &gate.id, start),
-    ))
-}
-
-fn counts(selection: &Selection) -> BTreeMap<String, u32> {
-    match selection {
-        Selection::Files(f) => by(f).map(|(name, n)| (name.to_owned(), count(n))).collect(),
-        Selection::Full(_) => BTreeMap::new(),
+    let stem = cx.out.join(gate.id.file_stem());
+    fs::write_json(&stem.with_extension("selection.json"), &written)?;
+    let mut note = line(&selection, universe.len(), start.elapsed());
+    if shard.of.get() > 1 {
+        write!(note, " · shard {shard} runs {}", files.len()).ok();
     }
-}
-
-fn sliced(
-    (files, selected): (Vec<String>, Selected),
-    note: String,
-    shard: Shard,
-    (out, gate, start): (&Path, &GateId, Instant),
-) -> Picked {
-    let note = if shard.of.get() > 1 {
-        format!("{note} · shard {shard} runs {}", files.len())
-    } else {
-        note
-    };
-    let report = report_path(out, gate);
-    fs::remove_file(&report).ok();
-    Picked {
+    let report = stem.with_extension("vitest.json");
+    fs::remove_file(&report)?;
+    Ok(Picked {
         digest: sha256_hex(files.join("\n").as_bytes()),
+        selected: Selected {
+            universe: count(universe.len()),
+            selected: count(all.len()),
+            slice: count(files.len()),
+            full: full.cloned(),
+            by: tally(&selection),
+            digest,
+            took: start.elapsed().into(),
+        },
         files,
         note,
         start,
         report,
-        selected,
-    }
+    })
 }
 
 pub(crate) fn pick(
@@ -252,18 +219,15 @@ pub(crate) fn pick(
         return Ok(None);
     };
     let start = Instant::now();
-    let path = cx
-        .out
-        .join(format!("{}.select.log", planned.gate.id.file_stem()));
-    let picked = File::create(&path)
-        .map_err(|e| Error::at(&path, e))
-        .and_then(|mut log| {
-            let picked = chosen(planned, select, (plan, cx, shard), (&mut log, start));
-            if let Err(e) = &picked {
-                writeln!(log, "the selection failed, so the gate fails: {e}").ok();
-            }
-            picked
-        });
+    let path = format!("{}.select.log", planned.gate.id.file_stem());
+    let path = cx.out.join(path);
+    let log = File::create(&path).map_err(|e| Error::at(&path, e));
+    let picked = log.and_then(|mut log| {
+        let picked = chosen(planned, select, (plan, cx, shard), (&mut log, start));
+        picked.inspect_err(|e| {
+            writeln!(log, "the selection failed, so the gate fails: {e}").ok();
+        })
+    });
     let log = path.strip_prefix(&cx.root).unwrap_or(&path);
     let log = log.to_string_lossy().into_owned();
     let ended = |outcome| {
@@ -289,10 +253,9 @@ pub(crate) fn reported(
     mut report: GateReport,
     root: &Path,
 ) -> Result<GateReport> {
-    let Some(p) = picked else {
-        return Ok(report);
-    };
-    report.selection = Some(p.selected.clone());
-    report.files = vitest::times(root, &p.report)?;
+    if let Some(p) = picked {
+        report.selection = Some(p.selected.clone());
+        report.files = vitest::times(root, &p.report)?;
+    }
     Ok(report)
 }

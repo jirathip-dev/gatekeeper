@@ -1,9 +1,8 @@
 use crate::select;
-use crate::{Error, Result, VERSION, cache, kept};
+use crate::{Result, VERSION, cache, fs, kept};
 use gatekeeper_model::{
     Decision, Gate, GateReport, Job, JobReport, Millis, Outcome, Plan, Planned, Report, Skip,
 };
-use std::fs;
 use std::time::SystemTime;
 
 mod cx;
@@ -12,7 +11,7 @@ mod gate;
 mod line;
 
 pub use cx::{CheckCx, RunCtx, default_base, head_ref, out_dir, platform};
-pub(crate) use gate::gate;
+pub(crate) use gate::{gate, held, said};
 pub use line::script;
 pub(crate) use line::{Vars, filled};
 
@@ -39,13 +38,8 @@ fn one(planned: &Planned, plan: &Plan, job: &Job, cx: &RunCtx) -> Result<GateRep
     let report = match &cx.results {
         Some(results) => {
             let files = picked.as_ref().map(|p| p.digest.as_str());
-            cache::gate(
-                results,
-                planned,
-                (job.shard, &plan.workspace, files),
-                &cx.root,
-                run,
-            )?
+            let at = (job.shard, &plan.workspace, files);
+            cache::gate(results, planned, at, &cx.root, run)?
         }
         None => run(&planned.projects)?,
     };
@@ -54,7 +48,7 @@ fn one(planned: &Planned, plan: &Plan, job: &Job, cx: &RunCtx) -> Result<GateRep
 
 /// # Errors
 pub fn run(plan: &Plan, cx: &RunCtx, seen: &mut dyn FnMut(&Gate, &GateReport)) -> Result<Report> {
-    fs::create_dir_all(&cx.out).map_err(|e| Error::at(&cx.out, e))?;
+    fs::dir(&cx.out)?;
     let mut report = Report {
         version: VERSION.into(),
         affected: plan.affected.clone(),
@@ -62,13 +56,9 @@ pub fn run(plan: &Plan, cx: &RunCtx, seen: &mut dyn FnMut(&Gate, &GateReport)) -
         jobs: Vec::new(),
     };
     for (i, job) in plan.jobs.iter().enumerate() {
-        let setup = match cx.job_start {
-            Some(start) if i == 0 => SystemTime::now()
-                .duration_since(start)
-                .unwrap_or_default()
-                .into(),
-            _ => Millis(0),
-        };
+        let start = cx.job_start.filter(|_| i == 0);
+        let setup = start.map(|t| SystemTime::now().duration_since(t).unwrap_or_default());
+        let setup = setup.map_or(Millis(0), Into::into);
         let waited = after_passed(job, &report.jobs, cx)?;
         let mut gates = Vec::new();
         for planned in &job.gates {
@@ -92,8 +82,6 @@ pub fn run(plan: &Plan, cx: &RunCtx, seen: &mut dyn FnMut(&Gate, &GateReport)) -
         });
     }
     evidence::finish(report.proofs.as_mut(), &cx.root);
-    let path = cx.out.join("report.json");
-    let json = serde_json::to_string_pretty(&report).map_err(|e| Error(e.to_string()))?;
-    fs::write(&path, json).map_err(|e| Error::at(&path, e))?;
+    fs::write_json(&cx.out.join("report.json"), &report)?;
     Ok(report)
 }

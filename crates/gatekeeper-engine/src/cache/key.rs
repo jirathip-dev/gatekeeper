@@ -1,6 +1,6 @@
 use super::{Ident, Inputs};
+use crate::Result;
 use crate::fetch::sha256_hex;
-use crate::{Error, Result};
 use gatekeeper_model::{Gate, Key, KeyParts, Shard, Unkeyed, Workspace};
 use std::path::Path;
 
@@ -21,7 +21,7 @@ pub fn keyed(
     if let Some(why) = Unkeyed::of(gate) {
         return Ok(Keyed::No(why));
     }
-    let file = serde_json::to_string(gate).map_err(|e| Error(e.to_string()))?;
+    let file = serde_json::to_string(gate)?;
     let parts = KeyParts {
         schema: 2,
         engine: ident.engine.clone(),
@@ -35,7 +35,7 @@ pub fn keyed(
         inputs: inputs.of(gate, projects, ws).1,
         files: files.map(str::to_owned),
     };
-    let json = serde_json::to_string(&parts).map_err(|e| Error(e.to_string()))?;
+    let json = serde_json::to_string(&parts)?;
     Ok(Keyed::Key(
         Key(sha256_hex(json.as_bytes())),
         Box::new(parts),

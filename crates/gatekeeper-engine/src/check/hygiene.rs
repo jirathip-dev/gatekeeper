@@ -1,7 +1,6 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, runner};
+use crate::{Result, fs, runner};
 use gatekeeper_model::PrivateNames;
-use std::fs;
 
 fn hits<'a>(names: &'a PrivateNames, text: &'a str, at: &'a str) -> impl Iterator<Item = String> {
     (text.lines().zip(1..))
@@ -16,14 +15,12 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         ]);
     };
     let mut rows = Vec::new();
-    let files = runner::ok("git", &["ls-files", "-z"], cx.root)?;
-    for p in files.split('\0').filter(|p| !p.is_empty()) {
-        let text = fs::read_to_string(cx.root.join(p)).unwrap_or_default();
-        rows.extend(hits(names, &text, p));
+    for p in runner::listed(cx.root, &[])? {
+        rows.extend(hits(names, &fs::text(&cx.root.join(&p)), &p));
     }
     if let Some(base) = cx.base {
         let range = format!("{base}..HEAD");
-        let log = runner::ok("git", &["log", "-z", "--format=%H%n%B", &range], cx.root)?;
+        let log = runner::git(cx.root, &["log", "-z", "--format=%H%n%B", &range])?;
         for commit in log.split('\0') {
             let (sha, message) = commit.trim_start().split_once('\n').unwrap_or((commit, ""));
             let found = message.lines().filter_map(|l| names.hit(l));
@@ -31,14 +28,13 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         }
     }
     if let Some(file) = cx.pr_body {
-        let text = fs::read_to_string(file).map_err(|e| Error::at(file, e))?;
-        rows.extend(hits(names, &text, "PR body"));
+        rows.extend(hits(names, &fs::read(file)?, "PR body"));
     }
     let names = names.len();
     let note = format!(
         "{} hit(s) of {names} private name(s); names are never printed",
         rows.len()
     );
-    cx.note.set(note).ok();
+    cx.say(note);
     Ok(rows)
 }

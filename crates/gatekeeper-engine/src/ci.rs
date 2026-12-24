@@ -1,4 +1,4 @@
-use crate::{Error, Result, health};
+use crate::{Result, fs, health};
 use gatekeeper_model::{
     CacheNote, CacheTotals, GateId, GateReport, JobReport, Millis, Outcome, Plan, Report, Selected,
     Timings, artifact, job_label,
@@ -37,27 +37,24 @@ impl Sliced {
     fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         for (id, shards) in &self.selected {
-            let short = |(label, s): &(String, Selected)| {
-                format!("{label} {}", s.digest.get(..8).unwrap_or(&s.digest))
+            let Some((_, first)) = shards.first() else {
+                continue;
             };
-            let first = shards.first().map(|(_, s)| s);
-            if shards
-                .iter()
-                .any(|(_, s)| Some(&s.digest) != first.map(|f| &f.digest))
-            {
-                let each: Vec<String> = shards.iter().map(short).collect();
+            if shards.iter().any(|(_, s)| s.digest != first.digest) {
+                let short = |d: &str| d.get(..8).unwrap_or(d).to_owned();
+                let each = shards.iter();
+                let each = each.map(|(label, s)| format!("{label} {}", short(&s.digest)));
                 problems.push(format!(
                     "{id}: its shards selected different lists ({}); rerun all jobs",
-                    each.join(", ")
+                    each.collect::<Vec<_>>().join(", ")
                 ));
                 continue;
             }
             let ran: u32 = shards.iter().map(|(_, s)| s.slice).sum();
-            let every = self.reports.get(id) == Some(&shards.len());
-            if let (true, Some(f)) = (every, first.filter(|f| f.selected != ran)) {
+            if self.reports.get(id) == Some(&shards.len()) && first.selected != ran {
                 problems.push(format!(
                     "{id}: its shards ran {ran} of the {} selected test files; rerun all jobs",
-                    f.selected
+                    first.selected
                 ));
             }
         }
@@ -65,34 +62,24 @@ impl Sliced {
     }
 
     fn save(&self, dir: &Path) -> Result<()> {
-        std::fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
-        for (id, times) in &self.times {
-            let path = dir.join(format!("{}.json", id.file_stem()));
-            let json = serde_json::to_string_pretty(times).map_err(|e| Error(e.to_string()))?;
-            std::fs::write(&path, json).map_err(|e| Error::at(&path, e))?;
-        }
-        Ok(())
+        fs::dir(dir)?;
+        self.times.iter().try_for_each(|(id, times)| {
+            fs::write_json(&dir.join(format!("{}.json", id.file_stem())), times)
+        })
     }
 }
 
-fn row(table: &mut String, jr: &JobReport, g: &GateReport) -> Result<()> {
-    writeln!(
-        table,
-        "| {} | {} | {} | {} | {} | {} s | {} | {} | {} |",
-        job_label(&jr.leg, jr.shard),
-        jr.host.label(),
-        secs(jr.setup),
-        g.id,
-        secs(g.took),
-        g.budget.0,
-        g.outcome.word(),
-        match &g.outcome {
-            Outcome::Off(why) => format!("off: {why}"),
-            _ => g.note.clone().unwrap_or_default(),
-        },
-        proved(g)
+fn row(jr: &JobReport, g: &GateReport) -> String {
+    let note = match &g.outcome {
+        Outcome::Off(why) => format!("off: {why}"),
+        _ => g.note.clone().unwrap_or_default(),
+    };
+    let (label, host) = (job_label(&jr.leg, jr.shard), jr.host.label());
+    let (setup, took, budget) = (secs(jr.setup), secs(g.took), g.budget.0);
+    let (id, word, proof) = (&g.id, g.outcome.word(), proved(g));
+    format!(
+        "| {label} | {host} | {setup} | {id} | {took} | {budget} s | {word} | {note} | {proof} |\n"
     )
-    .map_err(|e| Error(e.to_string()))
 }
 
 /// # Errors
@@ -109,15 +96,14 @@ pub fn done(
     let mut jobs = Vec::new();
     let mut sliced = Sliced::default();
     for job in &plan.jobs {
-        let path = reports
-            .join(artifact(&job.leg, job.shard))
-            .join("report.json");
+        let path = reports.join(artifact(&job.leg, job.shard));
+        let path = path.join("report.json");
         let label = job_label(&job.leg, job.shard);
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        if !path.is_file() {
             problems.push(format!("job {label}: no report ({})", path.display()));
             continue;
-        };
-        let report: Report = serde_json::from_str(&text).map_err(|e| Error::at(&path, e))?;
+        }
+        let report: Report = fs::json(&path)?;
         if let (true, Some(affected)) = (selected.is_empty(), &report.affected) {
             writeln!(selected, "\nscope: {affected}\n").ok();
         }
@@ -128,7 +114,7 @@ pub fn done(
             }
             for g in &jr.gates {
                 sliced.add(job_label(&jr.leg, jr.shard), g);
-                row(&mut table, jr, g)?;
+                table.push_str(&row(jr, g));
                 if g.outcome.fails() {
                     problems.push(format!("{}: {}", g.id, g.outcome.word()));
                 }
@@ -143,12 +129,8 @@ pub fn done(
     if let Some(line) = cache_line(&CacheTotals::of(jobs.iter().flat_map(|j| &j.gates))) {
         writeln!(table, "\ncache: {line}").ok();
     }
-    writeln!(
-        table,
-        "\n{}",
-        health::entry::done(&jobs, entry, timings_out)?
-    )
-    .ok();
+    let health = health::entry::done(&jobs, entry, timings_out)?;
+    writeln!(table, "\n{health}").ok();
     table.push_str(&selected);
     Ok((table, problems))
 }

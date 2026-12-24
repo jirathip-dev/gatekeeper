@@ -6,6 +6,7 @@ pub mod ci;
 pub mod config;
 pub(crate) mod docs;
 pub mod fetch;
+pub mod fs;
 pub mod graph;
 pub mod health;
 pub(crate) mod kept;
@@ -40,7 +41,29 @@ impl fmt::Display for Error {
     }
 }
 
+impl From<String> for Error {
+    fn from(e: String) -> Error {
+        Error(e)
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(e: serde_json::Error) -> Error {
+        Error(e.to_string())
+    }
+}
+
+impl From<toml::ser::Error> for Error {
+    fn from(e: toml::ser::Error) -> Error {
+        Error(e.to_string())
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
+
+pub(crate) fn refuse<T>(bad: Option<T>, why: impl FnOnce(T) -> String) -> Result<()> {
+    bad.map_or(Ok(()), |bad| Err(Error(why(bad))))
+}
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

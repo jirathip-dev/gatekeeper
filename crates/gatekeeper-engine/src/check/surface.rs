@@ -1,10 +1,11 @@
 use crate::baseline::Written;
 use crate::docs::names;
-use crate::ratchet::{folder, judge};
+use crate::ratchet::folder;
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, arch, runner};
+use crate::{Error, Result, arch, fs, runner};
 use gatekeeper_model::{CountName, Counted, SURFACE_STEP, SetName};
-use std::fs;
+
+const NONE: &str = "no [surface]: nothing is counted";
 
 fn counted(set: &SetName, n: usize, unit: &'static str) -> Counted {
     Counted {
@@ -34,11 +35,10 @@ pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
         }
     }
     if !surface.lines.is_empty() {
-        let files = runner::ok("git", &["ls-files", "-z"], cx.root)?;
-        let files: Vec<&str> = files.split('\0').filter(|f| !f.is_empty()).collect();
+        let files = runner::listed(cx.root, &[])?;
         for (set, globs) in &surface.lines {
-            let read = files.iter().filter(|f| globs.iter().any(|g| g.matches(f)));
-            let texts = read.map(|f| fs::read_to_string(cx.root.join(f)).unwrap_or_default());
+            let read = files.iter().filter(|f| arch::any(globs, f));
+            let texts = read.map(|f| fs::text(&cx.root.join(f)));
             let n = texts.map(|t| t.lines().filter(|l| !l.trim().is_empty()).count());
             counts.push(counted(set, n.sum(), "lines"));
         }
@@ -50,28 +50,17 @@ pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let (counts, mut out) = measure(cx)?;
     if counts.is_empty() && out.is_empty() {
-        cx.note.set("no [surface]: nothing is counted".into()).ok();
+        cx.say(NONE);
         return Ok(out);
     }
-    let mut notes = Vec::new();
-    for c in &counts {
-        let files = folder::read::<u32>(cx.root, &c.name.dir())?;
-        let lowest = folder::lowest(&files).map(|(_, n)| *n);
-        out.extend(judge::ceiling(c, lowest));
-        let ceiling = lowest.map_or_else(|| "none".to_owned(), |n| n.to_string());
-        notes.push(format!("{} {} {} / ceiling {ceiling}", c.name, c.n, c.unit));
-    }
-    cx.note.set(notes.join(", ")).ok();
+    let (found, notes) = folder::held(cx.root, &counts)?;
+    out.extend(found);
+    cx.say(notes.join(", "));
     Ok(out)
 }
 
 /// # Errors
 pub fn baseline(cx: &Cx) -> Result<Written> {
     let (counts, _) = measure(cx)?;
-    folder::ceilings(
-        cx.root,
-        cx.facts.today,
-        counts,
-        "no [surface]: nothing is counted",
-    )
+    folder::ceilings(cx.root, cx.facts.today, &counts, NONE)
 }

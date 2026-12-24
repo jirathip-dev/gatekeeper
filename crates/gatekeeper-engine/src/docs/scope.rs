@@ -27,10 +27,7 @@ pub(crate) fn docs(root: &Path, d: &DocsConfig) -> Vec<Doc> {
     let mut agent = globs(&AGENT_TEXT);
     agent.extend(d.generated.iter().cloned());
     let named: Vec<String> = paths.iter().map(ToString::to_string).collect();
-    let mut files = Vec::new();
-    walk(root, "", &named, &mut files);
-    files.sort();
-    let docs = files.into_iter().filter(|f| any(&paths, f));
+    let docs = walk(root, &named).into_iter().filter(|f| any(&paths, f));
     docs.map(|path| {
         let class = if any(&records, &path) {
             Class::Record

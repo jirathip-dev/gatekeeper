@@ -1,8 +1,7 @@
 use super::members;
-use crate::{Error, Result};
+use crate::{Result, fs};
 use gatekeeper_model::Glob;
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
 
 fn local_packages(text: &str) -> impl Iterator<Item = &str> {
@@ -17,9 +16,7 @@ fn join(dir: &str, rel: &str) -> Option<String> {
     for part in rel.split('/') {
         match part {
             "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
+            ".." => parts.truncate(parts.len().checked_sub(1)?),
             name => parts.push(name),
         }
     }
@@ -31,15 +28,14 @@ fn join(dir: &str, rel: &str) -> Option<String> {
 }
 
 pub(super) fn read(root: &Path) -> Result<Vec<(String, BTreeSet<String>)>> {
-    let anywhere = Glob::try_from("**".to_owned()).map_err(Error)?;
-    let mut dirs = members(root, &[anywhere], &[], "Package.swift")?;
+    let anywhere = Glob::try_from("**".to_owned())?;
+    let mut dirs = members(root, &[anywhere], &[], "Package.swift");
     if root.join("Package.swift").is_file() {
         dirs.push(".".to_owned());
     }
     dirs.into_iter()
         .map(|dir| {
-            let path = root.join(&dir).join("Package.swift");
-            let text = fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?;
+            let text = fs::read(&root.join(&dir).join("Package.swift"))?;
             let needs = local_packages(&text).filter_map(|rel| join(&dir, rel));
             Ok((dir.clone(), needs.collect()))
         })

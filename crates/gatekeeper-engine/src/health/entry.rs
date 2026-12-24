@@ -1,6 +1,7 @@
 use super::flaky::slug;
-use crate::{Error, Result};
+use crate::{Result, fs};
 use gatekeeper_model::{Covered, Health, JobReport, Millis, Sighting};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -8,29 +9,19 @@ use std::path::Path;
 const FILE: &str = "health.json";
 const FLAKY: &str = "flaky.json";
 
-fn entry_file(s: &Sighting) -> Result<String> {
-    let mut t = toml::Table::new();
-    t.insert("test".into(), s.test.0.clone().into());
-    t.insert("since".into(), s.on.to_string().into());
-    t.insert("sha".into(), s.sha.clone().into());
-    toml::to_string(&t).map_err(|e| Error(e.to_string()))
-}
-
 fn sightings(dir: &Path, seen: &[&Sighting]) -> Result<()> {
     let each = dir.join("flaky");
-    std::fs::remove_dir_all(&each).ok();
-    std::fs::remove_file(dir.join(FLAKY)).ok();
+    fs::remove_dir(&each)?;
+    fs::remove_file(&dir.join(FLAKY))?;
     if seen.is_empty() {
         return Ok(());
     }
-    std::fs::create_dir_all(&each).map_err(|e| Error::at(&each, e))?;
     for s in seen {
+        let entry = json!({"test": s.test.0, "since": s.on.to_string(), "sha": s.sha});
         let path = each.join(format!("{}.toml", slug(&s.test)));
-        std::fs::write(&path, entry_file(s)?).map_err(|e| Error::at(&path, e))?;
+        fs::write(&path, toml::to_string(&entry)?)?;
     }
-    let path = dir.join(FLAKY);
-    let json = serde_json::to_string_pretty(seen).map_err(|e| Error(e.to_string()))?;
-    std::fs::write(&path, json).map_err(|e| Error::at(&path, e))
+    fs::write_json(&dir.join(FLAKY), &seen)
 }
 
 fn clock(t: Millis) -> String {
@@ -75,50 +66,35 @@ pub(crate) fn done(jobs: &[JobReport], entry: Option<&Path>, out: Option<&Path>)
         let slowest = legs.entry(j.leg.clone()).or_default();
         slowest.0 = slowest.0.max(took);
     }
-    let read = entry.and_then(|d| std::fs::read_to_string(d.join(FILE)).ok());
-    let was: Health = read
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    let each: Vec<String> = legs
-        .iter()
-        .map(|(n, t)| leg(n, *t, was.legs.get(n)))
-        .collect();
+    let was = entry.and_then(|d| fs::json::<Health>(&d.join(FILE)).ok());
+    let was = was.unwrap_or_default();
+    let each = legs.iter().map(|(n, t)| leg(n, *t, was.legs.get(n)));
+    let each: Vec<String> = each.collect();
     let (coverage, said) = covered(jobs, was.coverage);
+    let gates = jobs.iter().flat_map(|j| &j.gates);
+    let seen: Vec<&Sighting> = gates.flat_map(|g| &g.flaky).collect();
     if let Some(dir) = out {
-        let path = dir.join(FILE);
         let health = Health {
             schema: 1,
             coverage,
             legs,
         };
-        let json = serde_json::to_string_pretty(&health).map_err(|e| Error(e.to_string()))?;
-        std::fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
-        std::fs::write(&path, json).map_err(|e| Error::at(&path, e))?;
+        fs::write_json(&dir.join(FILE), &health)?;
+        sightings(dir, &seen)?;
     }
-    let seen: Vec<&Sighting> = jobs
-        .iter()
-        .flat_map(|j| &j.gates)
-        .flat_map(|g| &g.flaky)
-        .collect();
     let mut text = format!("legs: {}", each.join(" · "));
     if !said.is_empty() {
         write!(text, "\ncoverage: {}", said.join(" · ")).ok();
     }
     for s in &seen {
+        let sha = s.sha.get(..7).unwrap_or(&s.sha);
+        let (id, gate, n) = (&s.test, &s.gate, s.passed_on_rerun);
+        let at = format!("{}/{}.toml", super::flaky::DIR, slug(id));
         write!(
             text,
-            "\nflaky at {}: {} in {} failed, then passed {} of 2 reruns\n  list it: {}/{}.toml (in the artifact gates-done, under flaky/)",
-            s.sha.get(..7).unwrap_or(&s.sha),
-            s.test,
-            s.gate,
-            s.passed_on_rerun,
-            super::flaky::DIR,
-            slug(&s.test)
+            "\nflaky at {sha}: {id} in {gate} failed, then passed {n} of 2 reruns\n  list it: {at} (in the artifact gates-done, under flaky/)"
         )
         .ok();
-    }
-    if let Some(dir) = out {
-        sightings(dir, &seen)?;
     }
     Ok(text)
 }

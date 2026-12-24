@@ -42,8 +42,8 @@ impl Ident {
         if let Some(out) = self.probes.borrow().get(command) {
             return out.clone();
         }
-        let out = match runner::capture("sh", &["-c", command], root) {
-            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_owned(),
+        let out = match runner::sh(command, root) {
+            Ok(o) if o.status.success() => runner::stdout(&o).trim().to_owned(),
             Ok(o) => format!("exit {}", o.status.code().unwrap_or(-1)),
             Err(e) => e.0,
         };
@@ -54,10 +54,8 @@ impl Ident {
     pub(crate) fn versions(&self, gate: &Gate, root: &Path) -> BTreeMap<String, String> {
         let setup = gate.setup.iter().map(|t| t.probe().to_owned());
         let commands = setup.chain(gate.versions.iter().cloned());
-        commands
-            .map(|c| (self.probe(&c, root), c))
-            .map(|(o, c)| (c, o))
-            .collect()
+        let each = commands.map(|c| (c.clone(), self.probe(&c, root)));
+        each.collect()
     }
 
     pub(crate) fn tools(&self, gate: &Gate) -> Result<BTreeMap<String, String>> {

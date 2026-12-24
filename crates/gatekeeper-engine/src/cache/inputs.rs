@@ -13,17 +13,14 @@ pub struct Inputs {
 /// # Errors
 pub fn read(root: &Path) -> Result<Inputs> {
     let mut files = BTreeMap::new();
-    for entry in runner::ok("git", &["ls-files", "-s", "-z"], root)?.split('\0') {
+    for entry in runner::git(root, &["ls-files", "-s", "-z"])?.split('\0') {
         if let Some((meta, path)) = entry.split_once('\t') {
             let id = meta.rsplit_once(' ').map_or(meta, |(m, _)| m);
             files.insert(path.to_owned(), id.to_owned());
         }
     }
-    let status = runner::ok(
-        "git",
-        &["status", "--porcelain", "-z", "--untracked-files=all"],
-        root,
-    )?;
+    let args = ["status", "--porcelain", "-z", "--untracked-files=all"];
+    let status = runner::git(root, &args)?;
     let mut entries = status.split('\0').filter(|e| e.len() > 3);
     let mut dirty = false;
     while let Some(entry) = entries.next() {
@@ -40,7 +37,7 @@ pub fn read(root: &Path) -> Result<Inputs> {
             Err(_) => files.remove(path),
         };
     }
-    let head = runner::ok("git", &["rev-parse", "HEAD"], root).ok();
+    let head = runner::git(root, &["rev-parse", "HEAD"]).ok();
     let commit = head.filter(|_| !dirty).map(|h| h.trim().to_owned());
     Ok(Inputs { files, commit })
 }
@@ -57,12 +54,8 @@ impl Inputs {
                 ws.reads(gate, &reach, path)
             }
         };
-        let lines: Vec<String> = self
-            .files
-            .iter()
-            .filter(|(path, _)| reads(path))
-            .map(|(path, id)| format!("{id} {path}\n"))
-            .collect();
+        let read = self.files.iter().filter(|(path, _)| reads(path));
+        let lines: Vec<String> = read.map(|(path, id)| format!("{id} {path}\n")).collect();
         (lines.len(), sha256_hex(lines.concat().as_bytes()))
     }
 }

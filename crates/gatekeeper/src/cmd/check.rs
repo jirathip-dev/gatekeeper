@@ -1,7 +1,7 @@
 use crate::cli::{self, Args, say};
 use gatekeeper_engine::ci::{self, secs};
 use gatekeeper_engine::run::{self, RunCtx};
-use gatekeeper_engine::{Error, VERSION, config, plan, scope};
+use gatekeeper_engine::{Error, Result, VERSION, config, plan, scope};
 use gatekeeper_model::{
     CacheMode, CacheNote, CacheTotals, FailLines, Failure, Gate, GateReport, Host, Outcome, Plan,
     Trigger, Widened, job_label,
@@ -85,26 +85,18 @@ fn show(root: &Path, limit: FailLines, gate: &Gate, r: &GateReport) {
             for line in notes(gate, r) {
                 say(&format!("      {line}"));
             }
+            let dir = r.log.rsplit_once('/').map_or("", |(d, _)| d);
             for kept in &r.kept {
-                let dir = format!(
-                    "{}/files/{}/",
-                    r.log.rsplit_once('/').map_or("", |(d, _)| d),
-                    kept.name
-                );
-                let globs: Vec<String> = gate
-                    .uploads
-                    .iter()
-                    .filter(|u| u.name == kept.name)
+                let (name, n) = (&kept.name, kept.files.len());
+                let mine = gate.uploads.iter().filter(|u| u.name == *name);
+                let globs: Vec<String> = mine
                     .flat_map(|u| u.paths.iter().map(ToString::to_string))
                     .collect();
-                match kept.files.len() {
-                    0 => say(&format!(
-                        "      files: {} (0) nothing matched {}",
-                        kept.name,
-                        globs.join(" ")
-                    )),
-                    n => say(&format!("      files: {} ({n}) {dir}", kept.name)),
-                }
+                let what = match n {
+                    0 => format!("nothing matched {}", globs.join(" ")),
+                    _ => format!("{dir}/files/{name}/"),
+                };
+                say(&format!("      files: {name} ({n}) {what}"));
             }
             if outcome.fails() {
                 for line in log_lines(root, &r.log, limit) {
@@ -120,7 +112,7 @@ fn show(root: &Path, limit: FailLines, gate: &Gate, r: &GateReport) {
     }
 }
 
-fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, CacheMode), Error> {
+fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, Option<usize>, CacheMode)> {
     let config = config::load(root)?;
     let host = args.host(root);
     let given = args.value("--base").map(str::to_owned);
@@ -191,46 +183,25 @@ fn header(plan: &Plan, cx: &RunCtx, changed: Option<usize>, mode: &CacheMode) {
 }
 
 /// `check [--pack P] [--leg L] [--shard I/N] [--gate ID] [--base REV] [--pr-body FILE] [--after-reports DIR] [--results DIR] [--timings DIR] [--fail-lines N|all] [--all] [--no-cache] [--nightly] [--ci [--pr N | --push BRANCH]]`.
-pub fn run(args: &[String]) -> ExitCode {
-    let parsed = Args::parse(args, &VALUED, &["--all", "--no-cache", "--nightly", "--ci"]);
-    let root = match cli::root() {
-        Ok(root) => root,
-        Err(e) => return cli::usage_error(&e),
-    };
-    let (plan, cx, changed, mode) = match parsed.and_then(|a| prepare(&a, &root)) {
-        Ok(ready) => ready,
-        Err(e) => return cli::usage_error(&e),
-    };
+pub fn run(args: &[String]) -> Result<ExitCode> {
+    let args = Args::parse(args, &VALUED, &["--all", "--no-cache", "--nightly", "--ci"])?;
+    let root = cli::root()?;
+    let (plan, cx, changed, mode) = prepare(&args, &root)?;
     header(&plan, &cx, changed, &mode);
-    let report = match run::run(&plan, &cx, &mut |gate, r| {
-        show(&root, cx.config.report.fail_lines, gate, r);
-    }) {
-        Ok(report) => report,
-        Err(e) => return cli::usage_error(&e),
-    };
+    let limit = cx.config.report.fail_lines;
+    let report = run::run(&plan, &cx, &mut |gate, r| show(&root, limit, gate, r))?;
     let gates = report.jobs.iter().flat_map(|j| &j.gates);
-    let failed: Vec<String> = gates
-        .clone()
-        .filter(|g| g.outcome.fails())
-        .map(|g| g.id.to_string())
-        .collect();
-    let setup = report
-        .jobs
-        .first()
-        .map_or_else(String::new, |j| secs(j.setup));
+    let failed = gates.clone().filter(|g| g.outcome.fails());
+    let failed: Vec<String> = failed.map(|g| g.id.to_string()).collect();
+    let setup = report.jobs.first();
+    let setup = setup.map_or_else(String::new, |j| secs(j.setup));
     let cached = ci::cache_line(&CacheTotals::of(gates.clone()));
     let cached = cached.map_or_else(String::new, |l| format!(" · {l}"));
-    if failed.is_empty() {
-        say(&format!(
-            "{} gates passed{cached} · setup {setup}",
-            gates.count()
-        ));
+    let said = if failed.is_empty() {
+        format!("{} gates passed", gates.count())
     } else {
-        say(&format!(
-            "{} failed: {}{cached} · setup {setup}",
-            failed.len(),
-            failed.join(", ")
-        ));
-    }
-    cli::exit(!failed.is_empty())
+        format!("{} failed: {}", failed.len(), failed.join(", "))
+    };
+    say(&format!("{said}{cached} · setup {setup}"));
+    Ok(cli::exit(!failed.is_empty()))
 }

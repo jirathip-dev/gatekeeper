@@ -12,50 +12,26 @@ fn kani(gate: &Gate) -> bool {
     gate.steps.iter().any(|step| match step {
         Step::Tool { tool, .. } => tool == "kani",
         Step::Run { run } => {
+            let words = || run.split_whitespace();
+            let named = |word: &str, name: &str| word.rsplit('/').next() == Some(name);
             fetch::named_in(run).any(|name| name == "kani")
-                || run
-                    .split_whitespace()
-                    .any(|s| s.rsplit('/').next() == Some("cargo-kani"))
-                || run
-                    .split_whitespace()
-                    .zip(run.split_whitespace().skip(1))
-                    .any(|(a, b)| a.rsplit('/').next() == Some("cargo") && b == "kani")
+                || words().any(|w| named(w, "cargo-kani"))
+                || (words().zip(words().skip(1))).any(|(a, b)| named(a, "cargo") && b == "kani")
         }
         Step::Check { .. } => false,
     })
 }
 
 fn clean_head(root: &Path) -> Option<String> {
-    if !runner::ok("git", &["rev-parse", "--show-prefix"], root)
-        .ok()?
-        .trim()
-        .is_empty()
-    {
-        return None;
-    }
-    let status = runner::ok(
-        "git",
-        &[
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "--untracked-files=normal",
-            "--ignore-submodules=none",
-        ],
-        root,
-    )
-    .ok()?;
-    let mut head = None;
-    for line in status.lines() {
-        if let Some(oid) = line.strip_prefix("# branch.oid ") {
-            if matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit()) {
-                head = Some(oid.to_owned());
-            }
-        } else if !line.starts_with("# ") {
-            return None;
-        }
-    }
-    head
+    let prefix = runner::git(root, &["rev-parse", "--show-prefix"]).ok()?;
+    let args = "status --porcelain=v2 --branch --untracked-files=normal --ignore-submodules=none";
+    let args: Vec<&str> = args.split(' ').collect();
+    let status = runner::git(root, &args).ok()?;
+    let clean = status.lines().all(|l| l.starts_with("# "));
+    let mut lines = status.lines();
+    let oid = lines.find_map(|l| l.strip_prefix("# branch.oid "))?;
+    let sha = matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit());
+    (prefix.trim().is_empty() && clean && sha).then(|| oid.to_owned())
 }
 
 pub(super) fn start(plan: &Plan, root: &Path) -> Option<ProofSource> {
@@ -73,7 +49,7 @@ pub(super) fn finish(source: Option<&mut ProofSource>, root: &Path) {
         s.head = s
             .head
             .take()
-            .filter(|head| clean_head(root).as_ref() == Some(head));
+            .filter(|h| clean_head(root).as_ref() == Some(h));
     }
 }
 
@@ -84,23 +60,17 @@ pub(super) fn observe(gate: &Gate, done: &GateReport, root: &Path) -> Option<Pro
         return None;
     }
     let mut names = BTreeSet::new();
+    let cached = |p: &ProjectCache| matches!(p, ProjectCache::Cached(_));
     let status = match done.outcome {
         Outcome::Off(_) => ProofStatus::Disabled,
         Outcome::Skipped(_) => ProofStatus::Skipped,
         Outcome::Cached(_) => ProofStatus::Cached,
         _ => {
-            let status = if kani {
-                read(&root.join(&done.log), &mut names)
-            } else {
-                ProofStatus::Passed
-            };
-            if done.outcome.fails() {
-                ProofStatus::Failed
-            } else if matches!(&done.cache, Some(CacheNote::Projects(p)) if p.values().any(|v| matches!(v, ProjectCache::Cached(_))))
-            {
-                ProofStatus::Incomplete
-            } else {
-                status
+            let read = kani.then(|| read(&root.join(&done.log), &mut names));
+            match &done.cache {
+                _ if done.outcome.fails() => ProofStatus::Failed,
+                Some(CacheNote::Projects(p)) if p.values().any(cached) => ProofStatus::Incomplete,
+                _ => read.unwrap_or(ProofStatus::Passed),
             }
         }
     };
@@ -115,16 +85,12 @@ pub(super) fn observe(gate: &Gate, done: &GateReport, root: &Path) -> Option<Pro
 
 fn read(path: &Path, names: &mut BTreeSet<String>) -> ProofStatus {
     const LIMIT: u64 = 64 * 1024 * 1024;
-    if !path
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= LIMIT)
-    {
-        return ProofStatus::Incomplete;
+    let meta = path.symlink_metadata();
+    let small = meta.is_ok_and(|m| m.is_file() && m.len() <= LIMIT);
+    match small.then(|| File::open(path)) {
+        Some(Ok(file)) => parse(BufReader::new(file.take(LIMIT + 1)), names),
+        _ => ProofStatus::Incomplete,
     }
-    let Ok(file) = File::open(path) else {
-        return ProofStatus::Incomplete;
-    };
-    parse(BufReader::new(file.take(LIMIT + 1)), names)
 }
 
 fn identifier(name: &str) -> bool {
@@ -208,6 +174,19 @@ mod tests {
         let mut names = BTreeSet::new();
         let status = parse(text.as_bytes(), &mut names);
         (status, names.into_iter().collect())
+    }
+
+    #[test]
+    fn a_fifo_at_the_log_path_is_incomplete_and_never_opened() {
+        let path = std::env::temp_dir().join(format!("gatekeeper-fifo-{}", std::process::id()));
+        crate::fs::remove_file(&path).expect("clean");
+        runner::ok("mkfifo", &[&path.to_string_lossy()], Path::new(".")).expect("fifo");
+        let (done, status) = std::sync::mpsc::channel();
+        let log = path.clone();
+        std::thread::spawn(move || done.send(read(&log, &mut BTreeSet::new())));
+        let status = status.recv_timeout(std::time::Duration::from_secs(10));
+        crate::fs::remove_file(&path).expect("clean");
+        assert_eq!(status, Ok(ProofStatus::Incomplete));
     }
 
     #[test]

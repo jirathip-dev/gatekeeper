@@ -1,7 +1,6 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result};
+use crate::{Result, fs};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 const ALLOWED: &str = ".gatekeeper/tokens-allowed.txt";
@@ -142,55 +141,33 @@ fn raws(src: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn swift_files(root: &Path, dir: &str, out: &mut Vec<String>) -> Result<()> {
-    let path = root.join(dir);
-    let entries = fs::read_dir(&path).map_err(|e| Error::at(&path, e))?;
-    let mut names: Vec<String> = entries
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .collect();
-    names.sort();
-    for name in names.iter().filter(|n| !n.starts_with('.')) {
-        let rel = format!("{dir}/{name}");
-        if root.join(&rel).is_dir() {
-            swift_files(root, &rel, out)?;
-        } else if Path::new(name).extension().is_some_and(|x| x == "swift") {
-            out.push(rel);
-        }
-    }
-    Ok(())
-}
-
 fn allowed(root: &Path) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
-    let path = root.join(ALLOWED);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(Error::at(&path, e)),
+    let text = fs::read_opt(&root.join(ALLOWED))?.unwrap_or_default();
+    let of = |kind: &str| {
+        let lines = text.lines().map(str::split_whitespace);
+        let mine =
+            lines.filter_map(|mut words| words.next().filter(|w| *w == kind).and(words.next()));
+        mine.map(str::to_owned).collect()
     };
-    let (mut values, mut files) = (BTreeSet::new(), BTreeSet::new());
-    for line in text.lines() {
-        let mut words = line.split_whitespace();
-        match (words.next(), words.next()) {
-            (Some("swift"), Some(raw)) => values.insert(raw.to_owned()),
-            (Some("file"), Some(file)) => files.insert(file.to_owned()),
-            _ => false,
-        };
-    }
-    Ok((values, files))
+    Ok((of("swift"), of("file")))
 }
 
 /// No raw colour or raw size in the `[swift] tokens` folders but the allow-list's; each occurrence is a numbered finding for the baseline.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let swift = cx.swift()?;
     let (values, skip) = allowed(cx.root)?;
+    let mut findings = Vec::new();
     let mut files = Vec::new();
     for dir in &swift.tokens {
-        swift_files(cx.root, dir.trim_end_matches('/'), &mut files)?;
+        let dir = dir.trim_end_matches('/');
+        let top = cx.root.join(dir);
+        for path in fs::find(&top, "swift", |n| n.starts_with('.'))? {
+            let rel = path.strip_prefix(&top).unwrap_or(&path);
+            files.push((format!("{dir}/{}", rel.display()), path));
+        }
     }
-    let mut findings = Vec::new();
-    for file in files.iter().filter(|f| !skip.contains(*f)) {
-        let path = cx.root.join(file);
-        let src = fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?;
+    for (file, path) in files.iter().filter(|(file, _)| !skip.contains(file)) {
+        let src = fs::read(path)?;
         let mut seen: BTreeMap<String, usize> = BTreeMap::new();
         for (what, raw) in raws(&src) {
             let zero = raw

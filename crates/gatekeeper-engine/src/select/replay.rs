@@ -1,12 +1,12 @@
 use super::{by, gather};
 use crate::run::out_dir;
-use crate::{Error, Result, graph, packs, runner, scope};
+use crate::{Error, Result, fs, graph, packs, runner, scope};
 use gatekeeper_model::{
     Config, Full, GateId, GraphKind, Select, Selection, TestFile, Trigger, TsPack,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fs::File;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -100,7 +100,7 @@ fn ours(universe: &BTreeSet<TestFile>, selection: &Selection) -> (BTreeSet<TestF
 }
 
 fn one(run: &ReplayRun, gate: &Gate, (root, wt, log): (&Path, &Path, &Path)) -> Result<Replayed> {
-    let base = runner::ok("git", &["merge-base", &run.base, &run.head], root)?;
+    let base = runner::git(root, &["merge-base", &run.base, &run.head])?;
     let base = base.trim().to_owned();
     let diff = scope::changed(wt, &base)?;
     let changed = diff.len();
@@ -114,12 +114,8 @@ fn one(run: &ReplayRun, gate: &Gate, (root, wt, log): (&Path, &Path, &Path)) -> 
         (&mut log, deadline),
     )?;
     let printed = runner::ok("sh", &["-c", &gate.other.replace("{base}", &base)], wt)?;
-    let theirs: BTreeSet<TestFile> = printed
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(|l| TestFile(l.to_owned()))
-        .collect();
+    let theirs = printed.lines().map(str::trim).filter(|l| !l.is_empty());
+    let theirs: BTreeSet<TestFile> = theirs.map(|l| TestFile(l.to_owned())).collect();
     let (mine, gatekeeper) = ours(&universe, &selection);
     let other = Picked {
         selected: theirs.len(),
@@ -188,17 +184,17 @@ pub fn replay(
         other,
     };
     let dir = out_dir(root).join("replay");
-    fs::create_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
+    fs::dir(&dir)?;
     let wt = dir.join("worktree");
     let at = wt.to_string_lossy();
     let mut replayed = Vec::new();
     for run in runs {
         runner::capture("git", &["worktree", "remove", "--force", &at], root)?;
         let add = ["worktree", "add", "--detach", "--force", &at, &run.head];
-        runner::ok("git", &add, root)?;
+        runner::git(root, &add)?;
         let log = dir.join(format!("{}.log", run.pr));
         let done = one(run, &gate, (root, &wt, &log));
-        runner::ok("git", &["worktree", "remove", "--force", &at], root)?;
+        runner::git(root, &["worktree", "remove", "--force", &at])?;
         replayed.push(done?);
     }
     let totals = totals(&replayed);

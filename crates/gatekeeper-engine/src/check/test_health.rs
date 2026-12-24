@@ -9,8 +9,12 @@ use std::path::Path;
 const LOWER: &str = "./.gatekeeper/run baseline core/test-health";
 
 pub(crate) fn lines(root: &Path, tests: &TestsConfig) -> Result<Lines> {
-    let files = runner::ok("git", &["ls-files", "-z"], root)?;
-    Ok(health::totals(root, files.split('\0'), tests))
+    let files = runner::listed(root, &[])?;
+    Ok(health::totals(
+        root,
+        files.iter().map(String::as_str),
+        tests,
+    ))
 }
 
 fn ratio(lines: Lines) -> String {
@@ -18,61 +22,19 @@ fn ratio(lines: Lines) -> String {
     format!("{}.{:02}", r / 100, r % 100)
 }
 
-fn changed(cx: &Cx, base: &str, files: &[(String, Ceiling)]) -> Result<Vec<String>> {
-    let args = [
-        "diff",
-        "--name-status",
-        "--no-renames",
-        base,
-        "HEAD",
-        "--",
-        ratchet::DIR,
-    ];
-    let diff = runner::ok("git", &args, cx.root)?;
-    let each = diff.lines().filter_map(|l| l.split_once('\t'));
-    let (added, touched): (Vec<_>, Vec<_>) = each.partition(|(status, _)| *status == "A");
-    let mut out: Vec<String> = touched
-        .iter()
-        .map(|(_, p)| {
-            format!(
-                "{p}: a ceiling file is never edited or deleted; lower it with a new file ({LOWER})"
-            )
-        })
-        .collect();
-    let new = |p: &str| added.iter().any(|(_, a)| *a == p);
-    let base_ceiling = files.iter().filter(|(p, _)| !new(p)).map(|(_, c)| *c).min();
-    for (p, c) in files.iter().filter(|(p, _)| new(p)) {
-        if let Some(b) = base_ceiling.filter(|b| c >= b) {
-            out.push(format!(
-                "{p}: ceiling {c} is not under the base's ceiling {b}: a ceiling only falls"
-            ));
-        }
-    }
-    Ok(out)
-}
-
 fn renewed(
     cx: &Cx,
     base: &str,
     now: &[(String, std::result::Result<Flaky, String>)],
 ) -> Result<Vec<String>> {
-    let args = [
-        "diff",
-        "--name-status",
-        "--no-renames",
-        base,
-        "HEAD",
-        "--",
-        flaky::DIR,
-    ];
-    let diff = runner::ok("git", &args, cx.root)?;
-    let gone = diff.lines().filter_map(|l| l.strip_prefix("D\t"));
-    let was = |p: &str| -> Option<TestId> {
-        let text = runner::ok("git", &["show", &format!("{base}:{p}")], cx.root).ok()?;
-        Some(toml::from_str::<Flaky>(&text).ok()?.test)
+    let changes = runner::changes(cx.root, &[base, "HEAD", "--", flaky::DIR])?;
+    let gone = changes.iter().filter(|(status, _)| status == "D");
+    let was = |p: &str| {
+        let entry = toml::from_str::<Flaky>(&runner::show(cx.root, base, p)?);
+        Some(entry.ok()?.test)
     };
-    let tests: Vec<TestId> = gone.filter_map(was).collect();
-    let added = |p: &str| diff.lines().any(|l| l.strip_prefix("A\t") == Some(p));
+    let tests: Vec<TestId> = gone.filter_map(|(_, p)| was(p)).collect();
+    let added = |p: &String| changes.iter().any(|(status, a)| status == "A" && a == p);
     let each = now.iter().filter(|(p, _)| added(p));
     let renewed = each.filter_map(|(p, f)| Some((p, &f.as_ref().ok()?.test)));
     let renewed = renewed.filter(|(_, t)| tests.contains(t));
@@ -125,36 +87,32 @@ fn flaky(cx: &Cx) -> Result<Vec<String>> {
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let lines = lines(cx.root, &cx.config.tests)?;
     let files = ratchet::read(cx.root)?;
-    let mut out = match cx.base {
-        Some(base) => changed(cx, base, &files)?,
-        None => Vec::new(),
-    };
+    let mut out = Vec::new();
+    if let Some(base) = cx.base {
+        let changes = runner::changes(cx.root, &[base, "HEAD", "--", ratchet::DIR])?;
+        let broken = folder::broken(&files, &changes, &format!(" ({LOWER})"));
+        out.extend(broken.into_iter().map(|(p, why)| format!("{p}: {why}")));
+    }
     out.extend(flaky(cx)?);
-    let counted = format!(
-        "tests {} / src {} lines: ratio {}",
-        lines.test,
-        lines.src,
-        ratio(lines)
-    );
-    match folder::lowest(&files) {
-        None => out.push(format!(
+    let (now, lowest) = (ratio(lines), folder::lowest(&files));
+    out.extend(match lowest {
+        None => Some(format!(
             "no ceiling in {}: start it ({LOWER})",
             ratchet::DIR
         )),
         Some((at, c)) if !c.holds(lines) => {
-            out.push(format!(
-                "ratio {} is over the ceiling {c} ({at})",
-                ratio(lines)
-            ));
+            Some(format!("ratio {now} is over the ceiling {c} ({at})"))
         }
-        Some((_, c)) if Ceiling::fits(lines) < *c => out.push(format!(
-            "ratio {} is a step under the ceiling {c}: lower it ({LOWER})",
-            ratio(lines)
+        Some((_, c)) if Ceiling::fits(lines) < *c => Some(format!(
+            "ratio {now} is a step under the ceiling {c}: lower it ({LOWER})"
         )),
-        Some(_) => {}
-    }
-    let ceiling = folder::lowest(&files).map_or_else(|| "none".to_owned(), |(_, c)| c.to_string());
-    cx.note.set(format!("{counted}, ceiling {ceiling}")).ok();
+        Some(_) => None,
+    });
+    let ceiling = lowest.map_or_else(|| "none".to_owned(), |(_, c)| c.to_string());
+    let (test, src) = (lines.test, lines.src);
+    cx.say(format!(
+        "tests {test} / src {src} lines: ratio {now}, ceiling {ceiling}"
+    ));
     Ok(out)
 }
 

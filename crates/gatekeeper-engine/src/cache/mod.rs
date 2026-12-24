@@ -38,10 +38,8 @@ pub fn per_project(planned: &Planned, shard: Shard) -> bool {
 }
 
 fn find(res: &Results, key: &Key, parts: &KeyParts) -> (Option<Tier>, ProjectCache) {
-    let found = res
-        .read
-        .iter()
-        .filter_map(|t| Some((*t, store::read(&res.store, *t, key)?.ok())));
+    let tiers = res.read.iter();
+    let found = tiers.filter_map(|t| Some((*t, store::read(&res.store, *t, key)?.ok())));
     match lookup::lookup(key, parts, found.collect(), res) {
         Lookup::Hit(record) => {
             let (proof, took) = (record.proof, record.took);
@@ -84,11 +82,10 @@ fn units<'a>(
             Keyed::No(why) => return Ok(Err(why)),
             Keyed::Key(key, parts) => {
                 let (recheck, note) = find(res, &key, &parts);
-                let parts = *parts;
                 found.push(Unit {
                     projects,
                     key,
-                    parts,
+                    parts: *parts,
                     recheck,
                     note,
                 });
@@ -167,30 +164,19 @@ fn settle(res: &Results, mut report: GateReport, ran: Vec<Unit>) -> Result<GateR
             report.outcome = Outcome::Failed(Failure::CacheMismatch(proof));
         }
     }
+    let Some(tier) = res.write else {
+        return Ok(report);
+    };
     let took = Millis(report.took.0 / u64::try_from(ran.len()).unwrap_or(1).max(1));
     for u in ran {
-        record(res, &report, took, u.key, u.parts)?;
+        let proof = Proof {
+            tier,
+            at: res.now,
+            commit: res.inputs.commit.clone(),
+        };
+        if let Some(ran) = Ran::of(&report, took, u.key, u.parts, proof) {
+            store::write(&res.store, &ran)?;
+        }
     }
     Ok(report)
-}
-
-fn record(
-    res: &Results,
-    report: &GateReport,
-    took: Millis,
-    key: Key,
-    parts: KeyParts,
-) -> Result<()> {
-    let Some(tier) = res.write else {
-        return Ok(());
-    };
-    let proof = Proof {
-        tier,
-        at: res.now,
-        commit: res.inputs.commit.clone(),
-    };
-    match Ran::of(report, took, key, parts, proof) {
-        Some(ran) => store::write(&res.store, &ran),
-        None => Ok(()),
-    }
 }

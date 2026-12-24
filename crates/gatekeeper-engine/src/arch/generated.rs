@@ -25,9 +25,9 @@ pub(crate) fn unsized_shared(a: &Arch) -> Vec<String> {
 
 fn matched(root: &Path, globs: &[Glob]) -> Vec<String> {
     let named: Vec<String> = globs.iter().map(ToString::to_string).collect();
-    let mut found = vec![];
-    walk(root, "", &named, &mut found);
-    found.into_iter().filter(|p| any(globs, p)).collect()
+    let mut found = walk(root, &named);
+    found.retain(|p| any(globs, p));
+    found
 }
 
 pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
@@ -48,7 +48,7 @@ pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
         before.insert(p, fs::read(&at).ok());
         fs::remove_file(&at).map_err(|e| Error::at(&at, e))?;
     }
-    let ran = runner::capture("sh", &["-c", cmd], root);
+    let ran = runner::sh(cmd, root);
     let mut paths: BTreeSet<String> = before.keys().cloned().collect();
     paths.extend(matched(root, &globs));
     let mut bad = vec![];
@@ -69,8 +69,8 @@ pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
     let ran = ran?;
     if !ran.status.success() {
         let code = ran.status.code().unwrap_or(-1);
-        let err = String::from_utf8_lossy(&ran.stderr);
-        return Ok(vec![format!("`{cmd}` exited {code}: {}", err.trim())]);
+        let err = runner::stderr(&ran);
+        return Ok(vec![format!("`{cmd}` exited {code}: {err}")]);
     }
     Ok(bad)
 }

@@ -1,6 +1,7 @@
 use super::any;
 use super::config::{Arch, Policy};
 use super::frozen::Change;
+use crate::fs;
 use gatekeeper_model::Glob;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,25 +24,20 @@ fn commented(f: &str, except: &[Glob]) -> bool {
 
 fn new_comments(root: &Path, diff: &[Change], except: &[Glob]) -> Vec<String> {
     let mut added = BTreeMap::<&str, Vec<usize>>::new();
-    for c in diff
-        .iter()
-        .filter(|c| c.added && commented(&c.file, except))
-    {
-        added
-            .entry(&c.file)
-            .or_default()
-            .push(c.line.saturating_sub(1));
+    let new = diff.iter().filter(|c| c.added);
+    for c in new.filter(|c| commented(&c.file, except)) {
+        let at = added.entry(&c.file).or_default();
+        at.push(c.line.saturating_sub(1));
     }
-    added
-        .into_iter()
-        .flat_map(|(f, at)| bad_comments(root, f, Some(&at)))
+    let each = added.into_iter();
+    each.flat_map(|(f, at)| bad_comments(root, f, Some(&at)))
         .collect()
 }
 
 fn bad_comments(root: &Path, f: &str, only: Option<&[usize]>) -> Vec<String> {
-    let src = std::fs::read_to_string(root.join(f)).unwrap_or_default();
+    let src = fs::text(&root.join(f));
     let lines: Vec<&str> = src.lines().collect();
-    let com = comment_lines(&lines, Path::new(f).extension().is_some_and(|x| x == "rs"));
+    let com = comment_lines(&lines, fs::has_ext(Path::new(f), "rs"));
     let at: Vec<usize> = only.map_or_else(|| (0..lines.len()).collect(), <[usize]>::to_vec);
     at.into_iter()
         .filter(|&i| com.get(i) == Some(&true) && !allowed(&lines, &com, i))

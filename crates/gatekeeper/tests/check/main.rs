@@ -27,6 +27,7 @@ mod check_shrink_list;
 mod check_surface;
 mod check_test_runner;
 mod check_tools;
+mod check_unread;
 mod coverage;
 mod hygiene;
 mod nightly;

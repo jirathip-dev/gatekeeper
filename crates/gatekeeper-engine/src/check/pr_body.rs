@@ -1,24 +1,16 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, runner};
-use std::fs;
+use crate::{Error, Result, fs, runner};
 
 fn merge_of(subject: &str, integration: &str) -> bool {
-    let s = subject
-        .strip_prefix("Merge ")
-        .map(|s| s.strip_prefix("remote-tracking ").unwrap_or(s));
-    let s = s.map(|s| s.strip_prefix("branch ").unwrap_or(s));
-    let s = s.map(|s| s.strip_prefix('\'').unwrap_or(s));
-    let s = s.and_then(|s| {
-        s.strip_prefix("origin/")
-            .unwrap_or(s)
-            .strip_prefix(integration)
-    });
-    s.is_some_and(|t| {
-        matches!(
-            t.strip_prefix('\'').unwrap_or(t).chars().next(),
-            None | Some(' ')
-        )
-    })
+    let cut = |s: &str, prefix: &str| s.strip_prefix(prefix).unwrap_or(s).to_owned();
+    let Some(mut s) = subject.strip_prefix("Merge ").map(str::to_owned) else {
+        return false;
+    };
+    for prefix in ["remote-tracking ", "branch ", "'", "origin/"] {
+        s = cut(&s, prefix);
+    }
+    let rest = s.strip_prefix(integration).map(|t| cut(t, "'"));
+    rest.is_some_and(|t| t.is_empty() || t.starts_with(' '))
 }
 
 fn names(low: &str, sha: &str) -> bool {
@@ -27,11 +19,7 @@ fn names(low: &str, sha: &str) -> bool {
 }
 
 fn named_head(cx: &Cx, body: &str, head: &str) -> Option<String> {
-    let git = |a: &[&str]| {
-        runner::ok("git", a, cx.root)
-            .ok()
-            .map(|s| s.trim().to_owned())
-    };
+    let git = |a: &[&str]| Some(runner::git(cx.root, a).ok()?.trim().to_owned());
     let low = body.to_ascii_lowercase();
     let mut c = head.to_owned();
     while !names(&low, &c) {
@@ -72,13 +60,13 @@ fn fault(cx: &Cx, body: &str, head: &str) -> Option<String> {
 /// The PR body names the head or a commit under its integration merges, has `## For humans`, has no "Generated with" line.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let Some(file) = cx.pr_body else {
-        cx.note.set("no PR body: nothing to check".into()).ok();
+        cx.say("no PR body: nothing to check");
         return Ok(Vec::new());
     };
-    let body = fs::read_to_string(file).map_err(|e| Error::at(file, e))?;
+    let body = fs::read(file)?;
     let head = match cx.facts.head.as_deref().filter(|h| !h.is_empty()) {
         Some(h) => h.to_owned(),
-        None => runner::ok("git", &["rev-parse", "HEAD"], cx.root)?
+        None => runner::git(cx.root, &["rev-parse", "HEAD"])?
             .trim()
             .to_owned(),
     };
@@ -87,8 +75,6 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
             "the head {head:?} is no commit sha: give at least 7 hex digits"
         )));
     }
-    Ok(fault(cx, &body, &head)
-        .map(|f| format!("PR_BODY: {f}"))
-        .into_iter()
-        .collect())
+    let fault = fault(cx, &body, &head);
+    Ok(fault.map(|f| format!("PR_BODY: {f}")).into_iter().collect())
 }

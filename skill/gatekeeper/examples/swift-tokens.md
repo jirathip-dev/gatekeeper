@@ -2,6 +2,52 @@
 
 Each case is one change on the pack's fixture repo. `gatekeeper selftest` runs every case and fails unless the gate fails on it printing the line shown, so these examples cannot go stale.
 
+## dot-folder
+
+Writes `.gatekeeper/baseline/swift-tokens.txt`:
+
+```
+./Sources/App/Stack.swift: raw `spacing: 6` #1
+```
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["swift"]
+integration = "staging"
+pin = "checkout"
+
+[swift]
+packages = ["."]
+sources = ["Sources"]
+tokens = ["."]
+```
+
+Writes `.gatekeeper/tokens-allowed.txt`:
+
+```
+swift 44 the 44 pt tap minimum
+file ./Sources/App/Badge.swift the brand mark
+```
+
+Writes `Sources/App/Badge.swift`:
+
+```
+import SwiftUI
+
+let mark = Text("a").foregroundStyle(Color.red)
+```
+
+Writes `Sources/App/Stack.swift`:
+
+```
+import SwiftUI
+
+let stack = VStack(spacing: 6) { Text("a") }
+```
+
+The gate passes and its log prints `$ check swift-tokens`.
+
 ## raw-colour
 
 Writes `Sources/App/Badge.swift`:

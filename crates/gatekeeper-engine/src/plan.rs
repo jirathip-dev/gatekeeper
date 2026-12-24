@@ -1,7 +1,8 @@
-use crate::{Error, Result, graph, packs, scope};
+use crate::arch::any;
+use crate::{Error, Result, graph, packs, refuse, scope};
 use gatekeeper_model::{
-    Affected, Config, Decision, Filter, Gate, Glob, Graph, Host, Job, PackId, Plan, Planned,
-    Platform, Shard, Skip, Trigger, When, Workspace, is_name,
+    Affected, Config, Decision, Filter, Gate, GateId, Glob, Graph, Host, Job, PackId, Plan,
+    Planned, Platform, Shard, Skip, Trigger, When, Workspace, is_name,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
@@ -13,7 +14,7 @@ fn selected(gate: &Gate, graph: &Graph, affected: Option<&Affected>) -> Vec<Stri
         _ => graph.projects.keys().collect(),
     };
     let matched = roots.into_iter();
-    let matched = matched.filter(|root| gate.projects.iter().any(|g| g.matches(root)));
+    let matched = matched.filter(|root| any(&gate.projects, root));
     matched.cloned().collect()
 }
 
@@ -26,14 +27,11 @@ fn ignored_only(gate: &Gate, cx: &Scoped) -> bool {
     let Trigger::Change(files) = &cx.filter.trigger else {
         return false;
     };
-    let workflow = || {
-        files
-            .iter()
-            .any(|f| f.path.starts_with(".github/workflows/"))
-    };
+    let mut files = files.iter();
     let core = gate.id.pack == PackId::Core;
-    let cheap =
-        IGNORED_ONLY.contains(&gate.id.name()) || gate.id.name() == "actionlint" && workflow();
+    let cheap = IGNORED_ONLY.contains(&gate.id.name())
+        || gate.id.name() == "actionlint"
+            && files.any(|f| f.path.starts_with(".github/workflows/"));
     hit.is_empty() && !(core && cheap)
 }
 
@@ -54,16 +52,11 @@ fn decide(gate: &Gate, host: Host, cx: &Scoped, at: (Option<&Affected>, &[String
     if ignored_only(gate, cx) && !matches!(affected, Some(Affected::All(_))) {
         return Decision::Skip(Skip::IgnoredOnly);
     }
-    let trigger = &filter.trigger;
-    let in_scope = match trigger {
-        Trigger::Change(files) => {
-            gate.paths.is_empty()
-                || !gate.projects.is_empty()
-                || files.iter().any(|f| gate.reads(&f.path))
-        }
-        Trigger::Everything(_) => true,
-    };
-    if !in_scope {
+    if let Trigger::Change(files) = &filter.trigger
+        && !gate.paths.is_empty()
+        && gate.projects.is_empty()
+        && !files.iter().any(|f| gate.reads(&f.path))
+    {
         return Decision::Skip(Skip::OutOfScope);
     }
     if !gate.projects.is_empty() && affected.is_some() && projects.is_empty() {
@@ -81,34 +74,33 @@ pub fn ci_only(gate: &Gate, host: Host) -> Option<Skip> {
 
 fn check_legs(config: &Config, gates: &[Gate]) -> Result<()> {
     for (name, leg) in &config.legs {
-        if !is_name(name) || PackId::parse(name).is_some() {
-            return Err(Error(format!(
+        let bad = !is_name(name) || PackId::parse(name).is_some();
+        refuse(bad.then_some(name), |name| {
+            format!(
                 "[legs.{name}]: a leg is named with lowercase letters, digits and dashes, and not after a pack"
-            )));
-        }
-        let Some(after) = &leg.after else { continue };
-        let chained = config.legs.get(after).is_some_and(|l| l.after.is_some());
-        if chained || !gates.iter().any(|g| g.leg == *after) {
-            return Err(Error(format!(
+            )
+        })?;
+        let loose = leg.after.as_ref().filter(|after| {
+            let chained = config.legs.get(*after).is_some_and(|l| l.after.is_some());
+            chained || !gates.iter().any(|g| g.leg == **after)
+        });
+        refuse(loose, |after| {
+            format!(
                 "[legs.{name}] after = `{after}`: name a leg with gates that itself runs after none"
-            )));
-        }
+            )
+        })?;
     }
-    for gate in gates {
-        if gate.leg != gate.id.pack.as_str() && !config.legs.contains_key(&gate.leg) {
-            return Err(Error(format!(
-                "{}: leg `{}` has no [legs.{}] in the config",
-                gate.id, gate.leg, gate.leg
-            )));
-        }
-        if gate.select.is_some() && (config.ts.is_none() || config.scope.is_none()) {
-            return Err(Error(format!(
-                "{}: [select] needs [ts] and [scope] graphs in the config",
-                gate.id
-            )));
-        }
-    }
-    Ok(())
+    gates.iter().try_for_each(|gate| {
+        let (id, leg) = (&gate.id, &gate.leg);
+        let unnamed = leg != id.pack.as_str() && !config.legs.contains_key(leg);
+        refuse(unnamed.then_some(leg), |leg| {
+            format!("{id}: leg `{leg}` has no [legs.{leg}] in the config")
+        })?;
+        let bare = gate.select.is_some() && (config.ts.is_none() || config.scope.is_none());
+        refuse(bare.then_some(id), |id| {
+            format!("{id}: [select] needs [ts] and [scope] graphs in the config")
+        })
+    })
 }
 
 struct Scoped<'a> {
@@ -138,12 +130,12 @@ fn leg_jobs(config: &Config, leg: &str, gates: Vec<Gate>, cx: &Scoped) -> Result
     let of = gates.iter().map(|g| g.shards.0).max();
     let of = of.unwrap_or(NonZeroU32::MIN);
     let uneven = |g: &&Gate| ![NonZeroU32::MIN, of].contains(&g.shards.0);
-    if let Some(g) = gates.iter().find(uneven) {
-        return Err(Error(format!(
+    refuse(gates.iter().find(uneven), |g| {
+        format!(
             "{}: leg `{leg}` splits into {of} shards; each of its gates splits into 1 or {of}",
             g.id
-        )));
-    }
+        )
+    })?;
     let mut setup: BTreeSet<_> = configured.map_or_else(BTreeSet::new, |l| l.setup.clone());
     setup.extend(gates.iter().flat_map(|g| g.setup.iter().copied()));
     let planned: Vec<Planned> = gates
@@ -180,44 +172,35 @@ fn leg_jobs(config: &Config, leg: &str, gates: Vec<Gate>, cx: &Scoped) -> Result
 }
 
 fn check_off(config: &Config, gates: &[Gate]) -> Result<()> {
-    for (id, why) in &config.off {
-        if why.trim().is_empty() {
-            return Err(Error(format!("[off] `{id}` needs a reason")));
-        }
-        if id.pack == PackId::Core && id.name() == "pin" {
-            return Err(Error(format!("[off] `{id}` guards the pin and stays on")));
-        }
-        if !gates.iter().any(|g| g.id == *id) {
-            return Err(Error(format!(
-                "[off] names `{id}`, which no configured pack has"
-            )));
-        }
-    }
-    Ok(())
+    config.off.iter().try_for_each(|(id, why)| {
+        refuse(why.trim().is_empty().then_some(id), |id| {
+            format!("[off] `{id}` needs a reason")
+        })?;
+        let pin = id.pack == PackId::Core && id.name() == "pin";
+        refuse(pin.then_some(id), |id| {
+            format!("[off] `{id}` guards the pin and stays on")
+        })?;
+        refuse(Some(id).filter(|id| !has(gates, id)), |id| {
+            format!("[off] names `{id}`, which no configured pack has")
+        })
+    })
+}
+
+fn has(gates: &[Gate], id: &GateId) -> bool {
+    gates.iter().any(|g| g.id == *id)
 }
 
 fn check_filter(filter: &Filter, gates: &[Gate]) -> Result<()> {
-    let packs: BTreeSet<PackId> = gates.iter().map(|g| g.id.pack).collect();
-    if let Some(p) = filter.packs.iter().find(|p| !packs.contains(p)) {
-        return Err(Error(format!(
-            "--pack {p}: not a configured pack with gates"
-        )));
-    }
-    if let Some(id) = filter
-        .gate
-        .as_ref()
-        .filter(|id| !gates.iter().any(|g| g.id == **id))
-    {
-        return Err(Error(format!("--gate {id}: no such gate")));
-    }
-    if let Some(leg) = filter
-        .leg
-        .as_ref()
-        .filter(|l| !gates.iter().any(|g| g.leg == **l))
-    {
-        return Err(Error(format!("--leg {leg}: no gate runs in it")));
-    }
-    Ok(())
+    let mut packs = filter.packs.iter();
+    let absent = packs.find(|p| !gates.iter().any(|g| g.id.pack == **p));
+    refuse(absent, |p| {
+        format!("--pack {p}: not a configured pack with gates")
+    })?;
+    let gate = filter.gate.as_ref().filter(|id| !has(gates, id));
+    refuse(gate, |id| format!("--gate {id}: no such gate"))?;
+    let leg = filter.leg.as_ref();
+    let leg = leg.filter(|l| !gates.iter().any(|g| g.leg == **l));
+    refuse(leg, |leg| format!("--leg {leg}: no gate runs in it"))
 }
 
 /// # Errors
@@ -249,7 +232,7 @@ pub fn plan(
         legs.entry(gate.leg.clone()).or_default().push(gate);
     }
     let ignore = config.scope.as_ref().map(|s| s.ignore.clone());
-    let outside = |f: &str| !ignore.iter().flatten().any(|g| g.matches(f));
+    let outside = |f: &str| !any(ignore.as_deref().unwrap_or_default(), f);
     let affected = (ignore.as_ref()).map(|_| scope::affected(graph, &filter.trigger, outside));
     let cx = Scoped {
         hosts,
@@ -263,12 +246,10 @@ pub fn plan(
         jobs.extend(leg_jobs(config, &leg, gates, &cx)?);
     }
     if let Some(shard) = filter.shard {
-        if let Some(job) = jobs.iter().find(|j| j.shard.of != shard.of) {
-            return Err(Error(format!(
-                "--shard {shard}: leg {} splits into {} here",
-                job.leg, job.shard.of
-            )));
-        }
+        refuse(jobs.iter().find(|j| j.shard.of != shard.of), |job| {
+            let (leg, of) = (&job.leg, job.shard.of);
+            format!("--shard {shard}: leg {leg} splits into {of} here")
+        })?;
         jobs.retain(|j| j.shard == shard);
     }
     jobs.sort_by_key(|j| j.after.is_some());

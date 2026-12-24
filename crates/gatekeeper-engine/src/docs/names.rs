@@ -11,26 +11,21 @@ pub(crate) struct Sets<'a>(Vec<(&'a SetName, &'a [Prefix], BTreeSet<String>)>);
 fn list(root: &Path, source: &Source, listed: &[Glob]) -> Result<(Option<String>, Vec<String>)> {
     match source {
         Source::File(f) => {
-            let mut bad = vec![];
-            if !any(listed, f) {
-                bad.push(format!("names: `{f}` is not listed as generated"));
-            }
-            match std::fs::read_to_string(root.join(f)) {
-                Ok(t) => Ok((Some(t), bad)),
-                Err(e) => Ok((None, vec![format!("names: `{f}`: {e}")])),
-            }
+            let unlisted = !any(listed, f);
+            let bad = unlisted.then(|| format!("names: `{f}` is not listed as generated"));
+            Ok(match std::fs::read_to_string(root.join(f)) {
+                Ok(t) => (Some(t), bad.into_iter().collect()),
+                Err(e) => (None, vec![format!("names: `{f}`: {e}")]),
+            })
         }
         Source::Run(cmd) => {
-            let out = runner::capture("sh", &["-c", cmd], root)?;
+            let out = runner::sh(cmd, root)?;
             if out.status.success() {
-                return Ok((
-                    Some(String::from_utf8_lossy(&out.stdout).into_owned()),
-                    vec![],
-                ));
+                return Ok((Some(runner::stdout(&out)), vec![]));
             }
             let code = out.status.code().unwrap_or(-1);
-            let err = String::from_utf8_lossy(&out.stderr);
-            let end = err.trim().lines().last().unwrap_or_default().to_owned();
+            let err = runner::stderr(&out);
+            let end = runner::last_line(&err).unwrap_or_default();
             Ok((None, vec![format!("names: `{cmd}` exited {code}: {end}")]))
         }
     }

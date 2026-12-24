@@ -38,28 +38,20 @@ pub fn affected(graph: &Graph, trigger: &Trigger, widens: impl Fn(&str) -> bool)
 
 /// # Errors
 pub fn changed(root: &Path, base: &str) -> Result<BTreeSet<Change>> {
-    let diff = runner::ok(
-        "git",
-        &["diff", "--name-status", "--no-renames", base],
-        root,
-    )?;
-    let new = runner::ok("git", &["ls-files", "--others", "--exclude-standard"], root)?;
-    let diffed = diff
-        .lines()
-        .filter_map(|l| l.split_once('\t'))
-        .map(|(status, path)| {
-            let kind = match status {
-                "A" => ChangeKind::Added,
-                "D" => ChangeKind::Deleted,
-                _ => ChangeKind::Modified,
-            };
-            (path, kind)
-        });
-    let added = new.lines().map(|path| (path, ChangeKind::Added));
-    let changes = diffed.chain(added).map(|(path, kind)| Change {
-        path: path.to_owned(),
-        kind,
+    let diff = runner::changes(root, &[base])?;
+    let new = runner::listed(root, &["--others", "--exclude-standard"])?;
+    let diffed = diff.into_iter().map(|(status, path)| {
+        let kind = match &*status {
+            "A" => ChangeKind::Added,
+            "D" => ChangeKind::Deleted,
+            _ => ChangeKind::Modified,
+        };
+        (path, kind)
     });
+    let added = new.into_iter().map(|path| (path, ChangeKind::Added));
+    let changes = diffed
+        .chain(added)
+        .map(|(path, kind)| Change { path, kind });
     Ok(changes.collect())
 }
 
@@ -76,15 +68,14 @@ pub fn added_by(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Strin
         "--",
         dir,
     ];
-    let log = runner::ok("git", &args, root)?;
+    let log = runner::git(root, &args)?;
     let mut out = Vec::new();
     for commit in log.split('\x1e').skip(1) {
-        let mut parts = commit.splitn(3, '\x1f');
-        let (sha, body, files) = (parts.next(), parts.next(), parts.next());
-        let (Some(sha), Some(body)) = (sha, body) else {
+        let parts: Vec<&str> = commit.splitn(3, '\x1f').collect();
+        let [sha, body, files] = parts[..] else {
             continue;
         };
-        for file in files.unwrap_or_default().lines().filter(|l| !l.is_empty()) {
+        for file in files.lines().filter(|l| !l.is_empty()) {
             out.push((file.to_owned(), sha.to_owned(), body.to_owned()));
         }
     }

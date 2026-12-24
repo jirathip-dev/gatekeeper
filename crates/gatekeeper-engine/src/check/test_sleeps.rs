@@ -1,6 +1,6 @@
 use crate::health::count;
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, packs, runner};
+use crate::{Result, arch, fs, packs, runner};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -31,28 +31,18 @@ fn file_hits(path: &str, text: &str, side: count::Side, hits: &[String]) -> Vec<
 
 /// Sleeps and wall-clock reads in test lines, by the patterns in the core pack's `test-sleeps.toml`; `[tests] soak` files are exempt.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    let patterns: Patterns =
-        toml::from_str(packs::text("core/files/test-sleeps.toml").unwrap_or_default())
-            .map_err(|e| Error(format!("test-sleeps patterns: {e}")))?;
-    let files = runner::ok("git", &["ls-files", "-z"], cx.root)?;
+    let patterns: Patterns = packs::data("core/files/test-sleeps.toml", "test-sleeps patterns")?;
     let mut out = Vec::new();
-    for path in files
-        .split('\0')
-        .filter(|p| !cx.config.tests.soak.iter().any(|g| g.matches(p)))
-    {
+    for path in runner::listed(cx.root, &[])? {
         let ext = path.rsplit_once('.').map_or("", |(_, x)| x);
-        let Some(lang) = patterns
-            .lang
-            .iter()
-            .find(|l| l.ext.iter().any(|e| e == ext))
-        else {
-            continue;
-        };
-        let Some(side) = count::side(path, &cx.config.tests) else {
-            continue;
-        };
-        let text = std::fs::read_to_string(cx.root.join(path)).unwrap_or_default();
-        out.extend(file_hits(path, &text, side, &lang.hits));
+        let mut langs = patterns.lang.iter();
+        if !arch::any(&cx.config.tests.soak, &path)
+            && let Some(lang) = langs.find(|l| l.ext.iter().any(|e| e == ext))
+            && let Some(side) = count::side(&path, &cx.config.tests)
+        {
+            let text = fs::text(&cx.root.join(&path));
+            out.extend(file_hits(&path, &text, side, &lang.hits));
+        }
     }
     Ok(out)
 }

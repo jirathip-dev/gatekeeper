@@ -1,10 +1,8 @@
-use crate::{Error, Result, fetch, runner};
+use crate::{Error, Result, fetch, fs, runner};
 use gatekeeper_model::{Config, Pin};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "jirathip-dev/gatekeeper";
@@ -36,24 +34,11 @@ pub(crate) fn is_commit(s: &str) -> bool {
 }
 
 pub(crate) fn workflow_files(root: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<_> = fs::read_dir(root.join(".github/workflows"))
-        .into_iter()
-        .flatten()
-        .filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.is_file())
-        .collect();
-    files.sort();
-    files
-}
-
-fn fetch(url: &str, to: &Path) -> Result<()> {
-    let dest = to.to_string_lossy();
-    runner::ok("curl", &["-sSfL", "-o", &dest, url], Path::new(".")).map(drop)
+    fs::files(&root.join(".github/workflows"))
 }
 
 fn signed_commit(dir: &Path, tag: &str) -> Result<String> {
-    let sig = dir.join("SHA256SUMS.minisig");
-    let text = fs::read_to_string(&sig).map_err(|e| Error::at(&sig, e))?;
+    let text = fs::read(&dir.join("SHA256SUMS.minisig"))?;
     let comment = text
         .lines()
         .find_map(|l| l.strip_prefix("trusted comment: "))
@@ -88,21 +73,16 @@ fn verified(
 ) -> Result<std::result::Result<Verified, Error>> {
     let tag = format!("v{version}");
     let dir = scratch.join(&tag);
-    if dir.exists() {
-        fs::remove_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
-    }
-    fs::create_dir_all(&dir).map_err(|e| Error::at(&dir, e))?;
-    let base = format!("{DOWNLOADS}/{tag}");
-    for name in ["SHA256SUMS", "SHA256SUMS.minisig"] {
-        fetch(&format!("{base}/{name}"), &dir.join(name))?;
-    }
-    let list = fs::read_to_string(dir.join("SHA256SUMS")).map_err(|e| Error::at(&dir, e))?;
+    fs::fresh(&dir)?;
+    let get = |name: &str| fetch::curl(&format!("{DOWNLOADS}/{tag}/{name}"), &dir.join(name));
+    get("SHA256SUMS")?;
+    get("SHA256SUMS.minisig")?;
+    let list = fs::read(&dir.join("SHA256SUMS"))?;
     let mut sums = BTreeMap::new();
     for line in list.lines() {
         let (sum, asset) = line.split_once("  ").unwrap_or((line, ""));
-        let path = dir.join(asset);
         if asset == "run" {
-            fetch(&format!("{base}/{asset}"), &path)?;
+            get(asset)?;
             continue;
         }
         let Some(target) = asset.strip_prefix("gatekeeper-") else {
@@ -110,9 +90,8 @@ fn verified(
                 "{tag}: SHA256SUMS line `{line}` names no gatekeeper asset"
             ))));
         };
-        fetch(&format!("{base}/{asset}"), &path)?;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
-            .map_err(|e| Error::at(&path, e))?;
+        get(asset)?;
+        fs::executable(&dir.join(asset))?;
         sums.insert(target.to_owned(), sum.to_owned());
     }
     if !dir.join("run").is_file() {
@@ -127,7 +106,7 @@ fn verified(
     let mut keys = Vec::new();
     for (name, key) in KEYS {
         let path = scratch.join(name);
-        fs::write(&path, key).map_err(|e| Error::at(&path, e))?;
+        fs::write(&path, key)?;
         keys.push(path.to_string_lossy().into_owned());
     }
     let dir_s = dir.to_string_lossy();
@@ -145,16 +124,12 @@ type Refused = Vec<([u32; 3], Error)>;
 
 fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified, Refused)> {
     let list = scratch.join("releases.json");
-    fetch(RELEASES, &list)?;
-    let text = fs::read_to_string(&list).map_err(|e| Error::at(&list, e))?;
+    fetch::curl(RELEASES, &list)?;
     let releases: Vec<Release> =
-        serde_json::from_str(&text).map_err(|e| Error(format!("{RELEASES}: {e}")))?;
-    let mut signed: Vec<_> = releases
-        .iter()
-        .filter(|r| !r.draft && !r.prerelease)
-        .filter_map(|r| r.tag_name.strip_prefix('v'))
-        .filter_map(|v| Some((semver(v)?, v)))
-        .collect();
+        serde_json::from_str(&fs::read(&list)?).map_err(|e| Error(format!("{RELEASES}: {e}")))?;
+    let signed = releases.iter().filter(|r| !r.draft && !r.prerelease);
+    let signed = signed.filter_map(|r| r.tag_name.strip_prefix('v'));
+    let mut signed: Vec<_> = signed.filter_map(|v| Some((semver(v)?, v))).collect();
     signed.sort_unstable();
     signed.dedup();
     let mut refused = Vec::new();
@@ -166,23 +141,21 @@ fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified, Refused)>
     }
     Err(Error(format!(
         "no signed release verifies: {}",
-        joined(refused.iter())
+        joined(&refused)
     )))
 }
 
-fn joined<'a>(refused: impl Iterator<Item = &'a ([u32; 3], Error)>) -> String {
-    refused
-        .map(|(_, e)| e.0.as_str())
-        .collect::<Vec<_>>()
-        .join("; ")
+fn joined(refused: &[([u32; 3], Error)]) -> String {
+    let each: Vec<&str> = refused.iter().map(|(_, e)| e.0.as_str()).collect();
+    each.join("; ")
 }
 
 fn write(root: &Path, rel: &str, new: &str, what: &str) -> Result<String> {
     let path = root.join(rel);
-    if fs::read_to_string(&path).ok().as_deref() == Some(new) {
+    if fs::read(&path).ok().as_deref() == Some(new) {
         return Ok(format!("{rel}: unchanged"));
     }
-    fs::write(&path, new).map_err(|e| Error::at(&path, e))?;
+    fs::write(&path, new)?;
     Ok(format!("{rel}: {what}"))
 }
 
@@ -210,7 +183,7 @@ fn pin_table(text: &str, version: &str, sums: &BTreeMap<String, String>) -> Resu
 
 fn workflows(root: &Path, sha: &str, version: &str, said: &mut Vec<String>) -> Result<()> {
     for path in workflow_files(root) {
-        let text = fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?;
+        let text = fs::read(&path)?;
         let (mut calls, mut new) = (0, String::new());
         for line in text.lines() {
             let head = call(line).map(|(head, _, _)| head);
@@ -230,9 +203,8 @@ fn workflows(root: &Path, sha: &str, version: &str, said: &mut Vec<String>) -> R
 }
 
 fn setup(root: &Path, scratch: &Path, cache: &Path) -> Result<(String, Config, PathBuf)> {
-    fs::create_dir_all(scratch).map_err(|e| Error::at(scratch, e))?;
-    let config = root.join(CONFIG);
-    let text = fs::read_to_string(&config).map_err(|e| Error::at(&config, e))?;
+    fs::dir(scratch)?;
+    let text = fs::read(&root.join(CONFIG))?;
     let own: Config = toml::from_str(&text).map_err(|e| Error(format!("{CONFIG}: {e}")))?;
     let tools = crate::config::tools(&own, root);
     let farrier =
@@ -246,24 +218,20 @@ pub fn outdated(root: &Path, scratch: &Path, cache: &Path) -> Result<Option<Stri
     let Pin::Release(pin) = own.pin else {
         return Err(Error(format!("{CONFIG}: `pin` is not a release")));
     };
-    let old = semver(&pin.version).ok_or_else(|| {
-        Error(format!(
-            "[pin] version `{}` is not MAJOR.MINOR.PATCH",
-            pin.version
-        ))
-    })?;
-    let (new, _, refused) = latest(scratch, &farrier)?;
+    let pinned = &pin.version;
+    let old = semver(pinned)
+        .ok_or_else(|| Error(format!("[pin] version `{pinned}` is not MAJOR.MINOR.PATCH")))?;
+    let (new, _, mut refused) = latest(scratch, &farrier)?;
     if semver(&new) > Some(old) {
-        return Ok(Some(format!("pinned {}, latest {new}", pin.version)));
+        return Ok(Some(format!("pinned {pinned}, latest {new}")));
     }
-    let newer: Vec<_> = refused.iter().filter(|(v, _)| *v > old).collect();
-    if newer.is_empty() {
+    refused.retain(|(v, _)| *v > old);
+    if refused.is_empty() {
         return Ok(None);
     }
     Err(Error(format!(
-        "pinned {}, a newer release does not verify, pin it by hand once it is checked: {}",
-        pin.version,
-        joined(newer.into_iter())
+        "pinned {pinned}, a newer release does not verify, pin it by hand once it is checked: {}",
+        joined(&refused)
     )))
 }
 
@@ -280,20 +248,14 @@ pub fn pin(root: &Path, version: &str, scratch: &Path, cache: &Path) -> Result<V
         (version.to_owned(), verified(version, scratch, &farrier)??)
     };
     let version = version.as_str();
-    let wrapper = scratch.join(format!("v{version}/run"));
-    let wrapper = fs::read_to_string(&wrapper).map_err(|e| Error::at(&wrapper, e))?;
+    let wrapper = fs::read(&scratch.join(format!("v{version}/run")))?;
     let table = pin_table(&text, version, &sums)?;
     let mut said = vec![format!("release v{version}: signature ok, commit {sha}")];
     let what = format!("v{version} ({} checksums)", sums.len());
     said.push(write(root, CONFIG, &table, &what)?);
     workflows(root, &sha, version, &mut said)?;
-    said.push(write(
-        root,
-        WRAPPER,
-        &wrapper,
-        &format!("the wrapper of v{version}"),
-    )?);
-    let run = root.join(WRAPPER);
-    fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).map_err(|e| Error::at(&run, e))?;
+    let what = format!("the wrapper of v{version}");
+    said.push(write(root, WRAPPER, &wrapper, &what)?);
+    fs::executable(&root.join(WRAPPER))?;
     Ok(said)
 }

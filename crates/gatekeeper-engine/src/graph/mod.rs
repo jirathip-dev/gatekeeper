@@ -1,11 +1,13 @@
 pub(crate) mod cargo;
-mod pnpm;
+pub(crate) mod pnpm;
 mod swiftpm;
 
-use crate::{Error, Result};
+use crate::arch::any;
+use crate::{Result, fs};
 use gatekeeper_model::{Glob, Graph, GraphKind};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::fs::DirEntry;
 use std::path::Path;
 
 const SKIPPED: [&str; 2] = ["node_modules", "target"];
@@ -16,55 +18,50 @@ pub(crate) struct Named {
     needs: BTreeSet<String>,
 }
 
-fn by_name(found: &[Named]) -> Vec<(String, BTreeSet<String>)> {
-    let roots: BTreeMap<&str, &str> = found
-        .iter()
-        .map(|n| (n.name.as_str(), n.root.as_str()))
-        .collect();
-    found
-        .iter()
-        .map(|n| {
-            let needs = n.needs.iter().filter_map(|d| roots.get(d.as_str()));
-            let needs = needs.filter(|r| **r != n.root).map(|r| (*r).to_owned());
-            (n.root.clone(), needs.collect())
-        })
-        .collect()
-}
-
-fn walk(root: &Path, rel: &str, manifest: &str, out: &mut Vec<String>) -> Result<()> {
-    let dir = root.join(rel);
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Ok(());
-    };
-    for entry in entries {
-        let entry = entry.map_err(|e| Error::at(&dir, e))?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let is_dir = entry.file_type().map_err(|e| Error::at(&dir, e))?.is_dir();
-        if !is_dir || name.starts_with('.') || SKIPPED.contains(&name.as_str()) {
-            continue;
+impl Named {
+    fn of(name: &str, root: &str, manifest: &Value, kinds: &[&str]) -> Named {
+        let tables = kinds.iter().filter_map(|k| manifest.get(*k)?.as_object());
+        let needs = tables.flatten().map(|(key, dep)| {
+            let renamed = dep.get("package").and_then(Value::as_str);
+            renamed.unwrap_or(key).to_owned()
+        });
+        Named {
+            name: name.to_owned(),
+            root: root.to_owned(),
+            needs: needs.collect(),
         }
-        let path = if rel.is_empty() {
-            name
-        } else {
-            format!("{rel}/{name}")
-        };
-        if entry.path().join(manifest).is_file() {
-            out.push(path.clone());
-        }
-        walk(root, &path, manifest, out)?;
     }
-    Ok(())
 }
 
-fn members(root: &Path, globs: &[Glob], except: &[Glob], manifest: &str) -> Result<Vec<String>> {
+fn by_name(found: &[Named]) -> Vec<(String, BTreeSet<String>)> {
+    let roots: BTreeMap<&str, &String> = found.iter().map(|n| (n.name.as_str(), &n.root)).collect();
+    let needs = |n: &Named| {
+        let needs = n.needs.iter().filter_map(|d| roots.get(d.as_str()));
+        let needs = needs.filter(|r| **r != &n.root);
+        needs.map(|r| (*r).clone()).collect()
+    };
+    found.iter().map(|n| (n.root.clone(), needs(n))).collect()
+}
+
+fn members(root: &Path, globs: &[Glob], except: &[Glob], manifest: &str) -> Vec<String> {
+    let keep = |e: &DirEntry, _: &str| {
+        let name = e.file_name();
+        let hidden = name.to_string_lossy().starts_with('.') || SKIPPED.iter().any(|s| name == *s);
+        name == manifest || fs::is_dir(e) && !hidden
+    };
     let mut found = BTreeSet::new();
     for glob in globs {
-        let mut dirs = Vec::new();
-        walk(root, &glob.dir(), manifest, &mut dirs)?;
-        let kept = dirs.into_iter().filter(|d| glob.matches(d));
-        found.extend(kept.filter(|d| !except.iter().any(|g| g.matches(d))));
+        let top = glob.dir();
+        for path in fs::walk(root, &top, &keep) {
+            let Some((dir, _)) = path.rsplit_once('/') else {
+                continue;
+            };
+            if dir != top && glob.matches(dir) && !any(except, dir) {
+                found.insert(dir.to_owned());
+            }
+        }
     }
-    Ok(found.into_iter().collect())
+    found.into_iter().collect()
 }
 
 /// # Errors

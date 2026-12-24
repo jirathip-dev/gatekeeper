@@ -55,11 +55,13 @@ impl Args {
     }
 
     pub fn value(&self, flag: &str) -> Option<&str> {
-        self.values
-            .iter()
-            .rev()
-            .find(|(f, _)| f == flag)
-            .map(|(_, v)| v.as_str())
+        let last = self.values.iter().rev().find(|(f, _)| f == flag);
+        last.map(|(_, v)| v.as_str())
+    }
+
+    pub fn need(&self, verb: &str, flag: &str, value: &str) -> Result<&str, Error> {
+        self.value(flag)
+            .ok_or_else(|| Error(format!("{verb} needs {flag}{value}")))
     }
 
     pub fn values<'a>(&'a self, flag: &'a str) -> impl Iterator<Item = &'a str> {
@@ -79,18 +81,13 @@ impl Args {
             .flat_map(str::split_whitespace)
             .map(|p| PackId::parse(p).ok_or_else(|| Error(format!("--pack {p}: no such pack"))))
             .collect::<Result<_, _>>()?;
-        let gate = self
-            .value("--gate")
-            .map(|g| GateId::try_from(g.to_owned()).map_err(Error))
-            .transpose()?;
-        let shard = self
-            .value("--shard")
-            .map(|s| Shard::try_from(s.to_owned()).map_err(Error))
-            .transpose()?;
+        let own = |flag: &str| self.value(flag).map(str::to_owned);
+        let gate = own("--gate").map(GateId::try_from).transpose()?;
+        let shard = own("--shard").map(Shard::try_from).transpose()?;
         Ok(Filter {
             packs,
             gate,
-            leg: self.value("--leg").map(str::to_owned),
+            leg: own("--leg"),
             shard,
             trigger: Trigger::default(),
             when: if self.has("--nightly") {

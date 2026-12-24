@@ -1,7 +1,6 @@
-use crate::config::read_toml;
 use crate::ratchet::reports;
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, graph, runner};
+use crate::{Result, arch, fs, graph, runner};
 use gatekeeper_model::Glob;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -13,23 +12,13 @@ pub(crate) fn workspace(cx: &Cx) -> (PathBuf, String) {
     (cx.root.join(dir), dir.to_string_lossy().into_owned())
 }
 
-pub(crate) fn at(prefix: &str, rel: &str) -> String {
-    if prefix.is_empty() {
-        rel.to_owned()
-    } else {
-        format!("{prefix}/{rel}")
-    }
-}
-
 fn ignored(dir: &Path, member: &str, excused: &[Glob]) -> Result<Vec<String>> {
-    let manifest = at(if member == "." { "" } else { member }, "Cargo.toml");
-    let table = read_toml(&dir.join(&manifest))?;
-    let lists = ["package", "workspace"].into_iter().filter_map(|k| {
-        let machete = table.get(k)?.get("metadata")?.get("cargo-machete")?;
-        machete.get("ignored")?.as_array()
-    });
-    let names = lists.flatten().filter_map(toml::Value::as_str);
-    let names = names.filter(|n| !excused.iter().any(|g| g.matches(n)));
+    let manifest = fs::join(if member == "." { "" } else { member }, "Cargo.toml");
+    let table = fs::toml(&dir.join(&manifest))?;
+    let lists = ["package", "workspace"].iter();
+    let lists = lists.map(|k| table.pointer(&format!("/{k}/metadata/cargo-machete/ignored")));
+    let names = lists.flat_map(fs::strings);
+    let names = names.filter(|n| !arch::any(excused, n));
     Ok(names
         .map(|n| format!("{manifest}: ignored for cargo-machete: {n}"))
         .collect())
@@ -50,21 +39,14 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let mut args = vec!["--with-metadata"];
     args.extend(dirs);
     let out = runner::capture(&bin.to_string_lossy(), &args, &dir)?;
-    let mut found = reports::machete(&String::from_utf8_lossy(&out.stdout));
+    let mut found = reports::machete(&runner::stdout(&out));
     if out.status.code() != Some(0) && (found.is_empty() || out.status.code() != Some(1)) {
-        return Err(Error(format!(
-            "cargo-machete exited {}: {}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
+        return Err(runner::failed("cargo-machete", &out));
     }
-    let mut members: BTreeSet<String> = graph::cargo::read(&dir)?
-        .into_iter()
-        .map(|m| m.root)
-        .collect();
-    members.insert(".".into());
+    let members = graph::cargo::read(&dir)?.into_iter().map(|m| m.root);
+    let members: BTreeSet<String> = members.chain([".".into()]).collect();
     for m in &members {
         found.extend(ignored(&dir, m, &cx.config.rust.machete_ignored.0)?);
     }
-    Ok(found.into_iter().map(|f| at(&prefix, &f)).collect())
+    Ok(found.into_iter().map(|f| fs::join(&prefix, &f)).collect())
 }

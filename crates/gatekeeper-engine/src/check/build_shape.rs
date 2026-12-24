@@ -1,61 +1,46 @@
-use super::machete::{at, workspace};
+use super::machete::workspace;
 use crate::baseline::Written;
-use crate::config::read_toml;
 use crate::ratchet::{folder, judge};
 use crate::run::CheckCx as Cx;
-use crate::{Result, graph};
+use crate::{Result, arch, fs, graph};
 use gatekeeper_model::{CountName, Counted};
+use serde_json::Value;
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
-use toml::{Table, Value};
 
-const GATE: &str = "rust/build-shape";
 const HARNESS: &str = "set autotests = false in its [package] and group the tests into one harness, tests/<name>/main.rs with a module each and one [[test]] target";
 
 fn auto_tests(dir: &Path) -> impl Iterator<Item = String> {
-    let entries = fs::read_dir(dir.join("tests"))
-        .into_iter()
-        .flatten()
-        .flatten();
-    entries.filter_map(|e| {
+    let entries = std::fs::read_dir(dir.join("tests")).into_iter().flatten();
+    entries.flatten().filter_map(|e| {
         let path = e.path();
-        let named = if path.is_dir() {
-            path.join("main.rs").is_file().then(|| e.file_name())
+        let test = if path.is_dir() {
+            path.join("main.rs").is_file()
         } else {
-            let rs = path.extension().is_some_and(|x| x == "rs");
-            rs.then(|| path.file_stem().unwrap_or_default().to_owned())
+            fs::has_ext(&path, "rs")
         };
-        named.map(|n| n.to_string_lossy().into_owned())
+        let stem = path.file_stem()?.to_string_lossy().into_owned();
+        test.then_some(stem)
     })
 }
 
-pub(crate) fn targets(dir: &Path, manifest: &Table) -> BTreeSet<String> {
-    let auto = manifest.get("package").and_then(|p| p.get("autotests"));
-    let mut names: BTreeSet<String> = if auto.and_then(Value::as_bool).unwrap_or(true) {
-        auto_tests(dir).collect()
-    } else {
-        BTreeSet::new()
-    };
+pub(crate) fn targets(dir: &Path, manifest: &Value) -> BTreeSet<String> {
+    let auto = manifest.pointer("/package/autotests");
+    let auto = auto.and_then(Value::as_bool).unwrap_or(true);
+    let auto = auto.then(|| auto_tests(dir)).into_iter().flatten();
     let listed = manifest.get("test").and_then(Value::as_array);
     let listed = listed.into_iter().flatten().filter_map(|t| t.get("name"));
-    names.extend(listed.filter_map(Value::as_str).map(str::to_owned));
-    names
+    auto.chain(listed.filter_map(Value::as_str).map(str::to_owned))
+        .collect()
 }
 
-fn lto(manifest: &Table, prefix: &str) -> Vec<String> {
-    let profiles = manifest.get("profile");
+fn lto(manifest: &Value, at: &str) -> Vec<String> {
     let each = ["dev", "test"].into_iter().filter_map(|p| {
-        let value = profiles?.get(p)?.get("lto")?;
-        let on = match value {
-            Value::Boolean(b) => *b,
-            Value::String(s) => s != "off",
-            _ => false,
-        };
+        let value = manifest.pointer(&format!("/profile/{p}/lto"))?;
+        let on = value.as_bool() == Some(true) || value.as_str().is_some_and(|s| s != "off");
         on.then(|| {
             format!(
-                "{}: [profile.{p}] lto = {value}: dev and test builds link without LTO; drop the key",
-                at(prefix, "Cargo.toml")
+                "{at}: [profile.{p}] lto = {value}: dev and test builds link without LTO; drop the key"
             )
         })
     });
@@ -64,51 +49,35 @@ fn lto(manifest: &Table, prefix: &str) -> Vec<String> {
 
 fn debug_off(value: &Value, line_tables: bool) -> bool {
     match value {
-        Value::Boolean(b) => !b,
-        Value::Integer(n) => *n == 0,
+        Value::Bool(b) => !b,
+        Value::Number(n) => n.as_i64() == Some(0),
         Value::String(s) => s == "none" || (line_tables && s == "line-tables-only"),
         _ => false,
     }
 }
 
-fn debug(manifest: &Table, prefix: &str) -> Vec<String> {
-    let profile = |p: &str| manifest.get("profile")?.get(p);
-    let dev = profile("dev");
-    let deps = dev.and_then(|d| d.get("package")?.get("*"));
+fn debug(manifest: &Value, at: &str) -> Vec<String> {
+    let dev = "set debug = \"line-tables-only\"";
     let rules = [
+        ("dev", "/dev", true, true, dev),
         (
-            "[profile.dev]",
-            dev,
-            true,
-            true,
-            "set debug = \"line-tables-only\"",
-        ),
-        (
-            "[profile.dev.package.\"*\"]",
-            deps,
+            "dev.package.\"*\"",
+            "/dev/package/*",
             false,
             true,
             "set debug = false",
         ),
-        (
-            "[profile.test]",
-            profile("test"),
-            true,
-            false,
-            "drop the key",
-        ),
+        ("test", "/test", true, false, "drop the key"),
     ];
-    let each = rules.into_iter().filter_map(|(table, t, lines, needed, fix)| {
-        let found = t.and_then(|t| t.get("debug"));
-        let found = match found {
+    let each = rules.into_iter().filter_map(|(table, key, lines, needed, fix)| {
+        let found = match manifest.pointer(&format!("/profile{key}/debug")) {
             Some(v) if debug_off(v, lines) => return None,
             None if !needed => return None,
             Some(v) => v.to_string(),
             None => "unset".to_owned(),
         };
         Some(format!(
-            "{}: {table} debug = {found}: dev and test builds keep line tables only and no dependency debug info; {fix}",
-            at(prefix, "Cargo.toml")
+            "{at}: [profile.{table}] debug = {found}: dev and test builds keep line tables only and no dependency debug info; {fix}"
         ))
     });
     each.collect()
@@ -116,16 +85,19 @@ fn debug(manifest: &Table, prefix: &str) -> Vec<String> {
 
 pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
     let (dir, prefix) = workspace(cx);
-    let manifest = read_toml(&dir.join("Cargo.toml"))?;
-    let mut out = lto(&manifest, &prefix);
+    let (manifest, at) = (
+        fs::toml(&dir.join("Cargo.toml"))?,
+        fs::join(&prefix, "Cargo.toml"),
+    );
+    let mut out = lto(&manifest, &at);
     if cx.config.rust.full_dev_debug.is_none() {
-        out.extend(debug(&manifest, &prefix));
+        out.extend(debug(&manifest, &at));
     }
     let mut counts = Vec::new();
     for m in graph::cargo::read(&dir)? {
         let root = dir.join(&m.root);
-        let all = targets(&root, &read_toml(&root.join("Cargo.toml"))?);
-        let own = |t: &&String| cx.config.rust.own_process.0.iter().any(|g| g.matches(t));
+        let all = targets(&root, &fs::toml(&root.join("Cargo.toml"))?);
+        let own = |t: &&String| arch::any(&cx.config.rust.own_process.0, t);
         let n = all.iter().filter(|t| !own(t)).count();
         let name = CountName::build_shape(&m.name);
         if n > 1 || cx.root.join(name.dir()).is_dir() {
@@ -134,7 +106,7 @@ pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
                 n: u32::try_from(n).unwrap_or(u32::MAX),
                 step: 1,
                 unit: "integration-test binaries",
-                gate: GATE,
+                gate: "rust/build-shape",
             });
         }
     }
@@ -146,26 +118,22 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let (counts, mut out) = measure(cx)?;
     let mut notes = Vec::new();
     for c in &counts {
-        let files = folder::read::<u32>(cx.root, &c.name.dir())?;
-        let lowest = folder::lowest(&files).map(|(_, n)| *n);
+        let (lowest, ceiling) = folder::top(cx.root, c)?;
         let found = match lowest {
             None => vec![format!("{}: {} {}, over 1", c.name, c.n, c.unit)],
             Some(_) => judge::ceiling(c, lowest),
         };
-        let hint = (c.n > 4).then_some(HARNESS);
-        let ceiling = lowest.map_or_else(|| "none".to_owned(), |n| n.to_string());
-        let note = format!("{} {} / ceiling {ceiling}", c.name, c.n);
-        match hint {
-            Some(h) if found.is_empty() => notes.push(format!("{note}: {h}")),
-            _ => notes.push(note),
-        }
-        out.extend(found.into_iter().map(|f| match hint {
-            Some(h) => format!("{f}: {h}"),
-            None => f,
-        }));
+        let hint = if c.n > 4 {
+            format!(": {HARNESS}")
+        } else {
+            String::new()
+        };
+        let shown = if found.is_empty() { &*hint } else { "" };
+        notes.push(format!("{} {} / {ceiling}{shown}", c.name, c.n));
+        out.extend(found.into_iter().map(|f| f + &hint));
     }
     if !notes.is_empty() {
-        cx.note.set(notes.join(", ")).ok();
+        cx.say(notes.join(", "));
     }
     Ok(out)
 }
@@ -174,5 +142,5 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
 pub fn baseline(cx: &Cx) -> Result<Written> {
     let (counts, _) = measure(cx)?;
     let none = "no crate has more than one integration-test binary: nothing is counted";
-    folder::ceilings(cx.root, cx.facts.today, counts, none)
+    folder::ceilings(cx.root, cx.facts.today, &counts, none)
 }

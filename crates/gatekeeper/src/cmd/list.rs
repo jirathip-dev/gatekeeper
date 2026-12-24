@@ -1,11 +1,11 @@
 use crate::cli::{self, Args, say};
 use gatekeeper_engine::cache::key::{self, Keyed};
 use gatekeeper_engine::cache::{self, Ident, inputs};
-use gatekeeper_engine::{Error, config, plan};
+use gatekeeper_engine::{Result, config, plan};
 use gatekeeper_model::{Decision, Host, Plan};
 use std::process::ExitCode;
 
-fn planned(args: &Args) -> Result<(Plan, Vec<String>), Error> {
+fn planned(args: &Args) -> Result<(Plan, Vec<String>)> {
     let root = cli::root()?;
     let config = config::load(&root)?;
     let plan = plan::repo(&config, &root, &|_| Host::Lane, &args.filter()?)?;
@@ -50,23 +50,12 @@ fn planned(args: &Args) -> Result<(Plan, Vec<String>), Error> {
 }
 
 /// `list [--json]`: the planned gates with their budgets, and with `[cache]` each one's key or why it has none.
-pub fn run(args: &[String]) -> ExitCode {
-    let plan = match Args::parse(args, &["--pack", "--gate"], &["--json"]).and_then(|a| {
-        let json = a.has("--json");
-        planned(&a).map(|p| (p, json))
-    }) {
-        Ok(ok) => ok,
-        Err(e) => return cli::usage_error(&e),
-    };
-    let ((plan, keys), json) = plan;
-    if json {
-        return match serde_json::to_string_pretty(&plan) {
-            Ok(text) => {
-                say(&text);
-                ExitCode::SUCCESS
-            }
-            Err(e) => cli::usage_error(&e),
-        };
+pub fn run(args: &[String]) -> Result<ExitCode> {
+    let args = Args::parse(args, &["--pack", "--gate"], &["--json"])?;
+    let (plan, keys) = planned(&args)?;
+    if args.has("--json") {
+        say(&serde_json::to_string_pretty(&plan)?);
+        return Ok(ExitCode::SUCCESS);
     }
     let mut keys = keys.into_iter();
     for p in plan.jobs.iter().flat_map(|j| &j.gates) {
@@ -82,5 +71,5 @@ pub fn run(args: &[String]) -> ExitCode {
             p.gate.id, p.gate.budget.0, p.gate.about
         ));
     }
-    ExitCode::SUCCESS
+    Ok(ExitCode::SUCCESS)
 }

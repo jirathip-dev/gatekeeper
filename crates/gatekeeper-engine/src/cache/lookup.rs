@@ -17,17 +17,14 @@ fn judge(
     res: &Results,
 ) -> Option<Refusal> {
     let max_age = u64::from(res.config.max_age_days.get()) * 86_400;
-    [
-        (record.parts != *parts, Refusal::PartsDiffer),
-        (record.key != *key, Refusal::KeyMismatch),
-        (record.proof.tier != tier, Refusal::WrongTier),
-        (
-            res.now.saturating_sub(record.proof.at) > max_age,
-            Refusal::Expired,
-        ),
-    ]
-    .into_iter()
-    .find_map(|(bad, why)| bad.then_some(why))
+    let age = res.now.saturating_sub(record.proof.at);
+    match () {
+        () if record.parts != *parts => Some(Refusal::PartsDiffer),
+        () if record.key != *key => Some(Refusal::KeyMismatch),
+        () if record.proof.tier != tier => Some(Refusal::WrongTier),
+        () if age > max_age => Some(Refusal::Expired),
+        () => None,
+    }
 }
 
 fn sampled(key: &Key, res: &Results) -> bool {

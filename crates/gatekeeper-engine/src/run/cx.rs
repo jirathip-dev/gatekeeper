@@ -4,6 +4,7 @@ use gatekeeper_model::{Config, Date, Facts, Host, Platform, SwiftPack, TsPack};
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 use std::time::SystemTime;
 
 /// What a built-in check reads: the repo, its scratch folder, the tool cache, the config, the facts, the base, the PR's body; where it notes a summary.
@@ -33,12 +34,12 @@ impl CheckCx<'_> {
 
     pub(crate) fn ts_installed(&self) -> Result<&TsPack> {
         let ts = self.ts()?;
-        let install = runner::capture("sh", &["-c", &ts.install], self.root)?;
+        let install = runner::sh(&ts.install, self.root)?;
         if !install.status.success() {
+            let why = runner::stderr(&install);
             return Err(Error(format!(
-                "[ts] install `{}` failed: {}",
-                ts.install,
-                String::from_utf8_lossy(&install.stderr).trim()
+                "[ts] install `{}` failed: {why}",
+                ts.install
             )));
         }
         Ok(ts)
@@ -54,6 +55,15 @@ impl CheckCx<'_> {
     /// # Errors
     pub fn tool(&self, name: &str) -> Result<PathBuf> {
         fetch::resolve(name, self.cache, self.tools)
+    }
+
+    pub(crate) fn capture(&self, tool: &str, args: &[&str]) -> Result<Output> {
+        let tool = self.tool(tool)?;
+        runner::capture(&tool.to_string_lossy(), args, self.root)
+    }
+
+    pub(crate) fn say(&self, note: impl Into<String>) {
+        self.note.set(note.into()).ok();
     }
 }
 
@@ -107,6 +117,11 @@ impl RunCtx {
             projects,
             env: self.gate_env(),
         }
+    }
+
+    pub(crate) fn body(&self) -> Option<String> {
+        let path = self.pr_body.as_ref()?;
+        Some(path.to_string_lossy().into_owned())
     }
 
     /// What every gate command sees: `env` and `GATEKEEPER_HOST`, `lane` or `ci`.
@@ -164,13 +179,13 @@ pub fn out_dir(root: &Path) -> PathBuf {
 #[must_use]
 pub fn default_base(root: &Path, integration: &str) -> Option<String> {
     let branch = format!("origin/{integration}");
-    let out = runner::ok("git", &["merge-base", &branch, "HEAD"], root).ok()?;
+    let out = runner::git(root, &["merge-base", &branch, "HEAD"]).ok()?;
     Some(out.trim().to_owned())
 }
 
 /// The checked-out branch; `None` on a detached head.
 #[must_use]
 pub fn head_ref(root: &Path) -> Option<String> {
-    let out = runner::ok("git", &["symbolic-ref", "--short", "-q", "HEAD"], root).ok()?;
+    let out = runner::git(root, &["symbolic-ref", "--short", "-q", "HEAD"]).ok()?;
     Some(out.trim().to_owned()).filter(|b| !b.is_empty())
 }

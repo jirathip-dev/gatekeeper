@@ -26,17 +26,27 @@ names() {
     done
 }
 
+table() {
+    dir=$1 list=$2 type=$3 item=$4
+    printf '\npub(crate) const %s: %s = &[' "$list" "$type"
+    for n in $(names "$dir"); do
+        if grep -q "^pub fn $item(" "$dir/$n.rs"; then
+            printf '("%s", %s::%s), ' "$(echo "$n" | tr _ -)" "$n" "$item"
+        fi
+    done
+    printf '];\n'
+}
+
 module() {
-    dir=$1 use=$2 sig=$3 list=$4 arm=$5 none=$6
+    dir=$1 use=$2
     {
         for n in $(names "$dir"); do echo "pub mod $n;"; done
-        printf '\n%s\n\npub const %s: &[&str] = &[' "$use" "$list"
-        for n in $(names "$dir"); do printf '"%s", ' "$(echo "$n" | tr _ -)"; done
-        printf '];\n\n%s {\n    match name {\n' "$sig"
-        for n in $(names "$dir"); do
-            printf "        \"%s\" => $arm,\n" "$(echo "$n" | tr _ -)" "$n"
+        printf '\n%s\n' "$use"
+        shift 2
+        while [ $# -gt 0 ]; do
+            table "$dir" "$1" "$2" "$3"
+            shift 3
         done
-        printf '        _ => %s,\n    }\n}\n' "$none"
     } > "$dir/mod.rs"
     rustfmt --edition 2024 "$dir/mod.rs"
 }
@@ -48,20 +58,6 @@ index() {
         echo
         for n in $(names "$dir"); do [ "$n" = lib ] || echo "pub use $n::*;"; done
     } > "$dir/lib.rs"
-}
-
-baselines() {
-    dir=$1
-    {
-        printf '\npub fn baseline(name: &str, cx: &CheckCx) -> Option<Result<Written>> {\n    match name {\n'
-        for n in $(names "$dir"); do
-            if grep -q '^pub fn baseline(' "$dir/$n.rs"; then
-                printf '        "%s" => Some(%s::baseline(cx)),\n' "$(echo "$n" | tr _ -)" "$n"
-            fi
-        done
-        printf '        _ => None,\n    }\n}\n'
-    } >> "$dir/mod.rs"
-    rustfmt --edition 2024 "$dir/mod.rs"
 }
 
 tests() {
@@ -89,15 +85,19 @@ mod common;
 mod ci;'
 
 module crates/gatekeeper-engine/src/check \
-    'use crate::baseline::Written;
+    'use crate::Result;
+use crate::baseline::Written;
 use crate::run::CheckCx;
-use crate::{Error, Result};' \
-    'pub fn run(name: &str, cx: &CheckCx) -> Result<Vec<String>>' NAMES '%s::run(cx)' \
-    'Err(Error(format!("no built-in check `{name}`")))'
-baselines crates/gatekeeper-engine/src/check
+
+type Table<T> = &'"'"'static [(&'"'"'static str, fn(&CheckCx) -> Result<T>)];' \
+    RUN 'Table<Vec<String>>' run \
+    BASELINE 'Table<Written>' baseline
 
 module crates/gatekeeper/src/cmd \
-    'use std::process::ExitCode;' \
-    'pub fn run(name: &str, args: &[String]) -> Option<ExitCode>' VERBS 'Some(%s::run(args))' None
+    'use gatekeeper_engine::Result;
+use std::process::ExitCode;
+
+type Verb = fn(&[String]) -> Result<ExitCode>;' \
+    RUN '&[(&str, Verb)]' run
 
 ./.gatekeeper/run skill --to skill

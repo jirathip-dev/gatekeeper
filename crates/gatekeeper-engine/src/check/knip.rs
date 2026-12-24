@@ -1,68 +1,38 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, runner};
+use crate::{Result, runner};
 use serde_json::Value;
 
 fn named(item: &Value) -> Option<String> {
     match item {
-        Value::Array(items) => Some(
-            items
-                .iter()
-                .filter_map(named)
-                .collect::<Vec<_>>()
-                .join(", "),
-        ),
+        Value::Array(items) => {
+            let names: Vec<_> = items.iter().filter_map(named).collect();
+            Some(names.join(", "))
+        }
         item => Some(item.get("name")?.as_str()?.to_owned()),
     }
 }
 
-fn issues(issue: &Value) -> Vec<String> {
-    let Some((file, kinds)) = issue
-        .get("file")
-        .and_then(Value::as_str)
-        .zip(issue.as_object())
-    else {
-        return Vec::new();
-    };
-    kinds
-        .iter()
-        .filter_map(|(kind, items)| Some((kind, items.as_array()?)))
-        .flat_map(|(kind, items)| {
-            items
-                .iter()
-                .filter_map(named)
-                .map(move |name| format!("{file}: {kind}: {name}"))
-        })
-        .collect()
+fn issues(issue: &Value) -> Option<Vec<String>> {
+    let file = issue.get("file")?.as_str()?;
+    let kinds = issue.as_object()?.iter();
+    let items = kinds.filter_map(|(kind, items)| Some((kind, items.as_array()?)));
+    let names = items.flat_map(|(kind, items)| {
+        let names = items.iter().filter_map(named);
+        names.map(move |name| format!("{file}: {kind}: {name}"))
+    });
+    Some(names.collect())
 }
 
 /// After `[ts] install`, pinned knip with the repo's own knip config; each unused file, export or dependency is a finding.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     cx.ts_installed()?;
-    let bin = cx.tool("knip")?;
-    let out = runner::capture(
-        &bin.to_string_lossy(),
-        &["--reporter", "json", "--no-progress"],
-        cx.root,
-    )?;
-    let report: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
-        Error(format!(
-            "knip printed no report ({e}): {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
-    })?;
-    let findings: Vec<String> = report
-        .get("issues")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .flat_map(issues)
-        .collect();
+    let out = cx.capture("knip", &["--reporter", "json", "--no-progress"])?;
+    let report = runner::report("knip", &out)?;
+    let each = report.get("issues").and_then(Value::as_array);
+    let each = each.into_iter().flatten().filter_map(issues);
+    let findings: Vec<String> = each.flatten().collect();
     if findings.is_empty() && !out.status.success() {
-        return Err(Error(format!(
-            "knip exited {}: {}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
+        return Err(runner::failed("knip", &out));
     }
     Ok(findings)
 }

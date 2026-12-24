@@ -54,6 +54,12 @@ fn fixture_writes_the_shared_names_case_and_nothing_else() {
         assert_eq!(code, 2, "{bad}: {out}");
         assert!(!root.join("x").exists(), "{bad}");
     }
+    fs::write(root.join("notes"), "mine").expect("file");
+    let onto_a_file = ["fixture", "core/hygiene/shared-names", "--to", "notes"];
+    let (code, out) = gk(&root, &onto_a_file, &[]);
+    assert_eq!(code, 2, "{out}");
+    let kept = fs::read_to_string(root.join("notes")).expect("kept");
+    assert_eq!(kept, "mine");
 }
 
 fn git(root: &Path, args: &[&str]) -> String {

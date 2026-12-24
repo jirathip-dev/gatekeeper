@@ -1,11 +1,9 @@
 use crate::baseline::{self, Written};
 use crate::run::CheckCx as Cx;
 use crate::runner::{self, Ended};
-use crate::{Error, Result};
+use crate::{Error, Result, fs};
 use gatekeeper_model::{GateId, RustMutants};
-use std::fs;
 use std::iter::once;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 mod key;
@@ -24,7 +22,7 @@ fn probe(cx: &Cx) -> Option<String> {
     );
     let out = runner::capture_with("cargo", &["mutants", "--version"], cx.root, &cx.env);
     let found = out.ok().filter(|o| o.status.success());
-    let found = found.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+    let found = found.map(|o| runner::stdout(&o).trim().to_owned());
     match found {
         None => Some(format!("cargo-mutants is missing: {install}")),
         Some(v) if v == format!("cargo-mutants {PINNED}") => None,
@@ -32,26 +30,13 @@ fn probe(cx: &Cx) -> Option<String> {
     }
 }
 
-fn read(path: &Path) -> String {
-    fs::read_to_string(path).unwrap_or_default()
-}
-
-fn last_line(log: &Path) -> String {
-    let text = read(log);
-    let last = text.lines().rev().find(|l| !l.trim().is_empty());
-    last.unwrap_or("no output").trim().to_owned()
-}
-
 fn mutate(cx: &Cx, m: &RustMutants) -> Result<Ran> {
     let out = cx.scratch.join("mutants");
-    if out.exists() {
-        fs::remove_dir_all(&out).map_err(|e| Error::at(&out, e))?;
-    }
-    fs::create_dir_all(&out).map_err(|e| Error::at(&out, e))?;
-    let mut args: Vec<String> = ["mutants", "--no-shuffle", "--output"]
+    fs::fresh(&out)?;
+    let at = out.to_string_lossy();
+    let mut args = ["mutants", "--no-shuffle", "--output", &at]
         .map(str::to_owned)
-        .into();
-    args.push(out.to_string_lossy().into_owned());
+        .to_vec();
     for path in &m.paths {
         args.extend(["--file".to_owned(), path.to_string()]);
     }
@@ -59,27 +44,30 @@ fn mutate(cx: &Cx, m: &RustMutants) -> Result<Ran> {
     let deadline = Instant::now() + Duration::from_secs(u64::from(m.cap_secs.0));
     let ended = runner::capped(("cargo", &args), (cx.root, &cx.env), &log, deadline)?;
     let lists = out.join("mutants.out");
-    let missed = read(&lists.join("missed.txt"));
-    Ok(match ended {
-        Ended::Exit(0 | 2 | 3) => Ran::Complete(missed),
+    let read = |list: &str| fs::text(&lists.join(list));
+    let missed = read("missed.txt");
+    let (finding, missed) = match ended {
+        Ended::Exit(0 | 2 | 3) => return Ok(Ran::Complete(missed)),
         Ended::Timeout => {
             let tested = ["caught.txt", "missed.txt", "timeout.txt"].iter();
-            let n: usize = tested.map(|f| read(&lists.join(f)).lines().count()).sum();
+            let n: usize = tested.map(|f| read(f).lines().count()).sum();
             let cap = m.cap_secs.0;
             let finding = format!(
                 "cap reached after {n} mutants in {cap} s: narrow [rust.mutants] paths or raise cap_secs"
             );
-            Ran::Unfinished(finding, missed)
+            (finding, missed)
         }
-        Ended::Exit(4) => Ran::Unfinished(
+        Ended::Exit(4) => (
             "the tests fail without mutation: fix them before mutants can be judged".into(),
             String::new(),
         ),
-        Ended::Exit(code) => Ran::Unfinished(
-            format!("cargo mutants exited {code}: {}", last_line(&log)),
-            String::new(),
-        ),
-    })
+        Ended::Exit(code) => {
+            let said = fs::text(&log);
+            let end = runner::last_line(&said).unwrap_or("no output");
+            (format!("cargo mutants exited {code}: {end}"), String::new())
+        }
+    };
+    Ok(Ran::Unfinished(finding, missed))
 }
 
 fn keys(missed: &str) -> Vec<String> {
@@ -89,7 +77,7 @@ fn keys(missed: &str) -> Vec<String> {
 /// `[rust.mutants]` on: cargo-mutants on its paths at the pinned version, killed at `cap_secs`; each survivor is one key for the gate's list.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let Some(m) = &cx.config.rust.mutants else {
-        cx.note.set(OFF.into()).ok();
+        cx.say(OFF);
         return Ok(Vec::new());
     };
     if let Some(wrong) = probe(cx) {
@@ -117,7 +105,7 @@ pub fn baseline(cx: &Cx) -> Result<Written> {
     match mutate(cx, m)? {
         Ran::Complete(missed) => {
             let now = key::keys(&missed).map_err(|bad| refused(&bad))?;
-            let id = GateId::try_from("rust/mutants".to_owned()).map_err(Error)?;
+            let id = GateId::try_from("rust/mutants".to_owned())?;
             baseline::shrink(cx.root, &id, now.into_iter().collect())
         }
         Ran::Unfinished(finding, _) => Err(refused(&finding)),
