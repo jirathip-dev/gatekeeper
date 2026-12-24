@@ -1,7 +1,8 @@
 use crate::health::count;
+use crate::repo::Files;
 use crate::run::CheckCx as Cx;
 use crate::text::ext;
-use crate::{Result, arch, fs, packs, runner};
+use crate::{Result, arch, fs, packs};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -34,7 +35,7 @@ fn file_hits(path: &str, text: &str, side: count::Side, hits: &[String]) -> Vec<
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let patterns: Patterns = packs::data("core/files/test-sleeps.toml", "test-sleeps patterns")?;
     let mut out = Vec::new();
-    for path in runner::listed(cx.root, &[])? {
+    for path in cx.repo.files(Files::Tracked)? {
         let mut langs = patterns.lang.iter();
         if !arch::any(&cx.config.tests.soak, &path)
             && let Some(lang) = langs.find(|l| l.ext.iter().any(|e| e == ext(&path)))

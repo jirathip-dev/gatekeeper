@@ -1,4 +1,6 @@
-use crate::{Error, Result, fetch, fs, runner};
+use crate::fetch::Shelf;
+use crate::programs::Programs;
+use crate::{Error, Result, fetch, fs};
 use gatekeeper_model::{Config, Pin};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -51,6 +53,8 @@ fn signed_commit(dir: &Path, tag: &str) -> Result<String> {
     }
 }
 
+type Verifier<'a> = (&'a Path, &'a Path, &'a dyn Programs);
+
 type Verified = (String, BTreeMap<String, String>);
 
 #[derive(Deserialize)]
@@ -68,13 +72,15 @@ fn semver(version: &str) -> Option<[u32; 3]> {
 
 fn verified(
     version: &str,
-    scratch: &Path,
-    farrier: &Path,
+    (scratch, farrier, programs): Verifier,
 ) -> Result<std::result::Result<Verified, Error>> {
     let tag = format!("v{version}");
     let dir = scratch.join(&tag);
     fs::fresh(&dir)?;
-    let get = |name: &str| fetch::curl(&format!("{DOWNLOADS}/{tag}/{name}"), &dir.join(name));
+    let get = |name: &str| {
+        let url = format!("{DOWNLOADS}/{tag}/{name}");
+        fetch::curl(&url, &dir.join(name), programs)
+    };
     get("SHA256SUMS")?;
     get("SHA256SUMS.minisig")?;
     let refused = |why: String| Ok(Err(Error(format!("{tag}: {why}"))));
@@ -114,16 +120,17 @@ fn verified(
     for key in &keys {
         args.extend(["--key", key]);
     }
-    Ok(runner::ok(&farrier.to_string_lossy(), &args, scratch)
+    Ok(programs
+        .ok(&farrier.to_string_lossy(), &args, scratch)
         .map(|_| (sha, sums))
         .map_err(|e| Error(format!("{tag}: refused: {e}"))))
 }
 
 type Refused = Vec<([u32; 3], Error)>;
 
-fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified, Refused)> {
-    let list = scratch.join("releases.json");
-    fetch::curl(RELEASES, &list)?;
+fn latest(on: Verifier) -> Result<(String, Verified, Refused)> {
+    let list = on.0.join("releases.json");
+    fetch::curl(RELEASES, &list, on.2)?;
     let releases: Vec<Release> =
         serde_json::from_str(&fs::read(&list)?).map_err(|e| Error(format!("{RELEASES}: {e}")))?;
     let signed = releases.iter().filter(|r| !r.draft && !r.prerelease);
@@ -133,7 +140,7 @@ fn latest(scratch: &Path, farrier: &Path) -> Result<(String, Verified, Refused)>
     signed.dedup();
     let mut refused = Vec::new();
     for (rank, version) in signed.into_iter().rev() {
-        match verified(version, scratch, farrier)? {
+        match verified(version, on)? {
             Ok(v) => return Ok((version.to_owned(), v, refused)),
             Err(e) => refused.push((rank, e)),
         }
@@ -199,26 +206,26 @@ fn workflows(root: &Path, sha: &str, version: &str, said: &mut Vec<String>) -> R
     Ok(())
 }
 
-fn setup(root: &Path, scratch: &Path, cache: &Path) -> Result<(String, Config, PathBuf)> {
+fn setup(root: &Path, scratch: &Path, shelf: Shelf) -> Result<(String, Config, PathBuf)> {
     fs::dir(scratch)?;
     let text = fs::read(&root.join(CONFIG))?;
     let own: Config = toml::from_str(&text).map_err(|e| Error(format!("{CONFIG}: {e}")))?;
     let tools = crate::config::tools(&own, root);
     let farrier =
-        fetch::resolve("farrier", cache, &tools).map_err(|e| Error(format!("farrier: {e}")))?;
+        fetch::resolve("farrier", shelf, &tools).map_err(|e| Error(format!("farrier: {e}")))?;
     Ok((text, own, farrier))
 }
 
 /// # Errors
-pub fn outdated(root: &Path, scratch: &Path, cache: &Path) -> Result<Option<String>> {
-    let (_, own, farrier) = setup(root, scratch, cache)?;
+pub fn outdated(root: &Path, scratch: &Path, shelf: Shelf) -> Result<Option<String>> {
+    let (_, own, farrier) = setup(root, scratch, shelf)?;
     let Pin::Release(pin) = own.pin else {
         return Err(Error(format!("{CONFIG}: `pin` is not a release")));
     };
     let pinned = &pin.version;
     let old = semver(pinned)
         .ok_or_else(|| Error(format!("[pin] version `{pinned}` is not MAJOR.MINOR.PATCH")))?;
-    let (new, _, mut refused) = latest(scratch, &farrier)?;
+    let (new, _, mut refused) = latest((scratch, &farrier, shelf.1))?;
     if semver(&new) > Some(old) {
         return Ok(Some(format!("pinned {pinned}, latest {new}")));
     }
@@ -233,16 +240,19 @@ pub fn outdated(root: &Path, scratch: &Path, cache: &Path) -> Result<Option<Stri
 }
 
 /// # Errors
-pub fn pin(root: &Path, version: &str, scratch: &Path, cache: &Path) -> Result<Vec<String>> {
+pub fn pin(root: &Path, version: &str, scratch: &Path, shelf: Shelf) -> Result<Vec<String>> {
     if version != "latest" && semver(version).is_none() {
         return Err(Error(format!("`{version}` is not MAJOR.MINOR.PATCH")));
     }
-    let (text, _, farrier) = setup(root, scratch, cache)?;
+    let (text, _, farrier) = setup(root, scratch, shelf)?;
     let (version, (sha, sums)) = if version == "latest" {
-        let (version, verified, _) = latest(scratch, &farrier)?;
+        let (version, verified, _) = latest((scratch, &farrier, shelf.1))?;
         (version, verified)
     } else {
-        (version.to_owned(), verified(version, scratch, &farrier)??)
+        (
+            version.to_owned(),
+            verified(version, (scratch, &farrier, shelf.1))??,
+        )
     };
     let version = version.as_str();
     let wrapper = fs::read(&scratch.join(format!("v{version}/run")))?;

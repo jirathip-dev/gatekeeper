@@ -1,9 +1,11 @@
-use crate::common::git;
-use crate::support::{CONFIG, gk, repo};
+use crate::common;
+use crate::shell::Fake;
+use crate::support::{CONFIG, Root, executable, folder, git, gk_with, real_gk, repo, write};
+use serde_json::json;
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 const UNIT: &str = "about = \"unit tests per project\"\nfix = \"none\"\nbudget_secs = 5\nprojects = [\"crates/*\"]\nrun = \"echo ran {projects}\"\n";
 
@@ -113,7 +115,53 @@ const RUST: &str = "packs = [\"core\", \"rust\"]\nintegration = \"staging\"\npin
 const SCOPE: &str = "\n[scope]\ngraphs = [\"cargo\"]\nignore = [\"**/*.md\", \"docs/**\", \".github/workflows/**\"]\n";
 const NAMES: [(&str, &str); 1] = [("DROVER_PRIVATE_NAMES", "no-such-name-here")];
 
-fn rust_workspace(name: &str, config: &str) -> (PathBuf, String) {
+const LOCK: &str = "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"b\"\nversion = \"0.0.0\"\ndependencies = [\n \"a\",\n]\n\n[[package]]\nname = \"c\"\nversion = \"0.0.0\"\n";
+
+const CARGO: [(&str, Fake); 2] = [("cargo", |_, _, _| (0, String::new())), ("env", clippy)];
+
+fn clippy(args: &[String], cwd: &Path, _: &BTreeMap<String, String>) -> (i32, String) {
+    let named = args.windows(2).filter(|w| w[0] == "-p");
+    let mut named: Vec<&str> = named.map(|w| w[1].as_str()).collect();
+    if named.is_empty() {
+        named = vec!["a", "b", "c"];
+    }
+    let mut said = String::new();
+    for krate in named {
+        let file = format!("crates/{krate}/src/lib.rs");
+        let text = fs::read_to_string(cwd.join(&file)).expect("lib");
+        if text.lines().count() > 60 {
+            let name = text.lines().next().expect("a line");
+            let span = json!({"file_name": file, "line_start": 1, "text": [{"text": name}]});
+            let line = json!({"reason": "compiler-message", "message": {
+                "message": format!("this function has too many lines ({}/60)", 73),
+                "code": {"code": "clippy::too_many_lines"},
+                "spans": [span],
+            }});
+            said.push_str(&(line.to_string() + "\n"));
+        }
+    }
+    (0, said)
+}
+
+fn gk(root: &Root, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
+    gk_with(root, args, env, &CARGO)
+}
+
+#[test]
+fn a_real_clippy_names_the_long_function_the_stand_in_names() {
+    let (root, _) = rust_workspace("rust-real-clippy", RUST);
+    let args = ["check", "--gate", "rust/complexity"];
+    let found = |(code, out): (i32, String)| {
+        assert_eq!(code, 1, "{out}");
+        let long = out.lines().filter(|l| l.contains(": fn "));
+        long.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let real = found(gk_with(&root, &args, &[], &[]));
+    assert_eq!(real, ["      crates/c/src/lib.rs: fn long: over 60 lines"]);
+    assert_eq!(found(gk(&root, &args, &[])), real);
+}
+
+fn rust_workspace(name: &str, config: &str) -> (Root, String) {
     let root = repo(name, config, &[("unit", CRATES)]);
     workspace(&root);
     fs::write(root.join(".gitignore"), "target/\ncache/\nreports/\n").expect("ignore");
@@ -132,12 +180,7 @@ fn rust_workspace(name: &str, config: &str) -> (PathBuf, String) {
         fs::create_dir_all(root.join(format!("crates/{krate}/src"))).expect("src");
         fs::write(root.join(format!("crates/{krate}/src/lib.rs")), text).expect("lib");
     }
-    let lock = Command::new("cargo")
-        .args(["generate-lockfile", "--offline"])
-        .current_dir(&root)
-        .output()
-        .expect("cargo runs");
-    assert!(lock.status.success(), "{lock:?}");
+    fs::write(root.join("Cargo.lock"), LOCK).expect("lock");
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "base"]);
     let base = git(&root, &["rev-parse", "HEAD"]);
@@ -148,7 +191,7 @@ fn log(root: &Path, gate: &str) -> String {
     fs::read_to_string(root.join(format!("target/gatekeeper/{gate}.log"))).expect("log")
 }
 
-fn change(root: &Path, file: &str) {
+fn change(root: &Root, file: &str) {
     git(root, &["checkout", "-q", "."]);
     let path = root.join(file);
     let old = fs::read_to_string(&path).unwrap_or_default();
@@ -328,10 +371,10 @@ const MACHETE: &str = "#!/bin/sh\necho \"$@\" > bin/args\nfor a in \"$@\"; do\n 
 
 #[test]
 fn bug_322_dead_code_gives_cargo_machete_only_the_cargo_projects_of_a_mixed_workspace() {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("machete-mixed");
+    let root = folder("machete-mixed");
     let to = root.to_string_lossy().into_owned();
     let case = "rust/dead-code/mixed-workspace";
-    let (code, out) = gk(Path::new("."), &["fixture", case, "--to", &to], &[]);
+    let (code, out) = gk(&root, &["fixture", case, "--to", &to], &[]);
     assert_eq!(code, 0, "{out}");
     let config = root.join(".gatekeeper/config.toml");
     let text = fs::read_to_string(&config).expect("config");
@@ -364,6 +407,67 @@ fn bug_322_dead_code_gives_cargo_machete_only_the_cargo_projects_of_a_mixed_work
         !root.join("bin/args").exists(),
         "machete ran on no cargo project"
     );
+}
+
+fn pub_case(name: &str, at: &str) -> Root {
+    let root = folder(name);
+    let to = root.join(if at.contains("rust") { "rust" } else { "" });
+    let to = to.to_string_lossy().into_owned();
+    let case = "rust/dead-code/pub-no-other-crate";
+    let (code, out) = gk(&root, &["fixture", case, "--to", &to], &[]);
+    assert_eq!(code, 0, "{out}");
+    let config = format!("{RUST}\n[rust]\nmanifest = \"{at}Cargo.toml\"\n");
+    write(&root, ".gatekeeper/config.toml", &config);
+    write(&root, "bin/fake", "#!/bin/sh\nexit 0\n");
+    executable(&root.join("bin/fake"));
+    root
+}
+
+fn committed(git: impl Fn(&[&str]) -> String) {
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "base"]);
+}
+
+const DEAD_CODE: [&str; 3] = ["check", "--gate", "rust/dead-code"];
+const HELPER: &str = "crates/a/src/lib.rs: pub fn helper: no other crate names it";
+
+#[test]
+fn the_pub_scan_reads_the_workspace_however_the_config_spells_its_manifest() {
+    for (i, at) in ["", "./", "././", "rust/", "./rust/", "rust/../rust//"]
+        .into_iter()
+        .enumerate()
+    {
+        let root = pub_case(&format!("manifest-{i}"), at);
+        committed(|args| git(&root, args));
+        let (code, out) = gk(&root, &DEAD_CODE, &[]);
+        assert_eq!(code, 1, "{at}: {out}");
+        assert!(out.contains(HELPER), "{at}: {out}");
+        assert!(!out.contains("pub fn api"), "{at}: {out}");
+    }
+}
+
+#[test]
+fn the_pub_scan_reads_a_workspace_that_is_a_submodule_of_the_real_git() {
+    let root = pub_case("manifest-submodule", "rust/");
+    committed(|args| common::git(&root.join("rust"), args));
+    committed(|args| common::git(&root, args));
+    let entry = common::git(&root, &["ls-files", "-s", "rust"]);
+    assert!(entry.starts_with("160000 "), "{entry}");
+    let (code, out) = real_gk(&root, &DEAD_CODE, &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains(&format!("rust/{HELPER}")), "{out}");
+}
+
+#[test]
+fn the_pub_scan_fails_when_git_lists_no_source_of_the_workspace() {
+    let root = pub_case("manifest-no-source", "rust/");
+    write(&root, ".gitignore", "*.rs\n");
+    committed(|args| git(&root, args));
+    let (code, out) = gk(&root, &DEAD_CODE, &[]);
+    assert_eq!(code, 1, "{out}");
+    let none = "git lists no .rs file under this workspace";
+    assert!(out.contains(none), "{out}");
 }
 
 #[test]

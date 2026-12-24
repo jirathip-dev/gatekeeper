@@ -1,4 +1,4 @@
-use crate::support::{gk, repo};
+use crate::support::{Root, gk, repo};
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ const TEST_RUNNER: [&str; 3] = ["check", "--gate", "rust/test-runner"];
 const DOC: &str =
     "crate a: its doc comments hold a Rust code block and no gate runs cargo test --doc";
 
-fn baselined_test_runner_repo(name: &str) -> (PathBuf, PathBuf) {
+fn baselined_test_runner_repo(name: &str) -> (Root, PathBuf) {
     let no_doc = OWN_TEST.replace("cargo test --workspace", "true");
     let root = repo(name, RUST, &[("test", OWN_TEST), ("doctest", &no_doc)]);
     fs::write(root.join("Cargo.toml"), "[package]\nname = \"a\"\n").expect("manifest");

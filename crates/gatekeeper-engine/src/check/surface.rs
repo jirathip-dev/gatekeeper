@@ -1,8 +1,9 @@
 use crate::baseline::Written;
 use crate::docs::names;
 use crate::ratchet::folder;
+use crate::repo::Files;
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, arch, fs, runner};
+use crate::{Error, Result, arch, fs};
 use gatekeeper_model::{CountName, Counted, SURFACE_STEP, SetName};
 
 const NONE: &str = "no [surface]: nothing is counted";
@@ -23,7 +24,7 @@ pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
     let (mut counts, mut out) = (Vec::new(), Vec::new());
     if let (false, Some(list)) = (surface.names.is_empty(), &config.docs.names) {
         let listed = arch::config::generated(cx.root)?;
-        let (found, bad) = names::every(cx.root, list, &listed)?;
+        let (found, bad) = names::every(cx, list, &listed)?;
         let found = found.ok_or_else(|| Error(bad.join("; ")))?;
         for set in &surface.names {
             match found.get(set) {
@@ -35,7 +36,7 @@ pub(crate) fn measure(cx: &Cx) -> Result<(Vec<Counted>, Vec<String>)> {
         }
     }
     if !surface.lines.is_empty() {
-        let files = runner::listed(cx.root, &[])?;
+        let files = cx.repo.files(Files::Tracked)?;
         for (set, globs) in &surface.lines {
             let read = files.iter().filter(|f| arch::any(globs, f));
             let texts = read.map(|f| fs::text(&cx.root.join(f)));

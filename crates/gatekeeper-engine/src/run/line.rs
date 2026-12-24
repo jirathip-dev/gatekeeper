@@ -53,7 +53,7 @@ pub(crate) fn filled(run: &str, gate: &Gate, vars: &Vars, cx: &RunCtx) -> Result
         line = line.replace(&format!("{{{dir}}}"), &to.to_string_lossy());
     }
     for tool in fetch::named_in(run) {
-        let bin = fetch::resolve(tool, &cx.cache, &cx.tools)?;
+        let bin = cx.tool(tool)?;
         line = line.replace(&format!("{{tool:{tool}}}"), &bin.to_string_lossy());
     }
     Ok(line)

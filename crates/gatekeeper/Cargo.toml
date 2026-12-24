@@ -10,5 +10,13 @@ gatekeeper-engine.workspace = true
 gatekeeper-model.workspace = true
 serde_json.workspace = true
 
+[lib]
+test = false
+doctest = false
+
+[[bin]]
+name = "gatekeeper"
+test = false
+
 [lints]
 workspace = true

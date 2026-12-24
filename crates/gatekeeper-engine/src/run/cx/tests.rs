@@ -52,24 +52,6 @@ fn a_gate_command_sees_its_env_and_its_host() {
 }
 
 #[test]
-fn a_repo_s_base_and_branch_are_read_from_git() {
-    let dir = Dir::of("cx-git", &[("a", "")]);
-    assert_eq!(
-        (default_base(dir.path(), "main"), head_ref(dir.path())),
-        (None, None)
-    );
-    let base = dir.commit("one");
-    dir.git(&["branch", "-M", "work"]);
-    dir.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    dir.commit("two");
-    assert_eq!(default_base(dir.path(), "main"), Some(base));
-    assert_eq!(default_base(dir.path(), "other"), None);
-    assert_eq!(head_ref(dir.path()).as_deref(), Some("work"));
-    dir.git(&["checkout", "-q", "--detach"]);
-    assert_eq!(head_ref(dir.path()), None);
-}
-
-#[test]
 fn this_host_s_platform_and_out_folder_are_known() {
     let macos = std::env::consts::OS == "macos";
     assert_eq!(platform() == Platform::Macos, macos);

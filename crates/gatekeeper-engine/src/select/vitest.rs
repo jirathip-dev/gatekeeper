@@ -1,4 +1,5 @@
-use crate::{Error, Result, runner};
+use crate::programs::Programs;
+use crate::{Error, Result};
 use gatekeeper_model::{Millis, TestFile};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -7,7 +8,11 @@ use std::path::Path;
 use std::time::Duration;
 
 /// # Errors
-pub fn list(root: &Path, config: &str, changed: Option<&str>) -> Result<BTreeSet<TestFile>> {
+pub fn list(
+    (root, programs): (&Path, &dyn Programs),
+    config: &str,
+    changed: Option<&str>,
+) -> Result<BTreeSet<TestFile>> {
     let bin = root.join("node_modules/.bin/vitest");
     if !bin.exists() {
         return Err(Error(format!(
@@ -18,7 +23,7 @@ pub fn list(root: &Path, config: &str, changed: Option<&str>) -> Result<BTreeSet
     let mut args = vec!["list", "--filesOnly", "--json", "--passWithNoTests"];
     args.extend(["--config", config]);
     args.extend(changed.iter().flat_map(|base| ["--changed", base]));
-    let out = runner::ok(&bin.to_string_lossy(), &args, root)?;
+    let out = programs.ok(&bin.to_string_lossy(), &args, root)?;
     let bad = |e: &dyn Display| Error(format!("vitest {}: not a JSON list: {e}", args.join(" ")));
     let listed: Vec<Value> = serde_json::from_str(&out).map_err(|e| bad(&e))?;
     let relative = relative(root)?;

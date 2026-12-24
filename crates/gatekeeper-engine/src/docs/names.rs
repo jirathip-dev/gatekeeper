@@ -1,25 +1,25 @@
 use super::scope::Doc;
 use super::text::Text;
 use crate::arch::any;
+use crate::run::CheckCx as Cx;
 use crate::{Result, runner};
 use gatekeeper_model::{Glob, Names, Prefix, SetName, Source};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 pub(crate) struct Sets<'a>(Vec<(&'a SetName, &'a [Prefix], BTreeSet<String>)>);
 
-fn list(root: &Path, source: &Source, listed: &[Glob]) -> Result<(Option<String>, Vec<String>)> {
+fn list(cx: &Cx, source: &Source, listed: &[Glob]) -> Result<(Option<String>, Vec<String>)> {
     match source {
         Source::File(f) => {
             let unlisted = !any(listed, f);
             let bad = unlisted.then(|| format!("names: `{f}` is not listed as generated"));
-            Ok(match std::fs::read_to_string(root.join(f)) {
+            Ok(match std::fs::read_to_string(cx.root.join(f)) {
                 Ok(t) => (Some(t), bad.into_iter().collect()),
                 Err(e) => (None, vec![format!("names: `{f}`: {e}")]),
             })
         }
         Source::Run(cmd) => {
-            let out = runner::sh(cmd, root)?;
+            let out = cx.programs.sh(cmd, cx.root)?;
             if out.status.success() {
                 return Ok((Some(runner::stdout(&out)), vec![]));
             }
@@ -34,11 +34,11 @@ fn list(root: &Path, source: &Source, listed: &[Glob]) -> Result<(Option<String>
 type Found = BTreeMap<SetName, BTreeMap<String, Option<String>>>;
 
 pub(crate) fn every(
-    root: &Path,
+    cx: &Cx,
     names: &Names,
     listed: &[Glob],
 ) -> Result<(Option<Found>, Vec<String>)> {
-    let (text, mut bad) = match list(root, &names.source, listed)? {
+    let (text, mut bad) = match list(cx, &names.source, listed)? {
         (Some(t), bad) => (t, bad),
         (None, bad) => return Ok((None, bad)),
     };
@@ -61,14 +61,14 @@ pub(crate) fn every(
 }
 
 pub(crate) fn read<'a>(
-    root: &Path,
+    cx: &Cx,
     names: Option<&'a Names>,
     listed: &[Glob],
 ) -> Result<(Sets<'a>, Vec<String>)> {
     let Some(names) = names else {
         return Ok((Sets(vec![]), vec![]));
     };
-    let (found, mut bad) = every(root, names, listed)?;
+    let (found, mut bad) = every(cx, names, listed)?;
     let Some(mut found) = found else {
         return Ok((Sets(vec![]), bad));
     };

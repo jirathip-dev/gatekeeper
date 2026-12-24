@@ -4,24 +4,13 @@ mod release;
 mod tools;
 
 use crate::common;
+use crate::support::sha256;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const FAKE: &[u8] = b"#!/bin/sh\necho \"pinned gatekeeper: $*\"\n";
-
-fn sha256(path: &Path) -> String {
-    let out = Command::new("sh")
-        .args([
-            "-c",
-            "{ sha256sum \"$0\" 2>/dev/null || shasum -a 256 \"$0\"; } | cut -d' ' -f1",
-        ])
-        .arg(path)
-        .output()
-        .expect("sha256");
-    String::from_utf8_lossy(&out.stdout).trim().to_owned()
-}
 
 fn consumer(name: &str) -> (PathBuf, PathBuf, String) {
     consumer_of(name, "9.9.9")
@@ -149,11 +138,12 @@ fn the_wrapper_names_no_gitlab_download_url() {
 
 const FAKE_CARGO: &str = "#!/bin/sh\n\
     echo build >> \"$FAKE/builds\"\n\
-    ver=$(cat crates/ver)\n\
+    read -r ver < crates/ver || :\n\
     td=${CARGO_TARGET_DIR:-target}\n\
-    mkdir -p \"$td/debug\"\n\
+    [ -d \"$td/debug\" ] || mkdir -p \"$td/debug\"\n\
     printf '#!/bin/sh\\necho \"checkout %s: $*\"\\n' \"$ver\" > \"$td/debug/gatekeeper\"\n\
-    chmod +x \"$td/debug/gatekeeper\"\n";
+    [ -x \"$td/debug/gatekeeper\" ] || chmod +x \"$td/debug/gatekeeper\"\n";
+const FAKE_SHA: &str = "#!/bin/sh\nexec cksum\n";
 
 const FAKE_RUSTC: &str = "#!/bin/sh\necho 'rustc 1.99.0 (fake)'\necho 'host: test'\n";
 
@@ -191,7 +181,11 @@ fn checkout_repo(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     common::git(&repo, &["init", "-q"]);
     common::git(&repo, &["add", "."]);
     common::git(&repo, &["commit", "-q", "-m", "init"]);
-    for (bin, body) in [("cargo", FAKE_CARGO), ("rustc", FAKE_RUSTC)] {
+    for (bin, body) in [
+        ("cargo", FAKE_CARGO),
+        ("rustc", FAKE_RUSTC),
+        ("sha256sum", FAKE_SHA),
+    ] {
         let p = tools.join(bin);
         fs::write(&p, body).expect(bin);
         fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -219,6 +213,7 @@ fn run_checkout_env(
         .env("XDG_CACHE_HOME", cache)
         .env("PATH", path)
         .env("FAKE", tools)
+        .env("GATEKEEPER_JOB_START", "0")
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("GATEKEEPER_BUILD")
         .env_remove("RUSTFLAGS")
@@ -394,7 +389,7 @@ fn write_once_cargo(tools: &Path, once: &str) {
              touch \"$FAKE/once\"\n\
              {once}\n\
          fi\n\
-         ver=$(cat crates/ver)\n\
+         read -r ver < crates/ver || :\n\
          mkdir -p target/debug\n\
          printf '#!/bin/sh\\necho \"checkout %s: $*\"\\n' \"$ver\" > target/debug/gatekeeper\n\
          chmod +x target/debug/gatekeeper\n"

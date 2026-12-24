@@ -1,5 +1,5 @@
-use crate::common::git;
-use crate::support::{CONFIG, OK, gk, repo, report};
+use crate::common;
+use crate::support::{CONFIG, OK, Root, git, gk, real_gk, repo, report, write};
 use std::fs;
 
 const LAW: &str =
@@ -43,7 +43,7 @@ fn a_law_with_empty_holds_or_an_entry_matching_no_file_is_a_config_error() {
     }
 }
 
-fn init(root: &std::path::Path) {
+fn init(root: &Root) {
     fs::write(root.join(".gitignore"), "target/\ncache/\n").expect("ignore");
     fs::write(root.join("proof.rs"), "").expect("proof");
     git(root, &["init", "-q"]);
@@ -116,11 +116,20 @@ fn a_clean_commit_switch_during_a_run_cannot_bind_evidence() {
     let change = "git -c user.name=t -c user.email=t@localhost -c commit.gpgsign=false commit -qm next --allow-empty";
     let law = format!("{}holds = [\"proof.rs\"]\n", LAW.replace("true", change));
     let root = repo("law-head-switch", CONFIG, &[("a", &law)]);
-    init(&root);
-    let before = git(&root, &["rev-parse", "HEAD"]);
-    let (code, out) = gk(&root, &["check"], &[]);
+    let git = |args: &[&str]| common::git(&root, args);
+    write(&root, ".gitignore", "target/\ncache/\n");
+    write(&root, "proof.rs", "");
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-qm", "fixture"],
+    ] {
+        git(args);
+    }
+    let before = git(&["rev-parse", "HEAD"]);
+    let (code, out) = real_gk(&root, &["check"], &[]);
     assert_eq!(code, 0, "{out}");
-    assert_ne!(git(&root, &["rev-parse", "HEAD"]), before);
-    assert_eq!(git(&root, &["status", "--porcelain"]), "");
+    assert_ne!(git(&["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&["status", "--porcelain"]), "");
     assert!(report(&root)["proofs"]["head"].is_null());
 }

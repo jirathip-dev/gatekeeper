@@ -1,3 +1,4 @@
+use crate::support::sha256;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -75,15 +76,6 @@ fn network(t: &Path) {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
     }
     fs::create_dir_all(t.join("gitlab")).expect("gitlab");
-}
-
-fn sha256(path: &Path) -> String {
-    let out = Command::new("shasum")
-        .args(["-a", "256"])
-        .arg(path)
-        .output()
-        .expect("shasum");
-    String::from_utf8_lossy(&out.stdout)[..64].to_owned()
 }
 
 fn forge(t: &Path, tag: &str) -> PathBuf {

@@ -1,7 +1,6 @@
-use crate::common::git;
+use crate::support;
+use crate::support::{Root, folder, git};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const CONFIG: &str = "packs = []\nintegration = \"staging\"\npin = \"checkout\"\n";
 const GATE: &str = "about = \"line coverage\"\nfix = \"cover it\"\nbudget_secs = 5\nneeds = [\"coverage\"]\nrun = \"true\"\n";
@@ -20,11 +19,8 @@ fn vitest(covered: u64, total: u64) -> String {
     )
 }
 
-fn repo(name: &str, table: &str, integration: Option<u32>) -> (PathBuf, String) {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if root.exists() {
-        fs::remove_dir_all(&root).expect("clean");
-    }
+fn repo(name: &str, table: &str, integration: Option<u32>) -> (Root, String) {
+    let root = folder(name);
     fs::create_dir_all(root.join(".gatekeeper/gates")).expect("gates");
     fs::write(root.join(".gatekeeper/config.toml"), CONFIG).expect("config");
     let gate = format!("{GATE}\n{table}");
@@ -48,22 +44,15 @@ fn repo(name: &str, table: &str, integration: Option<u32>) -> (PathBuf, String) 
     (root, base)
 }
 
-fn gk(root: &Path, args: &[&str], ci: bool) -> (i32, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gatekeeper"));
-    cmd.args(args)
-        .current_dir(root)
-        .env("XDG_CACHE_HOME", root.join("cache"));
-    cmd.env_remove("GATEKEEPER_HEAD");
+fn gk(root: &Root, args: &[&str], ci: bool) -> (i32, String) {
     if ci {
-        cmd.arg("--ci").env("GATEKEEPER_HEAD", "abc");
+        let args = [args, &["--ci"]].concat();
+        return support::gk(root, &args, &[("GATEKEEPER_HEAD", "abc")]);
     }
-    let out = cmd.output().expect("gatekeeper runs");
-    let text =
-        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    (out.status.code().expect("exit code"), text)
+    support::gk(root, args, &[])
 }
 
-fn pr(root: &Path, base: &str, summary: &str) -> (i32, String) {
+fn pr(root: &Root, base: &str, summary: &str) -> (i32, String) {
     fs::write(root.join("cov.json"), summary).expect("summary");
     let args = ["check", "--gate", "local/coverage", "--base", base];
     let mut args = args.to_vec();
@@ -71,11 +60,11 @@ fn pr(root: &Path, base: &str, summary: &str) -> (i32, String) {
     gk(root, &args, true)
 }
 
-fn drop_commit(root: &Path, message: &str) {
+fn drop_commit(root: &Root, message: &str) {
     drop_named(root, "2026-12-10-local-coverage-68", message);
 }
 
-fn drop_named(root: &Path, name: &str, message: &str) {
+fn drop_named(root: &Root, name: &str, message: &str) {
     fs::create_dir_all(root.join("ci/tests/coverage.d")).expect("dir");
     fs::write(
         root.join(format!("ci/tests/coverage.d/{name}.toml")),

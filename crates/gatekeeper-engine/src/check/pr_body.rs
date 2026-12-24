@@ -1,5 +1,5 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, fs, runner};
+use crate::{Error, Result, fs};
 
 fn merge_of(subject: &str, integration: &str) -> bool {
     let cut = |s: &str, prefix: &str| s.strip_prefix(prefix).unwrap_or(s).to_owned();
@@ -19,14 +19,12 @@ fn names(low: &str, sha: &str) -> bool {
 }
 
 fn named_head(cx: &Cx, body: &str, head: &str) -> Option<String> {
-    let git = |a: &[&str]| Some(runner::git(cx.root, a).ok()?.trim().to_owned());
     let low = body.to_ascii_lowercase();
     let mut c = head.to_owned();
     while !names(&low, &c) {
-        let subject = git(&["log", "-1", "--format=%s", &c]);
-        let parent = subject
-            .filter(|s| merge_of(s, &cx.config.integration))
-            .and_then(|_| git(&["rev-parse", &format!("{c}^1")]));
+        let merge = cx.repo.commit(&c);
+        let merge = merge.filter(|m| merge_of(&m.subject(), &cx.config.integration));
+        let parent = merge.and_then(|m| m.parents.into_iter().next());
         let Some(p) = parent else {
             return Some(format!(
                 "the PR body's evidence names no sha of head {head:.7}: re-run the gates at the head and `gh pr edit --body` with it"
@@ -63,12 +61,10 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         cx.say("no PR body: nothing to check");
         return Ok(Vec::new());
     };
-    let body = fs::read(file)?;
+    let body = fs::read(&cx.root.join(file))?;
     let head = match cx.facts.head.as_deref().filter(|h| !h.is_empty()) {
         Some(h) => h.to_owned(),
-        None => runner::git(cx.root, &["rev-parse", "HEAD"])?
-            .trim()
-            .to_owned(),
+        None => cx.repo.head()?,
     };
     if head.len() < 7 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(Error(format!(

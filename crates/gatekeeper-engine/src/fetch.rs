@@ -1,4 +1,5 @@
-use crate::{Error, Result, fs, packs, runner};
+use crate::programs::Programs;
+use crate::{Error, Result, fs, packs};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -133,35 +134,41 @@ pub(crate) fn pin(name: &str) -> Result<String> {
     Ok([&[file.version()], &shas[..]].concat().join(" "))
 }
 
-pub(crate) fn tool(name: &str, cache: &Path) -> Result<PathBuf> {
+/// Where fetched tools are kept, and what starts curl, tar and a tool's setup.
+pub type Shelf<'a> = (&'a Path, &'a dyn Programs);
+
+pub(crate) fn tool(name: &str, shelf: Shelf) -> Result<PathBuf> {
     let (file, target) = parsed(name)?;
     match file {
         ToolFile::Binary(file) => {
             let asset = file.asset.get(target);
             let asset = asset
                 .ok_or_else(|| Error(format!("{name} {}: no asset for {target}", file.version)))?;
-            asset_path(asset, file.setup.as_deref(), cache)
+            asset_path(asset, file.setup.as_deref(), shelf)
         }
-        ToolFile::Node(file) => node_path(&file, target, cache),
+        ToolFile::Node(file) => node_path(&file, target, shelf),
     }
 }
 
 pub(crate) fn resolve(
     name: &str,
-    cache: &Path,
+    shelf: Shelf,
     own: &BTreeMap<String, PathBuf>,
 ) -> Result<PathBuf> {
     own.get(name)
-        .map_or_else(|| tool(name, cache), |path| Ok(path.clone()))
+        .map_or_else(|| tool(name, shelf), |path| Ok(path.clone()))
 }
 
-pub(crate) fn curl(url: &str, to: &Path) -> Result<()> {
+pub(crate) fn curl(url: &str, to: &Path, programs: &dyn Programs) -> Result<()> {
     let dest = to.to_string_lossy();
-    runner::ok("curl", &["-sSfL", "-o", &dest, url], Path::new(".")).map(drop)
+    let args = ["-sSfL", "-o", &dest, url];
+    programs.ok("curl", &args, Path::new(".")).map(drop)
 }
 
-fn download(url: &str, sha256: &str, to: &Path) -> Result<()> {
-    curl(url, to)?;
+type Pinned<'a> = (&'a str, &'a str);
+
+fn download((url, sha256): Pinned, to: &Path, programs: &dyn Programs) -> Result<()> {
+    curl(url, to, programs)?;
     let got = sha256_hex(&std::fs::read(to).map_err(|e| Error::at(to, e))?);
     if got != sha256 {
         fs::remove_file(to)?;
@@ -172,13 +179,13 @@ fn download(url: &str, sha256: &str, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn unpack(url: &str, sha256: &str, into: &Path, more: &[&str]) -> Result<()> {
+fn unpack(pinned: Pinned, into: &Path, more: &[&str], programs: &dyn Programs) -> Result<()> {
     let tgz = into.with_extension("tgz");
     fs::dir(into)?;
-    download(url, sha256, &tgz)?;
+    download(pinned, &tgz, programs)?;
     let (from, to) = (tgz.to_string_lossy(), into.to_string_lossy());
     let args = [&["-xzf", &from, "-C", &to], more].concat();
-    runner::ok("tar", &args, Path::new("."))?;
+    programs.ok("tar", &args, Path::new("."))?;
     fs::remove_file(&tgz)
 }
 
@@ -237,31 +244,36 @@ fn installed(dir: &Path, bin: &str, lay: impl FnOnce(&Path) -> Result<()>) -> Re
 }
 
 /// # Errors
-pub fn node_path(tool: &NodeTool, target: &str, cache: &Path) -> Result<PathBuf> {
+pub fn node_path(tool: &NodeTool, target: &str, (cache, programs): Shelf) -> Result<PathBuf> {
     let pins: Vec<&str> = tool.wanted(target).map(|p| p.sha256.as_str()).collect();
     let dir = cache.join("tools");
     let dir = dir.join(sha256_hex(pins.join("\n").as_bytes()));
     installed(&dir, &format!("node_modules/{}", tool.bin), |tree| {
         tool.wanted(target).try_for_each(|p| {
             let into = tree.join("node_modules").join(&p.name);
-            unpack(&p.url, &p.sha256, &into, &["--strip-components=1"])
+            unpack(
+                (&p.url, &p.sha256),
+                &into,
+                &["--strip-components=1"],
+                programs,
+            )
         })
     })
 }
 
 /// # Errors
-pub fn asset_path(asset: &Asset, setup: Option<&str>, cache: &Path) -> Result<PathBuf> {
-    let (url, sha256) = (&asset.url, &asset.sha256);
-    let dir = cache.join("tools").join(sha256);
+pub fn asset_path(asset: &Asset, setup: Option<&str>, (cache, programs): Shelf) -> Result<PathBuf> {
+    let pinned = (&*asset.url, &*asset.sha256);
+    let dir = cache.join("tools").join(&asset.sha256);
     let Some(bin) = &asset.bin else {
         return installed(&dir, "tool", |tree| {
-            download(url, sha256, &tree.join("tool"))
+            download(pinned, &tree.join("tool"), programs)
         });
     };
     installed(&dir, bin, |tree| {
-        unpack(url, sha256, tree, &[])?;
+        unpack(pinned, tree, &[], programs)?;
         setup.map_or(Ok(()), |script| {
-            runner::ok("sh", &["-euc", script], tree).map(drop)
+            programs.ok("sh", &["-euc", script], tree).map(drop)
         })
     })
 }

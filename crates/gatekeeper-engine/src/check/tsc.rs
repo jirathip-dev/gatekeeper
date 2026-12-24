@@ -45,10 +45,10 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
             ))
         })?;
         let tsc = tsc.to_string_lossy();
-        let shown = runner::capture(&tsc, &["--showConfig", "-p", project], cx.root)?;
+        let shown = cx.output(&tsc, &["--showConfig", "-p", project])?;
         findings.extend(floor(project, &runner::stdout(&shown)));
         let args = ["--noEmit", "--pretty", "false", "-p", project];
-        let out = runner::capture(&tsc, &args, cx.root)?;
+        let out = cx.output(&tsc, &args)?;
         if !out.status.success() {
             let text = runner::stdout(&out);
             if text.is_empty() {

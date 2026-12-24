@@ -21,7 +21,7 @@ struct Ran {
 }
 
 fn ran(dir: &Dir, cx: &RunCtx) -> Ran {
-    dir.git(&["init", "-q"]);
+    dir.repo.init("main").expect("init");
     let gate = gate("rust/tests", GATE);
     fs::dir(&cx.out).expect("out");
     let report = run::gate(&gate, (Shard::ONE, None), &[], cx).expect("ran");

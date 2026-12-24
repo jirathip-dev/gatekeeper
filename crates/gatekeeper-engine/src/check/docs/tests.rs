@@ -11,7 +11,7 @@ fn checked(dir: &Dir, head: &str, body: &str) -> (Vec<String>, String) {
     let mut cx = lane(dir);
     cx.config.docs = toml::from_str("watch = [\"lib/**\"]\nwatch_skip_heads = [\"release/*\"]")
         .expect("docs config");
-    cx.base = Some(dir.git(&["rev-parse", "HEAD"]));
+    cx.base = Some(dir.repo.head().expect("head"));
     cx.facts.head_ref = Some(head.to_owned());
     cx.pr_body = Some(dir.path().join("body"));
     let note = OnceCell::new();

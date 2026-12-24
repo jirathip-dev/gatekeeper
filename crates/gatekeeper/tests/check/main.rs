@@ -4,6 +4,12 @@ mod common;
 #[path = "../../../gatekeeper-engine/tests/support/ci.rs"]
 mod ci;
 
+#[path = "../../../gatekeeper-engine/tests/support/repo.rs"]
+mod memory;
+
+#[path = "../../../gatekeeper-engine/tests/support/shell.rs"]
+mod shell;
+
 mod arch_baseline;
 mod cache;
 mod check;

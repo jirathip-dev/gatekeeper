@@ -7,12 +7,12 @@ pub use rules::select;
 pub use split::split;
 
 use crate::fetch::sha256_hex;
+use crate::programs::Ended;
 use crate::run::{RunCtx, Vars};
-use crate::runner::{self, Ended};
 use crate::{Error, Result, fs};
 use gatekeeper_model::{
     Evidence, Failure, Files, Full, GateId, GateReport, Graph, Millis, Outcome, Plan, Planned,
-    Select, Selected, Selection, Shard, Skip, TestFile, Timings, Trigger, TsPack, Why,
+    Select, Selected, Selection, Shard, Skip, TestFile, Timings, Trigger, Why,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -109,20 +109,23 @@ fn recorded(cx: &RunCtx, gate: &GateId) -> Result<Timings> {
 }
 
 fn gather(
-    (select, ts): (&Select, Option<&TsPack>),
+    select: &Select,
     (trigger, graph): (&Trigger, &Graph),
-    (root, env, base): (&Path, &[(String, String)], Option<&str>),
+    cx: &RunCtx,
     (log, deadline): (&mut File, Instant),
 ) -> Result<(BTreeSet<TestFile>, Selection)> {
+    let ts = cx.config.ts.as_ref();
     let ts = ts.ok_or_else(|| Error("[select] needs [ts]".into()))?;
-    match runner::shell(&ts.install, (root, env, &[]), log, deadline)? {
+    let (root, base, env) = (&*cx.root, cx.base.as_deref(), cx.gate_env());
+    match (cx.programs).shell(&ts.install, (root, &env, &[]), log, deadline)? {
         Ended::Exit(0) => {}
         ended => return Err(Error(format!("[ts] install `{}`: {ended:?}", ts.install))),
     }
-    let universe = vitest::list(root, &select.vitest, None)?;
+    let at = (root, &*cx.programs);
+    let universe = vitest::list(at, &select.vitest, None)?;
     let closure = match (trigger, base) {
         (Trigger::Everything(_), _) => BTreeSet::new(),
-        (Trigger::Change(_), Some(base)) => vitest::list(root, &select.vitest, Some(base))?,
+        (Trigger::Change(_), Some(base)) => vitest::list(at, &select.vitest, Some(base))?,
         (Trigger::Change(_), None) => return Err(Error("a change with no base to list".into())),
     };
     let texts = universe.iter();
@@ -147,9 +150,9 @@ fn chosen(
     let gate = &planned.gate;
     let deadline = start + gate.budget.limit();
     let (universe, selection) = gather(
-        (select, cx.config.ts.as_ref()),
+        select,
         (&plan.trigger, &plan.workspace.graph),
-        (&cx.root, &cx.gate_env(), cx.base.as_deref()),
+        cx,
         (log, deadline),
     )?;
     let every = universe.iter().map(|t| (t, UNREASONED));
@@ -174,7 +177,7 @@ fn chosen(
     };
     let stem = cx.out.join(gate.id.file_stem());
     fs::write_json(&stem.with_extension("selection.json"), &written)?;
-    let mut note = line(&selection, universe.len(), start.elapsed());
+    let mut note = line(&selection, universe.len(), cx.programs.since(start));
     if shard.of.get() > 1 {
         write!(note, " · shard {shard} runs {}", files.len()).ok();
     }
@@ -189,7 +192,7 @@ fn chosen(
             full: full.cloned(),
             by: tally(&selection),
             digest,
-            took: start.elapsed().into(),
+            took: cx.programs.since(start).into(),
         },
         files,
         note,
@@ -206,7 +209,7 @@ pub(crate) fn pick(
     let Some(select) = &planned.gate.select else {
         return Ok(None);
     };
-    let start = Instant::now();
+    let start = cx.programs.now();
     let path = format!("{}.select.log", planned.gate.id.file_stem());
     let path = cx.out.join(path);
     let log = File::create(&path).map_err(|e| Error::at(&path, e));
@@ -220,7 +223,7 @@ pub(crate) fn pick(
     let log = log.to_string_lossy().into_owned();
     let ended = |outcome| {
         let mut report = GateReport::unrun(&planned.gate, outcome);
-        report.took = start.elapsed().into();
+        report.took = cx.programs.since(start).into();
         report.log = log;
         report
     };

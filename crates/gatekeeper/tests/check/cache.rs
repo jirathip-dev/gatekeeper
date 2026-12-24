@@ -1,7 +1,5 @@
-use crate::common::git;
+use crate::support::{Root, executable, folder, git, gk};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const CONFIG: &str = "packs = []\nintegration = \"staging\"\npin = \"checkout\"\n\n[cache]\n";
 const KEYED: &str = "about = \"passes\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"test ! -e target/flag\"\nversions = [\"echo 1\"]\n";
@@ -9,11 +7,8 @@ const SURE: &str =
     "packs = []\nintegration = \"staging\"\npin = \"checkout\"\n\n[cache]\nrecheck = 1000000\n";
 const BARE: &str = "about = \"bare\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"true\"\n";
 
-fn repo(name: &str, config: &str, gates: &[(&str, &str)]) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if root.exists() {
-        fs::remove_dir_all(&root).expect("clean");
-    }
+fn repo(name: &str, config: &str, gates: &[(&str, &str)]) -> Root {
+    let root = folder(name);
     fs::create_dir_all(root.join(".gatekeeper/gates")).expect("gates dir");
     fs::write(root.join(".gatekeeper/config.toml"), config).expect("config");
     fs::write(
@@ -31,24 +26,6 @@ fn repo(name: &str, config: &str, gates: &[(&str, &str)]) -> PathBuf {
 }
 
 const PR: [&str; 6] = ["check", "--ci", "--pr", "41", "--results", "cache/results"];
-
-fn gk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gatekeeper"));
-    cmd.args(args)
-        .current_dir(root)
-        .env("XDG_CACHE_HOME", root.join("cache"));
-    cmd.env_remove("GATEKEEPER_JOB_START");
-    let out = cmd
-        .envs(env.iter().copied())
-        .output()
-        .expect("gatekeeper runs");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    (out.status.code().expect("exit code"), text)
-}
 
 #[test]
 fn a_second_check_prints_cached_with_its_proof() {
@@ -188,11 +165,7 @@ fn a_rebuilt_repo_tool_misses() {
     fs::create_dir_all(root.join("target")).expect("target");
     let tool = root.join("target/al");
     fs::write(&tool, "#!/bin/sh\nexit 0\n").expect("tool");
-    Command::new("chmod")
-        .arg("+x")
-        .arg(&tool)
-        .status()
-        .expect("chmod");
+    executable(&tool);
     let (code, first) = gk(&root, &["check"], &[]);
     assert_eq!(code, 0, "{first}");
     let (_, second) = gk(&root, &["check"], &[]);
@@ -205,7 +178,7 @@ fn a_rebuilt_repo_tool_misses() {
 
 const PROJECTS: &str = "about = \"per project\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"test ! -e target/flag\"\nversions = [\"echo 1\"]\nprojects = [\"pkgs/*\"]\n";
 
-fn three_projects(name: &str, cache: &str) -> PathBuf {
+fn three_projects(name: &str, cache: &str) -> Root {
     let config = format!("{CONFIG}{cache}\n[scope]\ngraphs = [\"pnpm\"]\n");
     let root = repo(name, &config, &[("each", PROJECTS)]);
     let files = [

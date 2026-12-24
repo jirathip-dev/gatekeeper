@@ -1,5 +1,6 @@
 use crate::baseline::Written;
 use crate::ratchet::{folder, judge, reports};
+use crate::repo::Files;
 use crate::run::CheckCx as Cx;
 use crate::{Result, arch, fs, packs, runner};
 use gatekeeper_model::{CountName, Counted, DUPLICATION_IGNORED, DUPLICATION_STEP, Glob, PackId};
@@ -38,7 +39,7 @@ fn scan(cx: &Cx) -> Result<Scan> {
         .map(|g| Glob::try_from((*g).to_owned()));
     out.ignored = fixed.collect::<std::result::Result<_, String>>()?;
     out.ignored.extend(arch::config::generated(cx.root)?);
-    let files = runner::listed(cx.root, &runner::PRESENT)?;
+    let files = cx.repo.files(Files::Both)?;
     for g in &config.duplication.ignore.0 {
         if !files.iter().any(|f| g.matches(f)) {
             out.findings.push(format!(

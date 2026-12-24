@@ -3,12 +3,12 @@ Run: -p gatekeeper --test check
 
 --- a/crates/gatekeeper-engine/src/pin.rs
 +++ b/crates/gatekeeper-engine/src/pin.rs
-@@ -237,4 +237,6 @@
+@@ -213,4 +213,6 @@
      let tools = crate::config::tools(&own, root);
 -    let farrier =
--        fetch::resolve("farrier", cache, &tools).map_err(|e| Error(format!("farrier: {e}")))?;
+-        fetch::resolve("farrier", shelf, &tools).map_err(|e| Error(format!("farrier: {e}")))?;
 +    let farrier = match tools.get("farrier") {
-+        Some(_) => fetch::resolve("farrier", cache, &tools)?,
++        Some(_) => fetch::resolve("farrier", shelf, &tools)?,
 +        None => PathBuf::from("farrier"),
 +    };
      Ok((text, own, farrier))

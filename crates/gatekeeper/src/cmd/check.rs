@@ -1,4 +1,5 @@
-use crate::cli::{self, Args, say, say_gate};
+use crate::Caller;
+use crate::cli::{self, Args};
 use gatekeeper_engine::ci::{self, secs};
 use gatekeeper_engine::run::{self, RunCtx};
 use gatekeeper_engine::{Error, Result, VERSION, config, plan, scope};
@@ -7,7 +8,6 @@ use gatekeeper_model::{
     Plan, Trigger, Widened, job_label,
 };
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 fn log_lines(root: &Path, log: &str, limit: FailLines) -> Vec<String> {
     let text = std::fs::read_to_string(root.join(log)).unwrap_or_default();
@@ -82,7 +82,7 @@ fn details(root: &Path, limit: FailLines, gate: &Gate, r: &GateReport) -> Vec<St
     lines
 }
 
-fn show(root: &Path, limit: FailLines, gate: &Gate, r: &GateReport) {
+fn show(caller: &Caller, limit: FailLines, gate: &Gate, r: &GateReport) {
     let budget = r.budget.0;
     let (rest, ran) = match &r.outcome {
         Outcome::Skipped(why) => (format!("{:>16}  {why}", ""), false),
@@ -93,37 +93,41 @@ fn show(root: &Path, limit: FailLines, gate: &Gate, r: &GateReport) {
         }
         _ => (format!("{:>6} / {budget:>4}s", secs(r.took)), true),
     };
-    say_gate(r.outcome.word(), &r.id, rest);
+    caller.say_gate(r.outcome.word(), &r.id, rest);
     if ran {
-        for line in details(root, limit, gate, r) {
-            say(&format!("      {line}"));
+        for line in details(&caller.root, limit, gate, r) {
+            caller.say(&format!("      {line}"));
         }
     }
 }
 
-fn prepare(args: &Args, root: &Path) -> Result<(Plan, RunCtx, CacheMode)> {
+fn prepare(args: &Args, caller: &Caller) -> Result<(Plan, RunCtx, CacheMode)> {
+    let root = &*caller.root;
     let config = config::load(root)?;
     let host = args.host(root);
     let given = args.value("--base").map(str::to_owned);
     let pushed = host != Host::Lane && given.is_none();
-    let base = given.or_else(|| run::default_base(root, &config.integration));
-    let mut filter = args.filter()?;
+    let base = given.or_else(|| {
+        let branch = format!("origin/{}", config.integration);
+        caller.repo.merge_base(&[&branch, "HEAD"]).ok()
+    });
+    let mut filter = args.filter(caller)?;
     filter.trigger = match &base {
         _ if args.has("--all") => Trigger::Everything(Widened::Forced),
         _ if pushed => Trigger::Everything(Widened::NotAPullRequest),
         None => Trigger::Everything(Widened::NoBase),
-        Some(b) => Trigger::Change(scope::changed(root, b)?),
+        Some(b) => Trigger::Change(scope::changed(&*caller.repo, b)?),
     };
     let plan = plan::repo(&config, root, &|_| host, &filter)?;
-    let (mode, results) = cli::results(&config, args, root)?;
-    let mut cx = cli::lane(root, config)?;
+    let (mode, results) = cli::results(&config, args, caller)?;
+    let mut cx = caller.lane(config)?;
     cx.base = base;
     cx.pr_body = args.value("--pr-body").map(PathBuf::from);
-    cx.after_reports = args.value("--after-reports").map(PathBuf::from);
-    cx.timings = args.value("--timings").map(PathBuf::from);
+    cx.after_reports = args.value("--after-reports").map(|d| root.join(d));
+    cx.timings = args.value("--timings").map(|d| root.join(d));
     cx.results = results;
     cx.host = host;
-    cx.job_start = cli::job_start();
+    cx.job_start = caller.job_start();
     if let Some(limit) = args.value("--fail-lines") {
         cx.config.report.fail_lines = limit
             .parse()
@@ -147,7 +151,7 @@ const VALUED: [&str; 12] = [
     "--fail-lines",
 ];
 
-fn header(plan: &Plan, cx: &RunCtx, mode: &CacheMode) {
+fn header(caller: &Caller, plan: &Plan, cx: &RunCtx, mode: &CacheMode) {
     let legs = plan.jobs.iter().map(|j| job_label(&j.leg, j.shard));
     let base = cx
         .base
@@ -157,24 +161,23 @@ fn header(plan: &Plan, cx: &RunCtx, mode: &CacheMode) {
         Trigger::Change(files) => format!("{} files changed", files.len()),
         Trigger::Everything(_) => "every gate".to_owned(),
     };
-    say(&format!(
+    caller.say(&format!(
         "gatekeeper {VERSION} · legs {} · base {base} · {scope} · host {} · {mode}",
         legs.collect::<Vec<_>>().join(" "),
         cx.host.label()
     ));
     if let Some(affected) = &plan.affected {
-        say(&format!("scope: {affected}"));
+        caller.say(&format!("scope: {affected}"));
     }
 }
 
 /// `check [--pack P] [--leg L] [--shard I/N] [--gate ID] [--base REV] [--pr-body FILE] [--after-reports DIR] [--results DIR] [--timings DIR] [--fail-lines N|all] [--all] [--no-cache] [--nightly] [--ci [--pr N | --push BRANCH]]`.
-pub fn run(args: &[String]) -> Result<ExitCode> {
+pub fn run(args: &[String], caller: &Caller) -> Result<u8> {
     let args = Args::parse(args, &VALUED, &["--all", "--no-cache", "--nightly", "--ci"])?;
-    let root = cli::root()?;
-    let (plan, cx, mode) = prepare(&args, &root)?;
-    header(&plan, &cx, &mode);
+    let (plan, cx, mode) = prepare(&args, caller)?;
+    header(caller, &plan, &cx, &mode);
     let limit = cx.config.report.fail_lines;
-    let report = run::run(&plan, &cx, &mut |gate, r| show(&root, limit, gate, r))?;
+    let report = run::run(&plan, &cx, &mut |gate, r| show(caller, limit, gate, r))?;
     let gates = report.jobs.iter().flat_map(|j| &j.gates);
     let failed = gates.clone().filter(|g| g.outcome.fails());
     let failed: Vec<String> = failed.map(|g| g.id.to_string()).collect();
@@ -187,6 +190,6 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
     } else {
         format!("{} failed: {}", failed.len(), failed.join(", "))
     };
-    say(&format!("{said}{cached} · setup {setup}"));
+    caller.say(&format!("{said}{cached} · setup {setup}"));
     Ok(cli::exit(!failed.is_empty()))
 }

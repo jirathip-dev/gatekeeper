@@ -72,11 +72,11 @@ fn a_tool_already_in_the_cache_is_used_as_it_is() {
     );
     dir.write(&bin, "#!/bin/sh\n");
     assert_eq!(
-        tool("farrier", dir.path()).expect("cached"),
+        tool("farrier", (dir.path(), &*dir.programs)).expect("cached"),
         dir.path().join(bin)
     );
     let own = [("farrier".to_owned(), "/own/farrier".into())].into();
-    let mine = resolve("farrier", dir.path(), &own).expect("own");
+    let mine = resolve("farrier", (dir.path(), &*dir.programs), &own).expect("own");
     assert_eq!(mine, Path::new("/own/farrier"));
 }
 

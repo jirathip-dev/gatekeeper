@@ -83,7 +83,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         .filter_map(|(l, n)| parse(n, l))
         .collect();
     for c in &mut checks {
-        let o = runner::sh(&c.cmd, cx.root)?;
+        let o = cx.programs.sh(&c.cmd, cx.root)?;
         c.passed = o.status.success();
         if c.passed {
             continue;

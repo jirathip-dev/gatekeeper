@@ -74,15 +74,27 @@ index crates/gatekeeper-model/src
 tests crates/gatekeeper-model/tests/model ''
 
 tests crates/gatekeeper-engine/tests/engine \
-    '#[path = "../support/rng.rs"]
-mod rng;'
+    '#[path = "../support/repo.rs"]
+mod repo;
+
+#[path = "../support/rng.rs"]
+mod rng;
+
+#[path = "../support/shell.rs"]
+mod shell;'
 
 tests crates/gatekeeper/tests/check \
     '#[path = "../common/mod.rs"]
 mod common;
 
 #[path = "../../../gatekeeper-engine/tests/support/ci.rs"]
-mod ci;'
+mod ci;
+
+#[path = "../../../gatekeeper-engine/tests/support/repo.rs"]
+mod memory;
+
+#[path = "../../../gatekeeper-engine/tests/support/shell.rs"]
+mod shell;'
 
 module crates/gatekeeper-engine/src/check \
     'use crate::Result;
@@ -94,10 +106,10 @@ type Table<T> = &'"'"'static [(&'"'"'static str, fn(&CheckCx) -> Result<T>)];' \
     BASELINE 'Table<Written>' baseline
 
 module crates/gatekeeper/src/cmd \
-    'use gatekeeper_engine::Result;
-use std::process::ExitCode;
+    'use crate::Caller;
+use gatekeeper_engine::Result;
 
-type Verb = fn(&[String]) -> Result<ExitCode>;' \
+type Verb = fn(&[String], &Caller) -> Result<u8>;' \
     RUN '&[(&str, Verb)]' run
 
 ./.gatekeeper/run skill --to skill

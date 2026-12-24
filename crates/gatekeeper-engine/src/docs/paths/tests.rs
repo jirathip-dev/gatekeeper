@@ -1,6 +1,7 @@
 use super::*;
 use crate::docs::scope::Class;
 use crate::testing::Dir;
+use gatekeeper_model::{Config, Glob};
 
 fn doc() -> Doc {
     Doc {
@@ -34,7 +35,13 @@ fn a_path_like_span_under_a_real_folder_exists_and_holds_its_line() {
         (".gitignore", "src/out\n"),
     ];
     let dir = Dir::of("doc-paths", &files);
-    crate::runner::ok("git", &["init", "-q"], dir.path()).expect("git");
+    let stale = |skip: &[&str], spans: &[&str]| {
+        let mut config = Config::default();
+        let globs = skip.iter().map(|g| Glob::try_from((*g).to_owned()));
+        config.docs.skip = globs.map(|g| g.expect("glob")).collect();
+        dir.checked(config, |cx| stale(cx, &doc(), &text(spans, &[])))
+    };
+    dir.repo.init("main").expect("init");
     let none = |s: &str| format!("docs/a.md: `{s}`: no such path");
     let short = |s: &str, n| format!("docs/a.md: `{s}`: src/a.rs has fewer than {n} lines");
     for good in [
@@ -58,7 +65,7 @@ fn a_path_like_span_under_a_real_folder_exists_and_holds_its_line() {
         "src/gone.rs:x",
         "../src/a.rs",
     ] {
-        let got = stale(dir.path(), &[], &doc(), &text(&[good], &[]));
+        let got = stale(&[], &[good]);
         assert_eq!(got, Vec::<String>::new(), "{good}");
     }
     let spans = [
@@ -68,9 +75,8 @@ fn a_path_like_span_under_a_real_folder_exists_and_holds_its_line() {
         "../src/no.rs",
         "src/skip",
     ];
-    let skip = [Glob::try_from("src/skip".to_owned()).expect("glob")];
     assert_eq!(
-        stale(dir.path(), &skip, &doc(), &text(&spans, &[])),
+        stale(&["src/skip"], &spans),
         [
             none("src/gone.rs"),
             short("src/a.rs:4", 4),
@@ -78,8 +84,5 @@ fn a_path_like_span_under_a_real_folder_exists_and_holds_its_line() {
             none("../src/no.rs")
         ]
     );
-    assert_eq!(
-        stale(dir.path(), &[], &doc(), &text(&["gone.md:1"], &[])),
-        Vec::<String>::new()
-    );
+    assert_eq!(stale(&[], &["gone.md:1"]), Vec::<String>::new());
 }

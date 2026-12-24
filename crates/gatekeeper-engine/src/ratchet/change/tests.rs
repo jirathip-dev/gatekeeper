@@ -1,5 +1,6 @@
 use super::*;
 use crate::testing::Dir;
+use gatekeeper_model::Config;
 
 fn why(touched: &[Touched]) -> Vec<(&str, &str, &str)> {
     let each = touched.iter();
@@ -9,13 +10,22 @@ fn why(touched: &[Touched]) -> Vec<(&str, &str, &str)> {
 
 const SHRINK: &str = "[[shrink.list]]\nname = \"old\"\nglobs = [\"a/**\", \"b/**\"]\nexclude = [\"a/x/**\"]\nlist = \"ci/old.txt\"\n[[shrink.count]]\nname = \"todo\"\nrun = \"wc -l\"\n";
 
-fn shrunk(dir: &Dir, base: &str, now: &str) -> Vec<(String, String)> {
+fn touched_in(dir: &Dir, base: &str, now: &str) -> Result<Vec<Touched>> {
     let table: toml::Table = toml::from_str(now).expect("config");
-    let head = table
-        .get("shrink")
-        .cloned()
-        .map_or_else(ShrinkConfig::default, |s| s.try_into().expect("shrink"));
-    let got = shrink_touched(dir.path(), base, &head).expect("touched");
+    let shrink = table.get("shrink").cloned();
+    let config = Config {
+        shrink: shrink.map_or_else(ShrinkConfig::default, |s| s.try_into().expect("shrink")),
+        ..Config::default()
+    };
+    dir.checked(config, |cx| shrink_touched(cx, base))
+}
+
+fn plain<T>(dir: &Dir, f: impl FnOnce(&Cx) -> T) -> T {
+    dir.checked(Config::default(), f)
+}
+
+fn shrunk(dir: &Dir, base: &str, now: &str) -> Vec<(String, String)> {
+    let got = touched_in(dir, base, now).expect("touched");
     let each = got
         .iter()
         .map(|t| (t.file.clone(), format!("{}: {}", t.count, t.why)));
@@ -73,20 +83,18 @@ fn a_line_added_to_a_shrink_list_is_touched() {
     dir.remove("ci/old.txt");
     assert_eq!(shrunk(&dir, &base, SHRINK), []);
     dir.write("ci/old.txt/a", "");
-    let head = toml::from_str::<toml::Table>(SHRINK).expect("config")["shrink"].clone();
-    let unreadable = shrink_touched(dir.path(), &base, &head.try_into().expect("shrink"));
-    assert!(unreadable.is_err());
+    assert!(touched_in(&dir, &base, SHRINK).is_err());
 }
 
 #[test]
 fn only_a_file_is_read_from_a_revision() {
     let dir = Dir::of("change-blob", &[("a/b.txt", "text\n")]);
     let base = dir.commit("base");
-    let at = |path: &str| blob_at(dir.path(), &base, path).expect("read");
+    let at = |path: &str| dir.repo.blob(&base, path).expect("read");
     assert_eq!(at("a/b.txt").as_deref(), Some("text\n"));
     assert_eq!(at("a"), None);
     assert_eq!(at("a/c.txt"), None);
-    let none = shrink_touched(dir.path(), &base, &ShrinkConfig::default());
+    let none = touched_in(&dir, &base, "");
     assert!(none.expect("no config at the base").is_empty());
 }
 
@@ -112,7 +120,7 @@ fn a_baseline_grows_by_its_new_lines_only() {
     dir.write(&list("core-notes.md"), "a\n");
     dir.write(&list("local-own.txt"), "a\n");
     dir.commit("grow");
-    let grown = grown(dir.path(), &base).expect("grown");
+    let grown = plain(&dir, |cx| grown(cx, &base)).expect("grown");
     let each: Vec<_> = grown
         .into_iter()
         .map(|g| g.touched())
@@ -132,16 +140,16 @@ fn a_baseline_grows_by_its_new_lines_only() {
 }
 
 #[test]
-fn a_moved_pin_and_the_branch_s_messages_are_read_from_git() {
+fn a_moved_pin_and_the_branch_s_messages_are_read_from_the_repo() {
     let dir = Dir::of("change-pin", &[(config::PATH, "pin = \"checkout\"\n")]);
     let base = dir.commit("base");
     dir.write(config::PATH, "pin = \"checkout\"\npacks = []\n");
     dir.commit("first\n\nbody");
-    assert!(!pin_moved(dir.path(), &base));
+    assert!(!plain(&dir, |cx| pin_moved(cx, &base)));
     dir.write(config::PATH, "pin = \"other\"\n");
-    assert!(pin_moved(dir.path(), &base));
+    assert!(plain(&dir, |cx| pin_moved(cx, &base)));
     assert_eq!(
-        bodies(dir.path(), &base).expect("log").trim(),
+        plain(&dir, |cx| bodies(cx, &base)).expect("log").trim(),
         "first\n\nbody"
     );
 }
@@ -159,7 +167,7 @@ fn a_ceiling_folder_takes_only_a_new_lower_file() {
         ],
     );
     let base = dir.commit("base");
-    let now = || touched(dir.path(), &base).expect("touched");
+    let now = || plain(&dir, |cx| touched(cx, &base)).expect("touched");
     dir.write("ci/ratchet/README.md", "more words\n");
     dir.write("ci/ratchet/dup.d/c.toml", &ceiling(49));
     dir.write("ci/ratchet/new.d/a.toml", &ceiling(5));
@@ -198,7 +206,7 @@ fn a_law_holds_itself_its_files_and_its_place_in_the_config() {
     );
     let base = dir.commit("base");
     let now = || {
-        let got = laws(dir.path(), &base).expect("laws");
+        let got = plain(&dir, |cx| laws(cx, &base)).expect("laws");
         got.into_iter()
             .map(|c| (c.file, c.why, c.law))
             .collect::<Vec<_>>()

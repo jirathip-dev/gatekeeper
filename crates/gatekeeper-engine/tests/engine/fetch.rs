@@ -1,11 +1,71 @@
+use crate::shell::{Fake, Shell};
 use gatekeeper_engine::fetch::{
     Asset, BinaryTool, NodeTool, Package, ToolFile, asset_path, node_path, sha256_hex,
 };
+use gatekeeper_engine::programs::{Call, Host, Programs as _};
 use gatekeeper_engine::selftest::each;
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read as _, Write as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::LazyLock;
+
+const FAKES: [(&str, Fake); 2] = [("curl", curl), ("tar", tar)];
+
+static TOOLS: LazyLock<Shell> = LazyLock::new(|| Shell {
+    fakes: FAKES.to_vec(),
+    ..Shell::default()
+});
+
+fn curl(args: &[String], _: &Path, _: &BTreeMap<String, String>) -> (i32, String) {
+    let [flags, o, to, url] = args else {
+        panic!("curl {args:?}")
+    };
+    assert_eq!((flags.as_str(), o.as_str()), ("-sSfL", "-o"));
+    let from = url.strip_prefix("file://").expect("a file");
+    fs::copy(from, to).expect("served");
+    (0, String::new())
+}
+
+fn tar(args: &[String], cwd: &Path, _: &BTreeMap<String, String>) -> (i32, String) {
+    let [flags, from, c, to, more @ ..] = args else {
+        panic!("tar {args:?}")
+    };
+    assert_eq!((flags.as_str(), c.as_str()), ("-xzf", "-C"));
+    let text = fs::read_to_string(cwd.join(from)).expect("archive");
+    let (path, text) = text.split_once('\n').expect("packed");
+    let path = match more {
+        [] => path,
+        [strip] if strip == "--strip-components=1" => path.split_once('/').expect("a folder").1,
+        more => panic!("tar {more:?}"),
+    };
+    let path = Path::new(to).join(path);
+    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    fs::write(&path, text).expect("unpacked");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+    (0, String::new())
+}
+
+fn packed(archive: &Path, path: &str, text: &str) -> (String, String) {
+    fs::write(archive, format!("{path}\n{text}")).expect("archive");
+    let bytes = fs::read(archive).expect("archive");
+    (format!("file://{}", archive.display()), sha256_hex(&bytes))
+}
+
+fn ran(bin: &Path) -> Vec<u8> {
+    let mode = fs::metadata(bin).expect("the bin").permissions().mode();
+    assert_ne!(mode & 0o111, 0, "{} is executable", bin.display());
+    let out = TOOLS.output(&Call {
+        program: &bin.to_string_lossy(),
+        args: &[],
+        cwd: Path::new("."),
+        env: &[],
+        group: false,
+    });
+    out.expect("the bin runs").stdout
+}
 
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -27,7 +87,8 @@ fn a_download_whose_sha256_differs_from_the_pin_is_refused_and_not_cached() {
         bin: None,
     };
     let cache = dir.join("cache");
-    let err = asset_path(&asset, None, &cache).expect_err("a wrong checksum must be refused");
+    let err =
+        asset_path(&asset, None, (&cache, &*TOOLS)).expect_err("a wrong checksum must be refused");
     assert!(err.0.contains("refused"), "{err}");
     assert_eq!(in_tools(&cache), Vec::<String>::new());
 }
@@ -44,11 +105,11 @@ fn a_download_with_the_pinned_sha256_is_cached_and_runnable() {
         bin: None,
     };
     let cache = dir.join("cache");
-    let got = asset_path(&asset, None, &cache).expect("fetched");
+    let got = asset_path(&asset, None, (&cache, &*TOOLS)).expect("fetched");
     assert_eq!(fs::read(&got).expect("cached"), bytes);
     fs::remove_file(&file).expect("drop the source");
     assert_eq!(
-        asset_path(&asset, None, &cache).expect("served from the cache"),
+        asset_path(&asset, None, (&cache, &*TOOLS)).expect("served from the cache"),
         got
     );
 }
@@ -56,7 +117,11 @@ fn a_download_with_the_pinned_sha256_is_cached_and_runnable() {
 #[test]
 fn four_threads_that_fetch_one_tool_at_once_all_get_it() {
     let dir = scratch("fetch-at-once");
-    let (url, sha256) = tarball(&dir, "tool", "#!/bin/sh\necho tool\n");
+    let (url, sha256) = packed(
+        &dir.join("tool.tgz"),
+        "package/bin/run.js",
+        "#!/bin/sh\necho tool\n",
+    );
     let asset = Asset {
         url,
         sha256,
@@ -65,7 +130,7 @@ fn four_threads_that_fetch_one_tool_at_once_all_get_it() {
     let caches: Vec<PathBuf> = (0..5)
         .flat_map(|round| std::iter::repeat_n(dir.join(format!("cache-{round}")), 4))
         .collect();
-    let got = each(&caches, |cache| asset_path(&asset, None, cache));
+    let got = each(&caches, |cache| asset_path(&asset, None, (cache, &*TOOLS)));
     for path in got {
         assert!(path.expect("fetched").is_file());
     }
@@ -119,6 +184,26 @@ fn passed(child: Child) {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&said));
 }
 
+fn tarball(dir: &Path, name: &str, script: &str) -> (String, String) {
+    let src = dir.join(name);
+    fs::create_dir_all(src.join("package/bin")).expect("package");
+    fs::write(src.join("package/bin/run.js"), script).expect("script");
+    let tgz = dir.join(format!("{name}.tgz"));
+    let made = Command::new("tar")
+        .args([
+            "-czf",
+            &tgz.to_string_lossy(),
+            "-C",
+            &src.to_string_lossy(),
+            "package",
+        ])
+        .status()
+        .expect("tar runs");
+    assert!(made.success());
+    let bytes = fs::read(&tgz).expect("tgz");
+    (format!("file://{}", tgz.display()), sha256_hex(&bytes))
+}
+
 fn race(test: &str, fetch: impl Fn(String, String, &Path) -> PathBuf) {
     if let Some(dir) = child_dir() {
         let tgz = dir.join("tool.tgz");
@@ -154,7 +239,7 @@ fn bug_430_processes_that_fetch_one_asset_at_once_all_get_it() {
         "bug_430_processes_that_fetch_one_asset_at_once_all_get_it",
         |url, sha256, cache| {
             let bin = Some("package/bin/run.js".into());
-            asset_path(&Asset { url, sha256, bin }, None, cache).expect("fetched")
+            asset_path(&Asset { url, sha256, bin }, None, (cache, &Host)).expect("fetched")
         },
     );
 }
@@ -170,7 +255,7 @@ fn bug_430_processes_that_fetch_one_node_tool_at_once_all_get_it() {
                 sha256,
                 target: None,
             }]);
-            node_path(&tool, "this-target", cache).expect("fetched")
+            node_path(&tool, "this-target", (cache, &Host)).expect("fetched")
         },
     );
 }
@@ -193,10 +278,14 @@ fn paused_in_setup(test: &str, meanwhile: impl FnOnce(Child, &Path, &Asset)) {
             go.display()
         );
         let asset = asset((format!("file://{}", tgz.display()), sha256));
-        asset_path(&asset, Some(&setup), &cache).expect("fetched");
+        asset_path(&asset, Some(&setup), (&cache, &*TOOLS)).expect("fetched");
         return;
     }
-    let asset = asset(tarball(&dir, "tool", "#!/bin/sh\necho tool\n"));
+    let asset = asset(packed(
+        &dir.join("tool.tgz"),
+        "package/bin/run.js",
+        "#!/bin/sh\necho tool\n",
+    ));
     fifo(&go);
     let [child] = start(test, &dir);
     meanwhile(child, &dir, &asset);
@@ -207,14 +296,13 @@ fn bug_430_a_fetch_leaves_a_live_runs_work_alone_and_that_run_takes_the_finished
     let test = "bug_430_a_fetch_leaves_a_live_runs_work_alone_and_that_run_takes_the_finished_tool";
     paused_in_setup(test, |child, dir, asset| {
         let cache = dir.join("cache");
-        let bin = asset_path(asset, None, &cache).expect("fetched beside the live run");
+        let bin = asset_path(asset, None, (&cache, &*TOOLS)).expect("fetched beside the live run");
         assert_eq!(in_tools(&cache).len(), 2, "{:?}", in_tools(&cache));
         fs::write(&bin, "#!/bin/sh\necho first\n").expect("mark the finished tool");
         fs::write(dir.join("go"), "go\n").expect("go");
         passed(child);
         assert_eq!(in_tools(&cache), [asset.sha256.as_str()]);
-        let out = Command::new(&bin).output().expect("the bin runs");
-        assert_eq!(out.stdout, b"first\n");
+        assert_eq!(ran(&bin), b"first\n");
     });
 }
 
@@ -226,35 +314,19 @@ fn bug_430_work_left_by_a_killed_run_is_removed_by_the_next_fetch_of_any_tool() 
         child.kill().expect("kill");
         child.wait().expect("killed");
         assert_eq!(in_tools(&cache).len(), 1);
-        let (url, sha256) = tarball(dir, "other", "#!/bin/sh\necho other\n");
+        let (url, sha256) = packed(
+            &dir.join("other.tgz"),
+            "package/bin/run.js",
+            "#!/bin/sh\necho other\n",
+        );
         let bin = asset.bin.clone();
         let other = Asset { url, sha256, bin };
-        asset_path(&other, None, &cache).expect("another tool");
+        asset_path(&other, None, (&cache, &*TOOLS)).expect("another tool");
         assert_eq!(in_tools(&cache), [other.sha256.as_str()]);
-        let bin = asset_path(asset, None, &cache).expect("the killed run's tool");
+        let bin = asset_path(asset, None, (&cache, &*TOOLS)).expect("the killed run's tool");
         assert!(bin.is_file());
         fs::write(dir.join("go"), "go\n").expect("release the orphaned setup");
     });
-}
-
-fn tarball(dir: &Path, name: &str, script: &str) -> (String, String) {
-    let src = dir.join(name);
-    fs::create_dir_all(src.join("package/bin")).expect("package");
-    fs::write(src.join("package/bin/run.js"), script).expect("script");
-    let tgz = dir.join(format!("{name}.tgz"));
-    let made = Command::new("tar")
-        .args([
-            "-czf",
-            &tgz.to_string_lossy(),
-            "-C",
-            &src.to_string_lossy(),
-            "package",
-        ])
-        .status()
-        .expect("tar runs");
-    assert!(made.success());
-    let bytes = fs::read(&tgz).expect("tgz");
-    (format!("file://{}", tgz.display()), sha256_hex(&bytes))
 }
 
 fn node_tool(packages: Vec<Package>) -> NodeTool {
@@ -268,8 +340,12 @@ fn node_tool(packages: Vec<Package>) -> NodeTool {
 #[test]
 fn npm_tarballs_with_their_pinned_sha256_make_one_node_modules_and_other_targets_are_skipped() {
     let dir = scratch("fetch-node");
-    let (url, sha256) = tarball(&dir, "tool", "#!/bin/sh\necho tool\n");
-    let (other, other_sha) = tarball(&dir, "other", "elsewhere\n");
+    let (url, sha256) = packed(
+        &dir.join("tool.tgz"),
+        "package/bin/run.js",
+        "#!/bin/sh\necho tool\n",
+    );
+    let (other, other_sha) = packed(&dir.join("other.tgz"), "package/bin/run.js", "elsewhere\n");
     let tool = node_tool(vec![
         Package {
             name: "tool".into(),
@@ -285,13 +361,12 @@ fn npm_tarballs_with_their_pinned_sha256_make_one_node_modules_and_other_targets
         },
     ]);
     let cache = dir.join("cache");
-    let bin = node_path(&tool, "this-target", &cache).expect("fetched");
-    let out = Command::new(&bin).output().expect("the bin runs");
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "tool\n");
+    let bin = node_path(&tool, "this-target", (&cache, &*TOOLS)).expect("fetched");
+    assert_eq!(String::from_utf8_lossy(&ran(&bin)), "tool\n");
     let modules = bin.ancestors().nth(3).expect("node_modules");
     assert!(!modules.join("@scope").exists());
     assert_eq!(
-        node_path(&tool, "this-target", &cache).expect("cached"),
+        node_path(&tool, "this-target", (&cache, &*TOOLS)).expect("cached"),
         bin
     );
 }
@@ -299,7 +374,11 @@ fn npm_tarballs_with_their_pinned_sha256_make_one_node_modules_and_other_targets
 #[test]
 fn an_npm_tarball_whose_sha256_differs_is_refused_and_nothing_is_installed() {
     let dir = scratch("fetch-node-wrong");
-    let (url, _) = tarball(&dir, "tool", "#!/bin/sh\necho tool\n");
+    let (url, _) = packed(
+        &dir.join("tool.tgz"),
+        "package/bin/run.js",
+        "#!/bin/sh\necho tool\n",
+    );
     let tool = node_tool(vec![Package {
         name: "tool".into(),
         url,
@@ -307,81 +386,31 @@ fn an_npm_tarball_whose_sha256_differs_is_refused_and_nothing_is_installed() {
         target: None,
     }]);
     let cache = dir.join("cache");
-    let err =
-        node_path(&tool, "this-target", &cache).expect_err("a wrong checksum must be refused");
+    let err = node_path(&tool, "this-target", (&cache, &*TOOLS))
+        .expect_err("a wrong checksum must be refused");
     assert!(err.0.contains("refused"), "{err}");
     assert_eq!(in_tools(&cache), Vec::<String>::new());
-}
-
-fn built_archive(dir: &Path) -> (String, Vec<u8>) {
-    let out = dir.join("out");
-    fs::create_dir_all(out.join("bin")).expect("out");
-    fs::write(out.join("bin/sqlx"), "#!/bin/sh\necho built\n").expect("bin");
-    let archive = dir.join("sqlx-cli-0.8.6-target.tar.gz");
-    let made = Command::new("tar")
-        .args([
-            "-czf",
-            &archive.to_string_lossy(),
-            "-C",
-            &out.to_string_lossy(),
-            ".",
-        ])
-        .status()
-        .expect("tar runs");
-    assert!(made.success());
-    (
-        format!("file://{}", archive.display()),
-        fs::read(&archive).expect("archive"),
-    )
-}
-
-#[test]
-fn a_built_tools_archive_is_fetched_by_its_pin_and_refused_with_a_wrong_checksum() {
-    let dir = scratch("fetch-built");
-    let (url, bytes) = built_archive(&dir);
-    let cache = dir.join("cache");
-    let wrong = Asset {
-        url: url.clone(),
-        sha256: "f".repeat(64),
-        bin: Some("bin/sqlx".into()),
-    };
-    let err = asset_path(&wrong, None, &cache).expect_err("a wrong checksum must be refused");
-    assert!(err.0.contains("refused"), "{err}");
-    assert!(
-        !cache
-            .join("tools")
-            .join("f".repeat(64))
-            .join("bin/sqlx")
-            .exists()
-    );
-    let right = Asset {
-        url,
-        sha256: sha256_hex(&bytes),
-        bin: Some("bin/sqlx".into()),
-    };
-    let bin = asset_path(&right, None, &cache).expect("fetched");
-    let out = Command::new(&bin).output().expect("the bin runs");
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "built\n");
 }
 
 #[test]
 fn bug_380_a_failed_setup_caches_nothing_and_the_next_fetch_runs_setup_again() {
     let dir = scratch("fetch-setup-retry");
-    let (url, bytes) = built_archive(&dir);
+    let archive = dir.join("sqlx.tar.gz");
+    let (url, sha256) = packed(&archive, "bin/sqlx", "#!/bin/sh\necho built\n");
     let cache = dir.join("cache");
     let asset = Asset {
         url,
-        sha256: sha256_hex(&bytes),
+        sha256,
         bin: Some("bin/sqlx".into()),
     };
     let fixed = dir.join("fixed");
     let setup = format!("cp '{}' bin/sqlx", fixed.display());
-    asset_path(&asset, Some(&setup), &cache).expect_err("setup fails while its input is missing");
+    asset_path(&asset, Some(&setup), (&cache, &*TOOLS))
+        .expect_err("setup fails while its input is missing");
     assert_eq!(in_tools(&cache), Vec::<String>::new());
     fs::write(&fixed, "#!/bin/sh\necho set up\n").expect("setup input");
-    let bin = asset_path(&asset, Some(&setup), &cache).expect("setup runs again");
-    let out = Command::new(&bin).output().expect("the bin runs");
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "set up\n");
+    let bin = asset_path(&asset, Some(&setup), (&cache, &*TOOLS)).expect("setup runs again");
+    assert_eq!(String::from_utf8_lossy(&ran(&bin)), "set up\n");
 }
 
 fn built_tools() -> Vec<(PathBuf, BinaryTool)> {
@@ -429,4 +458,56 @@ fn every_built_tool_downloads_only_from_a_github_release_of_gatekeeper() {
         .filter(|url| !url.starts_with(github))
         .collect();
     assert!(elsewhere.is_empty(), "not on GitHub: {elsewhere:#?}");
+}
+
+fn built_archive(dir: &Path) -> (String, Vec<u8>) {
+    let out = dir.join("out");
+    fs::create_dir_all(out.join("bin")).expect("out");
+    fs::write(out.join("bin/sqlx"), "#!/bin/sh\necho built\n").expect("bin");
+    let archive = dir.join("sqlx-cli-0.8.6-target.tar.gz");
+    let made = Command::new("tar")
+        .args([
+            "-czf",
+            &archive.to_string_lossy(),
+            "-C",
+            &out.to_string_lossy(),
+            ".",
+        ])
+        .status()
+        .expect("tar runs");
+    assert!(made.success());
+    (
+        format!("file://{}", archive.display()),
+        fs::read(&archive).expect("archive"),
+    )
+}
+
+#[test]
+fn a_built_tools_archive_is_fetched_by_its_pin_and_refused_with_a_wrong_checksum() {
+    let dir = scratch("fetch-built");
+    let (url, bytes) = built_archive(&dir);
+    let cache = dir.join("cache");
+    let wrong = Asset {
+        url: url.clone(),
+        sha256: "f".repeat(64),
+        bin: Some("bin/sqlx".into()),
+    };
+    let err =
+        asset_path(&wrong, None, (&cache, &Host)).expect_err("a wrong checksum must be refused");
+    assert!(err.0.contains("refused"), "{err}");
+    assert!(
+        !cache
+            .join("tools")
+            .join("f".repeat(64))
+            .join("bin/sqlx")
+            .exists()
+    );
+    let right = Asset {
+        url,
+        sha256: sha256_hex(&bytes),
+        bin: Some("bin/sqlx".into()),
+    };
+    let bin = asset_path(&right, None, (&cache, &Host)).expect("fetched");
+    let out = Command::new(&bin).output().expect("the bin runs");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "built\n");
 }

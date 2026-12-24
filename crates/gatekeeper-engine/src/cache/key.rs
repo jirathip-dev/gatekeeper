@@ -1,8 +1,8 @@
-use super::{Ident, Inputs};
+use super::Inputs;
+use super::versions::{Ident, On};
 use crate::Result;
 use crate::fetch::sha256_hex;
 use gatekeeper_model::{Gate, Key, KeyParts, Shard, Unkeyed, Workspace};
-use std::path::Path;
 
 /// A gate's key and its parts, or why it has none.
 pub type Keyed = std::result::Result<(Key, Box<KeyParts>), Unkeyed>;
@@ -13,7 +13,7 @@ pub fn keyed(
     (shard, projects, files): (Shard, &[String], Option<&str>),
     ident: &Ident,
     (inputs, ws): (&Inputs, &Workspace),
-    root: &Path,
+    on: On,
 ) -> Result<Keyed> {
     if let Some(why) = Unkeyed::of(gate) {
         return Ok(Err(why));
@@ -27,7 +27,7 @@ pub fn keyed(
         shard,
         projects: projects.to_vec(),
         platform: ident.platform.clone(),
-        versions: ident.versions(gate, root),
+        versions: ident.versions(gate, on),
         tools: ident.tools(gate)?,
         inputs: inputs.of(gate, projects, ws).1,
         files: files.map(str::to_owned),

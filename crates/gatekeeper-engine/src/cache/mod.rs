@@ -7,7 +7,7 @@ pub mod versions;
 
 pub use inputs::Inputs;
 pub use mode::mode;
-pub use versions::Ident;
+pub use versions::{Ident, On};
 
 use crate::Result;
 use gatekeeper_model::{
@@ -15,7 +15,7 @@ use gatekeeper_model::{
     ProjectCache, Proof, Record, Refusal, Shard, Tier, Workspace,
 };
 use lookup::Lookup;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use store::Ran;
 
 /// A run with the cache on: the store, the tiers `mode` gave it, and what a key and a lookup need.
@@ -118,13 +118,13 @@ pub(crate) fn gate(
     res: &Results,
     planned: &Planned,
     (shard, ws, files): (Shard, &Workspace, Option<&str>),
-    root: &Path,
+    on: On,
     run: impl FnOnce(&[String]) -> Result<GateReport>,
 ) -> Result<GateReport> {
     let mut found = Vec::new();
     for projects in units(planned, shard) {
         let at = (shard, projects, files);
-        match key::keyed(&planned.gate, at, &res.ident, (&res.inputs, ws), root)? {
+        match key::keyed(&planned.gate, at, &res.ident, (&res.inputs, ws), on)? {
             Ok(keyed) => found.push(Unit::find(res, projects, keyed)),
             Err(why) => {
                 let mut report = run(&planned.projects)?;

@@ -12,7 +12,7 @@ const EMPTY_MARK: &str = ".gitkeep";
 
 fn cargo(cx: &Cx, args: &[&str]) -> Result<Output> {
     let args = [&["+nightly"], args].concat();
-    runner::capture_with("cargo", &args, cx.root, &cx.env)
+    cx.programs.capture("cargo", &args, (cx.root, &cx.env))
 }
 
 fn cargo_fuzz(cx: &Cx, dir: &str, on: [&str; 2], more: &[&str]) -> Result<Output> {

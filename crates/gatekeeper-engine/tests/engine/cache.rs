@@ -7,8 +7,12 @@ use gatekeeper_model::{CacheMode, Change, ChangeKind, Config, Event, Filter, Hos
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::sync::Arc;
+
+use crate::repo::{Root, git};
+use crate::shell::Shell;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,17 +76,6 @@ struct Forge {
 }
 
 const NOW: u64 = 1_795_000_000;
-
-fn git(root: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
-        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
-        .args(args)
-        .current_dir(root)
-        .output()
-        .expect("git");
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-}
 
 fn write(root: &Path, files: &BTreeMap<String, String>) {
     for (path, text) in files {
@@ -151,6 +144,10 @@ fn forge(store: &Path, forge: &Forge) {
     }
 }
 
+fn executable(path: &Path) {
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod");
+}
+
 fn plant_tool(name: &str, cache: &Path) {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../packs/core/tools/{name}.toml"));
@@ -163,14 +160,10 @@ fn plant_tool(name: &str, cache: &Path) {
     fs::create_dir_all(&dir).expect("tool dir");
     let bin = dir.join(asset.bin.as_deref().unwrap_or("tool"));
     fs::write(&bin, "#!/bin/sh\nexit 0\n").expect("bin");
-    Command::new("chmod")
-        .arg("+x")
-        .arg(&bin)
-        .status()
-        .expect("chmod");
+    executable(&bin);
 }
 
-fn results(config: &Config, run: &Run, root: &Path, store: &Path, i: u64) -> Option<Results> {
+fn results(config: &Config, run: &Run, root: &Root, store: &Path, i: u64) -> Option<Results> {
     let event = event(&run.trigger);
     let mode = cache::mode(
         config.cache.as_ref(),
@@ -194,7 +187,7 @@ fn results(config: &Config, run: &Run, root: &Path, store: &Path, i: u64) -> Opt
             platform: run.platform.clone().unwrap_or("os1".into()),
             probes: run.versions.clone().into(),
         },
-        inputs: cache::inputs::read(root).expect("inputs"),
+        inputs: cache::inputs::read(root, &*root.repo).expect("inputs"),
     })
 }
 
@@ -212,14 +205,12 @@ fn run_case(case_dir: &Path) {
     if dir.exists() {
         fs::remove_dir_all(&dir).expect("clean");
     }
-    let (root, tools) = (dir.join("repo"), dir.join("tools"));
+    let (root, tools) = (Root::at(&dir.join("repo")), dir.join("tools"));
     fs::create_dir_all(root.join(".gatekeeper/gates")).expect("gates dir");
     fs::write(root.join(".gitignore"), "target/\n").expect("ignore");
     write(&root, &case.files);
     if case.files.contains_key("node_modules/.bin/vitest") {
-        let bin = root.join("node_modules/.bin/vitest");
-        let chmod = Command::new("chmod").arg("+x").arg(bin).status();
-        assert!(chmod.expect("chmod").success());
+        executable(&root.join("node_modules/.bin/vitest"));
     }
     write_gate(&root, &case.gate);
     if let Some(tool) = &case.fake_tool {
@@ -249,7 +240,7 @@ fn run_case(case_dir: &Path) {
             &format!("{name} run {}", i + 1),
             step,
             &config,
-            &dir,
+            (&dir, &root),
             u64::try_from(i).expect("index"),
         );
     }
@@ -264,11 +255,11 @@ fn each_cache_case_reports_what_its_runs_expect() {
     assert_eq!(cases.len(), 39);
 }
 
-fn run_step(at: &str, step: &Run, config: &Config, dir: &Path, i: u64) {
-    let (root, store, tools) = (dir.join("repo"), dir.join("store"), dir.join("tools"));
-    write(&root, &step.edit);
+fn run_step(at: &str, step: &Run, config: &Config, (dir, root): (&Path, &Root), i: u64) {
+    let (store, tools) = (dir.join("store"), dir.join("tools"));
+    write(root, &step.edit);
     if let Some(gate) = &step.gate {
-        write_gate(&root, gate);
+        write_gate(root, gate);
     }
     if let Some(f) = &step.forge {
         forge(&store, f);
@@ -289,12 +280,14 @@ fn run_step(at: &str, step: &Run, config: &Config, dir: &Path, i: u64) {
         }),
         ..Filter::default()
     };
-    let plan = plan::repo(config, &root, &|_| host, &filter).expect("plan");
-    let mut cx = RunCtx::lane(&root, &tools);
+    let plan = plan::repo(config, root, &|_| host, &filter).expect("plan");
+    let mut cx = RunCtx::lane(root, &tools);
+    cx.repo = root.repo.clone();
+    cx.programs = Arc::new(Shell::default());
     cx.base = step.changed.as_ref().map(|_| "HEAD".to_owned());
     cx.host = host;
     cx.config.ts.clone_from(&config.ts);
-    cx.results = results(config, step, &root, &store, i);
+    cx.results = results(config, step, root, &store, i);
     let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
     let gate = &report.jobs[0].gates[0];
     assert_eq!(gate.outcome.word(), step.expect, "{at}: {gate:?}");

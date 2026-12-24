@@ -17,7 +17,7 @@ fn results(dir: &Dir, now: u64) -> Results {
             platform: "p".to_owned(),
             probes: std::cell::RefCell::default(),
         },
-        inputs: inputs::read(dir.path()).expect("inputs"),
+        inputs: inputs::read(dir.path(), &*dir.repo).expect("inputs"),
     }
 }
 
@@ -51,7 +51,14 @@ fn told(res: &Results, planned: &Planned, dir: &Dir, took: u64, fails: bool) -> 
         report.took = Millis(took);
         Ok(report)
     };
-    let report = gate(res, planned, (Shard::ONE, &ws, None), dir.path(), run).expect("gate");
+    let report = gate(
+        res,
+        planned,
+        (Shard::ONE, &ws, None),
+        (dir.path(), &*dir.programs),
+        run,
+    )
+    .expect("gate");
     Told {
         ran,
         note: report.cache,

@@ -90,17 +90,17 @@ fn a_line_added_to_a_frozen_file_fails_and_an_edited_created_or_collected_one_do
 fn the_frozen_list_and_the_diff_are_read_against_the_base() {
     let dir = Dir::of("frozen", &[("a.txt", "one\n")]);
     let unlisted = dir.commit("no arch file");
-    assert_eq!(at_base(dir.path(), &unlisted).expect("none"), []);
+    assert_eq!(at_base(&*dir.repo, &unlisted).expect("none"), []);
     dir.write(PATH, "frozen = [\"a.txt\"]\n");
     let base = dir.commit("frozen");
     dir.write(PATH, "nonsense");
     let bad = dir.commit("bad");
     dir.write("a.txt", "one\ntwo\n");
-    let frozen = at_base(dir.path(), &base).expect("list");
+    let frozen = at_base(&*dir.repo, &base).expect("list");
     assert_eq!(frozen, [Glob::try_from("a.txt".to_owned()).expect("glob")]);
-    let err = at_base(dir.path(), &bad).expect_err("bad").0;
+    let err = at_base(&*dir.repo, &bad).expect_err("bad").0;
     assert!(err.starts_with(&format!("parsing {bad}:{PATH}: ")), "{err}");
-    let got = diff(dir.path(), &bad).expect("diff");
+    let got = diff(&*dir.repo, &bad).expect("diff");
     let rows: Vec<_> = got.iter().map(|c| (c.line, c.text.as_str())).collect();
     assert_eq!(rows, [(2, "two")]);
 }

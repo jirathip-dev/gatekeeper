@@ -1,32 +1,10 @@
+use crate::support::{Root, folder, git, gk};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-fn dir(name: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if root.exists() {
-        fs::remove_dir_all(&root).expect("clean");
-    }
-    fs::create_dir_all(&root).expect("dir");
-    root
-}
-
-fn gk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gatekeeper"));
-    cmd.args(args)
-        .current_dir(root)
-        .env("XDG_CACHE_HOME", root.join("cache"));
-    let out = cmd
-        .envs(env.iter().copied())
-        .output()
-        .expect("gatekeeper runs");
-    let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
-    (out.status.code().expect("exit code"), text.into_owned())
-}
+use std::path::Path;
 
 #[test]
 fn fixture_writes_the_shared_names_case_and_nothing_else() {
-    let root = dir("hygiene-fixture");
+    let root = folder("hygiene-fixture");
     let to = root.join("golden");
     fs::create_dir_all(&to).expect("dir");
     fs::write(to.join("stale"), "old").expect("stale");
@@ -62,31 +40,19 @@ fn fixture_writes_the_shared_names_case_and_nothing_else() {
     assert_eq!(kept, "mine");
 }
 
-fn git(root: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .current_dir(root)
-        .output()
-        .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8_lossy(&out.stdout).trim().to_owned()
-}
-
-fn commit(root: &Path, message: &str) -> String {
+fn commit(root: &Root, message: &str) -> String {
     git(root, &["commit", "-q", "--allow-empty", "-m", message]);
     git(root, &["rev-parse", "HEAD"])
 }
 
-fn hygiene(root: &Path, flags: &[&str]) -> (i32, String) {
+fn hygiene(root: &Root, flags: &[&str]) -> (i32, String) {
     let args = [&["check", "--gate", "core/hygiene"][..], flags].concat();
     gk(root, &args, &[("DROVER_PRIVATE_NAMES", "acme-secret")])
 }
 
 #[test]
 fn a_ci_push_run_scans_only_the_commit_messages_since_its_base() {
-    let root = dir("hygiene-push");
+    let root = folder("hygiene-push");
     fs::create_dir_all(root.join(".gatekeeper")).expect("dir");
     let config = "packs = [\"core\"]\nintegration = \"staging\"\npin = \"checkout\"\n";
     fs::write(root.join(".gatekeeper/config.toml"), config).expect("config");

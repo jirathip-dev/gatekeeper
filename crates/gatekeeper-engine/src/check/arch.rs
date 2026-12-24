@@ -12,7 +12,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let listed = baseline::read(cx.root, a.baseline());
     let scan = scan::scan(cx.root, &a, &listed);
     let (diff, was) = match cx.base {
-        Some(b) => (frozen::diff(cx.root, b)?, frozen::at_base(cx.root, b)?),
+        Some(b) => (frozen::diff(cx.repo, b)?, frozen::at_base(cx.repo, b)?),
         None => (Vec::new(), Vec::new()),
     };
     let added = cx.base.map(|_| diff.as_slice());
@@ -21,7 +21,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     bad.extend(seams.gate);
     bad.extend(frozen::adds(&a, &was, &diff));
     bad.extend(generated::unsized_shared(&a));
-    bad.extend(generated::stale(cx.root, &a)?);
+    bad.extend(generated::stale(cx, &a)?);
     bad.extend(comments::found(cx.root, &a, &diff, &scan.files));
     let files = scan.files.len();
     let note = format!("arch: {files} files, {} findings", bad.len());

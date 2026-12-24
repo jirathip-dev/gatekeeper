@@ -1,5 +1,6 @@
 use crate::baseline::Written;
 use crate::ratchet::{folder, judge};
+use crate::repo::Files;
 use crate::run::CheckCx as Cx;
 use crate::{Error, Result, arch, config, fs, runner};
 use gatekeeper_model::{CountName, Counted, ShrinkCount, ShrinkList};
@@ -10,9 +11,10 @@ use std::path::Path;
 const NONE: &str = "no [shrink]: nothing is listed";
 const SKIPPED: [&str; 3] = [".git", "target", "node_modules"];
 
-fn repo_files(root: &Path) -> Vec<String> {
-    if root.join(".git").exists()
-        && let Ok(mut files) = runner::listed(root, &runner::PRESENT)
+fn repo_files(cx: &Cx) -> Vec<String> {
+    let root = cx.root;
+    if cx.repo.is_top()
+        && let Ok(mut files) = cx.repo.files(Files::Both)
     {
         files.retain(|f| root.join(f).is_file());
         files.sort();
@@ -57,8 +59,8 @@ fn check_list(root: &Path, files: &[String], l: &ShrinkList) -> Result<(Vec<Stri
     Ok((bad, format!("{name} {n} files")))
 }
 
-fn measure_count(root: &Path, c: &ShrinkCount) -> Result<std::result::Result<Counted, String>> {
-    let out = runner::sh(&c.run, root)?;
+fn measure_count(cx: &Cx, c: &ShrinkCount) -> Result<std::result::Result<Counted, String>> {
+    let out = cx.programs.sh(&c.run, cx.root)?;
     let at = format!("shrink-{}: `{}`", c.name, c.run);
     if !out.status.success() {
         let code = out.status.code().unwrap_or(-1);
@@ -86,14 +88,14 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         return Ok(Vec::new());
     }
     let (mut bad, mut notes) = (Vec::new(), Vec::new());
-    let files = repo_files(cx.root);
+    let files = repo_files(cx);
     for l in &shrink.list {
         let (found, note) = check_list(cx.root, &files, l)?;
         bad.extend(found);
         notes.push(note);
     }
     for c in &shrink.count {
-        match measure_count(cx.root, c)? {
+        match measure_count(cx, c)? {
             Ok(counted) => {
                 let (found, note) = folder::held(cx.root, &[counted])?;
                 bad.extend(found);
@@ -146,11 +148,11 @@ fn plan_list(root: &Path, files: &[String], l: &ShrinkList) -> Result<(Written, 
 /// # Errors
 pub fn baseline(cx: &Cx) -> Result<Written> {
     let shrink = &cx.config.shrink;
-    let files = repo_files(cx.root);
+    let files = repo_files(cx);
     let plans = shrink.list.iter().map(|l| plan_list(cx.root, &files, l));
     let plans: Vec<_> = plans.collect::<Result<_>>()?;
     let counts = shrink.count.iter();
-    let counts = counts.map(|c| Ok(measure_count(cx.root, c)??));
+    let counts = counts.map(|c| Ok(measure_count(cx, c)??));
     let counts: Vec<Counted> = counts.collect::<Result<_>>()?;
     let mut each = Vec::new();
     for (written, text) in plans {

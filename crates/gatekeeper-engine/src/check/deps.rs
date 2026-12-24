@@ -1,6 +1,6 @@
 use crate::graph::{cargo, pnpm};
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, fs, runner};
+use crate::{Error, Result, fs};
 use gatekeeper_model::Glob;
 use serde::Deserialize;
 use serde_json::Value;
@@ -185,15 +185,15 @@ fn approved(line: &str) -> bool {
 fn growth(cx: &Cx, list: &List) -> Result<Vec<String>> {
     let integration = format!("origin/{}", cx.config.integration);
     let base = cx.base.map(|b| {
-        runner::git(cx.root, &["merge-base", "HEAD", b, &integration])
-            .or_else(|_| runner::git(cx.root, &["merge-base", b, "HEAD"]))
+        let wide = cx.repo.merge_base(&["HEAD", b, &integration]);
+        wide.or_else(|_| cx.repo.merge_base(&[b, "HEAD"]))
     });
     let base = base.transpose()?;
-    let base = base.as_deref().map(str::trim);
+    let base = base.as_deref();
     let (mut was, mut now, mut shown) = (0, 0, Vec::new());
     for (lock, count) in LOCKS {
         let head = fs::read_opt(&cx.root.join(lock))?;
-        let old = base.and_then(|b| runner::show(cx.root, b, lock));
+        let old = base.and_then(|b| cx.repo.show(b, lock));
         if head.is_none() && old.is_none() {
             continue;
         }
@@ -213,13 +213,14 @@ fn growth(cx: &Cx, list: &List) -> Result<Vec<String>> {
         return Ok(Vec::new());
     };
     let grew = now.saturating_sub(was);
-    let old = runner::show(cx.root, base, LIST).and_then(|t| parse(&t).ok());
+    let old = cx.repo.show(base, LIST).and_then(|t| parse(&t).ok());
     let limit = old.map_or(list.growth, |old| old.growth.min(list.growth));
     if grew <= usize::try_from(limit).unwrap_or(usize::MAX) {
         return Ok(Vec::new());
     }
-    let log = runner::git(cx.root, &["log", "--format=%B", &format!("{base}..HEAD")])?;
-    let lines = log.lines().filter_map(|l| l.trim().strip_prefix("Deps:"));
+    let log = cx.repo.log(base)?;
+    let lines = log.iter().flat_map(|c| c.body.lines());
+    let lines = lines.filter_map(|l| l.trim().strip_prefix("Deps:"));
     let lines: Vec<&str> = lines.map(str::trim).collect();
     if lines.iter().any(|l| approved(l)) {
         return Ok(Vec::new());

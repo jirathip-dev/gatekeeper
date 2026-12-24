@@ -1,3 +1,4 @@
+use gatekeeper_engine::programs::Host;
 use gatekeeper_engine::select::{self, vitest};
 use gatekeeper_engine::selftest::each;
 use gatekeeper_model::{
@@ -269,11 +270,11 @@ fn real_vitest(
     git(root, &["add", "-A"]);
     git(root, &["commit", "-q", "--allow-empty", "-m", "change"]);
     let config = "vitest.config.ts";
-    let closure = vitest::list(root, config, Some(&sha)).expect("vitest --changed");
+    let closure = vitest::list((root, &Host), config, Some(&sha)).expect("vitest --changed");
     if closure != case.closure {
         wrong.push(format!("{name}: vitest lists the closure {closure:?}"));
     }
-    let universe = vitest::list(root, config, None).expect("vitest list");
+    let universe = vitest::list((root, &Host), config, None).expect("vitest list");
     let want: BTreeSet<TestFile> = tests(&head).into_keys().collect();
     if universe != want {
         wrong.push(format!("{name}: vitest lists the tests {universe:?}"));

@@ -1,3 +1,6 @@
+use crate::shell::Fake;
+use crate::support::{Root, gk_with, sha256};
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -85,26 +88,56 @@ fn pin(root: &Path, release: &Path) -> (i32, String) {
 }
 
 fn gatekeeper(root: &Path, release: &Path, arg: &str) -> (i32, String) {
-    let bin = release.with_file_name("bin");
-    let path = format!(
-        "{}:{}",
-        bin.display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
-    let out = Command::new(env!("CARGO_BIN_EXE_gatekeeper"))
-        .args(["pin", arg])
-        .current_dir(root)
-        .env("PATH", path)
-        .env("FAKE_RELEASE", release)
-        .env("XDG_CACHE_HOME", release.with_file_name("cache"))
-        .output()
-        .expect("pin runs");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    (out.status.code().expect("code"), text)
+    let cache = release.with_file_name("cache");
+    let env = [
+        ("FAKE_RELEASE", release.to_str().expect("utf-8")),
+        ("XDG_CACHE_HOME", cache.to_str().expect("utf-8")),
+    ];
+    gk_with(&Root::at(root), &["pin", arg], &env, &FAKES)
+}
+
+const FAKES: [(&str, Fake); 2] = [("curl", curl), ("farrier", farrier)];
+
+fn curl(args: &[String], _: &Path, env: &BTreeMap<String, String>) -> (i32, String) {
+    let release = Path::new(&env["FAKE_RELEASE"]);
+    let (to, url) = (&args[2], &args[3]);
+    let fetched = fs::read_to_string(release.join("fetched")).unwrap_or_default();
+    fs::write(release.join("fetched"), format!("{fetched}{url}\n")).expect("fetched");
+    let list = RELEASES.split('?').next().expect("a url");
+    if !url.starts_with(&format!("{DOWNLOADS}/")) && !url.starts_with(list) {
+        return (6, "curl: (6) Could not resolve host\n".into());
+    }
+    let mut parts = url.split('?').next().expect("a url").rsplit('/');
+    let (file, tag) = (parts.next().expect("a file"), parts.next().expect("a tag"));
+    let tagged = release.join(tag).join(file);
+    let from = if tagged.is_file() {
+        tagged
+    } else {
+        release.join(file)
+    };
+    match fs::copy(&from, to) {
+        Ok(_) => (0, String::new()),
+        Err(_) => (1, format!("cp: {}: No such file\n", from.display())),
+    }
+}
+
+fn farrier(args: &[String], cwd: &Path, env: &BTreeMap<String, String>) -> (i32, String) {
+    let release = Path::new(&env["FAKE_RELEASE"]);
+    fs::write(release.join("farrier.args"), args.join("\n") + "\n").expect("args");
+    let keys: String = args
+        .iter()
+        .map(|a| cwd.join(a))
+        .filter(|a| a.is_file())
+        .map(|a| fs::read_to_string(a).expect("a key"))
+        .collect();
+    let seen = fs::read_to_string(release.join("farrier.keys")).unwrap_or_default();
+    fs::write(release.join("farrier.keys"), seen + &keys).expect("keys");
+    let dir = Path::new(&args[2]);
+    let tag = dir.file_name().expect("the release's folder");
+    if release.join("refuse").is_file() || release.join(tag).join("refuse").is_file() {
+        return (1, "Signature: no key verifies SHA256SUMS\n".into());
+    }
+    (0, String::new())
 }
 
 fn read(root: &Path, rel: &str) -> String {
@@ -412,18 +445,6 @@ const MINISIGN: &str = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_RELEASE/minis
 const GITLAB_ERA: &str =
     "#!/bin/sh\necho 'gatekeeper 1.12.0 wrapper: fetches from gitlab.com'; exit 1\n";
 
-fn sha256(path: &Path) -> String {
-    let out = Command::new("sh")
-        .args([
-            "-c",
-            "{ sha256sum \"$0\" 2>/dev/null || shasum -a 256 \"$0\"; } | cut -d' ' -f1",
-        ])
-        .arg(path)
-        .output()
-        .expect("sha256");
-    String::from_utf8_lossy(&out.stdout).trim().to_owned()
-}
-
 fn upgrade_commands() -> String {
     let doc =
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/pinning.md"))
@@ -444,12 +465,16 @@ fn gitlab_era(name: &str) -> (PathBuf, PathBuf, String) {
     let config = read(&root, ".gatekeeper/config.toml").replace("1.0.0", "1.12.0");
     fs::write(root.join(".gatekeeper/config.toml"), &config).expect("config");
     script(&root.join(WRAPPER), GITLAB_ERA);
-    let sum = sha256(Path::new(env!("CARGO_BIN_EXE_gatekeeper")));
+    let binary = format!(
+        "#!/bin/sh\nexec '{}' \"$@\"\n",
+        env!("CARGO_BIN_EXE_gatekeeper")
+    );
     let mut sums: Vec<String> = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
         .iter()
         .map(|target| {
             let asset = release.join(format!("gatekeeper-{target}"));
-            fs::copy(env!("CARGO_BIN_EXE_gatekeeper"), &asset).expect("binary");
+            fs::write(&asset, &binary).expect("binary");
+            let sum = sha256(&asset);
             format!("{sum}  gatekeeper-{target}\n")
         })
         .collect();

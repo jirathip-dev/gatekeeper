@@ -40,7 +40,7 @@ fn part(name: &str, code: &str, missed: Option<&str>, cap: &str) -> (Option<i32>
         .expect("sh");
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let text = text + &String::from_utf8_lossy(&out.stderr);
-    let said = text.strip_prefix("part 3 of 0-22: gatekeeper-engine, shard 0/13\n");
+    let said = text.strip_prefix("part 3 of 0-24: gatekeeper-engine, shard 0/13\n");
     (
         out.status.code(),
         said.unwrap_or_else(|| panic!("{text}")).to_owned(),

@@ -1,6 +1,7 @@
 use super::*;
 use crate::arch::config::parse;
 use crate::testing::Dir;
+use gatekeeper_model::Config;
 
 #[test]
 fn a_shared_file_falls_under_a_size_rule() {
@@ -15,7 +16,8 @@ fn a_shared_file_falls_under_a_size_rule() {
 
 fn checked(dir: &Dir, generated: &str, generate: &str) -> Vec<String> {
     let text = format!("generated = [{generated}]\ngenerate = \"{generate}\"\n");
-    stale(dir.path(), &parse(&text, "at").expect("arch")).expect("ran")
+    let a = parse(&text, "at").expect("arch");
+    dir.checked(Config::default(), |cx| stale(cx, &a).expect("ran"))
 }
 
 #[test]
@@ -58,7 +60,7 @@ fn with_nothing_generated_its_command_never_runs() {
     let dir = Dir::of("arch-generated-none", &[]);
     let a = parse("generate = \"touch ran\"\n", "at").expect("arch");
     assert_eq!(
-        stale(dir.path(), &a).expect("skipped"),
+        dir.checked(Config::default(), |cx| stale(cx, &a).expect("skipped")),
         Vec::<String>::new()
     );
     assert_eq!(dir.read("ran"), None);

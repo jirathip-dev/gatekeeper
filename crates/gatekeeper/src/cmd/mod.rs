@@ -8,10 +8,10 @@ pub mod setup;
 pub mod skill;
 pub mod supabase;
 
+use crate::Caller;
 use gatekeeper_engine::Result;
-use std::process::ExitCode;
 
-type Verb = fn(&[String]) -> Result<ExitCode>;
+type Verb = fn(&[String], &Caller) -> Result<u8>;
 
 pub(crate) const RUN: &[(&str, Verb)] = &[
     ("baseline", baseline::run),

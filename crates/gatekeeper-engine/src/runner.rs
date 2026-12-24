@@ -1,6 +1,6 @@
+use crate::programs::Call;
 use crate::{Error, Result};
 use std::fs::File;
-use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
@@ -16,38 +16,36 @@ pub enum Ended {
     Timeout,
 }
 
-fn start(program: &Path, args: &[String], cwd: &Path, env: &Env, log: &File) -> Result<Command> {
-    let end = || log.try_clone().map_err(|e| Error(e.to_string()));
-    let mut command = Command::new(program);
-    command.args(args).envs(env.iter().map(|(k, v)| (k, v)));
-    command.current_dir(cwd).stdin(Stdio::null());
-    command.stdout(end()?).stderr(end()?);
-    Ok(command)
+fn command(call: &Call) -> Command {
+    let mut command = Command::new(call.program);
+    command.args(call.args).current_dir(call.cwd);
+    command.envs(call.env.iter().map(|(k, v)| (k, v)));
+    command.stdin(Stdio::null());
+    command
 }
 
-pub(crate) fn logged(
-    (program, env): (&Path, &Env),
-    args: &[String],
-    cwd: &Path,
-    log: &mut File,
-    deadline: Instant,
-) -> Result<Ended> {
-    let failed = |e: std::io::Error| Error(e.to_string());
-    writeln!(log, "$ {} {}", program.display(), args.join(" ")).map_err(failed)?;
-    let mut child = start(program, args, cwd, env, log)?
-        .spawn()
-        .map_err(|e| Error::at(program, e))?;
+pub(crate) fn start(call: &Call, log: &File, deadline: Instant) -> Result<Ended> {
+    let end = || log.try_clone().map_err(|e| Error(e.to_string()));
+    let mut command = command(call);
+    command.stdout(end()?).stderr(end()?);
+    if call.group {
+        command.process_group(0);
+    }
+    let spawned = command.spawn();
+    let mut child = spawned.map_err(|e| Error(format!("{}: {e}", call.program)))?;
     let ended = until(&mut child, deadline)?;
     if ended == Ended::Timeout {
-        child.kill().map_err(failed)?;
-        child.wait().map_err(failed)?;
-        writeln!(log, "killed: over five times the budget").map_err(failed)?;
+        let group = format!("-{}", child.id());
+        let mut kill = Command::new("kill");
+        let kill = call.group.then(|| kill.args(["-KILL", "--", &group]));
+        stop(&mut child, kill)?;
     }
     Ok(ended)
 }
 
-pub(crate) fn within(limit: Duration) -> Instant {
-    Instant::now() + limit
+pub(crate) fn output(call: &Call) -> Result<Output> {
+    let out = command(call).output();
+    out.map_err(|e| Error(format!("{}: {e}", call.program)))
 }
 
 fn until(child: &mut Child, deadline: Instant) -> Result<Ended> {
@@ -64,43 +62,12 @@ fn until(child: &mut Child, deadline: Instant) -> Result<Ended> {
     }
 }
 
-pub(crate) fn capped(
-    (program, args): (&str, &[String]),
-    (cwd, env): (&Path, &Env),
-    log: &Path,
-    deadline: Instant,
-) -> Result<Ended> {
-    let out = File::create(log).map_err(|e| Error::at(log, e))?;
-    let mut child = start(Path::new(program), args, cwd, env, &out)?
-        .process_group(0)
-        .spawn()
-        .map_err(|e| Error(format!("{program}: {e}")))?;
-    let ended = until(&mut child, deadline)?;
-    if ended == Ended::Timeout {
-        let group = format!("-{}", child.id());
-        let mut kill = Command::new("kill");
-        stop(&mut child, kill.args(["-KILL", "--", &group]))?;
-    }
-    Ok(ended)
-}
-
-fn stop(child: &mut Child, group_kill: &mut Command) -> Result<()> {
-    let group_killed = group_kill.status();
+fn stop(child: &mut Child, group_kill: Option<&mut Command>) -> Result<()> {
+    let group_killed = group_kill.map(Command::status).transpose();
     child.kill().map_err(|e| Error(e.to_string()))?;
     child.wait().map_err(|e| Error(e.to_string()))?;
     group_killed.map_err(|e| Error(format!("kill -{}: {e}", child.id())))?;
     Ok(())
-}
-
-pub(crate) fn shell(
-    line: &str,
-    (cwd, env, args): (&Path, &Env, &[String]),
-    log: &mut File,
-    deadline: Instant,
-) -> Result<Ended> {
-    let mut all = vec!["-c".to_owned(), line.to_owned(), "sh".to_owned()];
-    all.extend_from_slice(args);
-    logged((Path::new("sh"), env), &all, cwd, log, deadline)
 }
 
 pub(crate) fn attached(program: &str, args: &[String], cwd: &Path) -> Result<i32> {
@@ -112,34 +79,27 @@ pub(crate) fn attached(program: &str, args: &[String], cwd: &Path) -> Result<i32
     Ok(status.code().unwrap_or(-1))
 }
 
-pub(crate) fn capture(program: &str, args: &[&str], cwd: &Path) -> Result<Output> {
-    capture_with(program, args, cwd, &[])
-}
-
-pub(crate) fn capture_with(program: &str, args: &[&str], cwd: &Path, env: &Env) -> Result<Output> {
-    Command::new(program)
-        .args(args)
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| Error(format!("{program}: {e}")))
-}
-
 pub(crate) fn ok(program: &str, args: &[&str], cwd: &Path) -> Result<String> {
-    let out = capture(program, args, cwd)?;
+    let all: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    let out = output(&Call {
+        program,
+        args: &all,
+        cwd,
+        env: &[],
+        group: false,
+    })?;
+    passed(program, args, &out)
+}
+
+pub(crate) fn passed(program: &str, args: &[&str], out: &Output) -> Result<String> {
     if out.status.success() {
-        return Ok(stdout(&out));
+        return Ok(stdout(out));
     }
     Err(Error(format!(
         "{program} {}: {}",
         args.join(" "),
-        stderr(&out)
+        stderr(out)
     )))
-}
-
-pub(crate) fn sh(line: &str, cwd: &Path) -> Result<Output> {
-    capture("sh", &["-c", line], cwd)
 }
 
 pub(crate) fn stdout(out: &Output) -> String {
@@ -183,29 +143,10 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String> {
     )
 }
 
-pub(crate) fn listed(root: &Path, args: &[&str]) -> Result<Vec<String>> {
-    let out = git(root, &[&["ls-files", "-z"], args].concat())?;
-    let files = out.split('\0').filter(|f| !f.is_empty());
-    Ok(files.map(str::to_owned).collect())
-}
-
-pub(crate) const PRESENT: [&str; 3] = ["--cached", "--others", "--exclude-standard"];
-
-pub(crate) fn changes(root: &Path, args: &[&str]) -> Result<Vec<(String, String)>> {
-    let named = ["diff", "-z", "--name-status", "--no-renames"];
-    let diff = git(root, &[&named, args].concat())?;
-    let mut fields = diff.split('\0').map(str::to_owned);
-    let each = std::iter::from_fn(|| fields.next().zip(fields.next()));
-    Ok(each.collect())
-}
-
-pub(crate) fn show(root: &Path, rev: &str, path: &str) -> Option<String> {
-    git(root, &["show", &format!("{rev}:{path}")]).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::programs::{Host, Programs};
 
     #[test]
     fn a_child_is_stopped_and_waited_for_when_the_group_kill_cannot_start() {
@@ -213,10 +154,14 @@ mod tests {
             .stdin(Stdio::piped())
             .spawn()
             .expect("cat");
-        let err = stop(&mut child, &mut Command::new("/no/such/kill")).unwrap_err();
+        let err = stop(&mut child, Some(&mut Command::new("/no/such/kill"))).unwrap_err();
         assert!(err.0.starts_with("kill -"), "{}", err.0);
         let ended = child.try_wait().expect("try_wait");
         assert!(ended.is_some_and(|s| !s.success()), "{ended:?}");
+    }
+
+    fn within(limit: Duration) -> Instant {
+        Host.now() + limit
     }
 
     fn soon() -> Instant {
@@ -241,12 +186,17 @@ mod tests {
         let env = [("SAID".to_owned(), "hi".to_owned())];
         let args = ["a b".to_owned()];
         let at = (dir.path(), &env[..], &args[..]);
+        let host: &dyn Programs = &Host;
         let line = "echo \"$SAID $1\"; echo err >&2; exit 3";
-        let ended = shell(line, at, &mut log, soon()).expect("ran");
+        let ended = host.shell(line, at, &mut log, soon()).expect("ran");
         assert_eq!(ended, Ended::Exit(3));
-        let ended = shell("kill -KILL $$", at, &mut log, soon()).expect("ran");
+        let ended = host
+            .shell("kill -KILL $$", at, &mut log, soon())
+            .expect("ran");
         assert_eq!(ended, Ended::Exit(-1));
-        let ended = shell("exec sleep 30", at, &mut log, within(Duration::ZERO)).expect("ran");
+        let ended = host
+            .shell("exec sleep 30", at, &mut log, within(Duration::ZERO))
+            .expect("ran");
         assert_eq!(ended, Ended::Timeout);
         let want = format!(
             "$ sh -c {line} sh a b\nhi a b\nerr\n$ sh -c kill -KILL $$ sh a b\n\
@@ -260,8 +210,15 @@ mod tests {
         let dir = crate::testing::Dir::of("runner-cap", &[]);
         let run = |line: &str, deadline: Instant| {
             let args = ["-c".to_owned(), line.to_owned()];
-            let log = dir.path().join("log");
-            capped(("sh", &args), (dir.path(), &[]), &log, deadline).expect("ran")
+            let call = Call {
+                program: "sh",
+                args: &args,
+                cwd: dir.path(),
+                env: &[],
+                group: true,
+            };
+            let log = File::create(dir.path().join("log")).expect("log");
+            start(&call, &log, deadline).expect("ran")
         };
         assert_eq!(run("echo out; exit 4", soon()), Ended::Exit(4));
         assert_eq!(dir.read("log").as_deref(), Some("out\n"));

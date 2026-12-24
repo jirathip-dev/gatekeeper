@@ -1,4 +1,4 @@
-use crate::support::{CONFIG, gk, repo};
+use crate::support::{CONFIG, Root, gk, repo};
 use std::fs;
 
 const BUILD_SHAPE: &str = "about = \"build shape\"\nfix = \"none\"\nbudget_secs = 5\n\n[[step]]\ncheck = \"build-shape\"\n";
@@ -62,7 +62,7 @@ fn build_shape_baseline_writes_a_crate_ceiling_lowers_it_and_never_raises_it() {
     );
 }
 
-fn debug_repo(name: &str, config: &str, profiles: &str) -> std::path::PathBuf {
+fn debug_repo(name: &str, config: &str, profiles: &str) -> Root {
     let root = repo(name, config, &[("build-shape", BUILD_SHAPE)]);
     let manifest = format!("[package]\nname = \"a\"\n\n{profiles}");
     fs::write(root.join("Cargo.toml"), manifest).expect("manifest");

@@ -16,7 +16,7 @@ fn collect(text: &str) -> (ProofStatus, Vec<String>) {
 fn a_fifo_at_the_log_path_is_incomplete_and_never_opened() {
     let path = std::env::temp_dir().join(format!("gatekeeper-fifo-{}", std::process::id()));
     crate::fs::remove_file(&path).expect("clean");
-    runner::ok("mkfifo", &[&path.to_string_lossy()], Path::new(".")).expect("fifo");
+    crate::runner::ok("mkfifo", &[&path.to_string_lossy()], Path::new(".")).expect("fifo");
     let (done, status) = std::sync::mpsc::channel();
     let log = path.clone();
     std::thread::spawn(move || done.send(read(&log, &mut BTreeSet::new())));
@@ -119,22 +119,21 @@ fn a_gate_that_calls_kani_is_known_by_its_steps() {
 #[test]
 fn a_head_is_told_only_for_the_whole_of_a_clean_tree() {
     let dir = Dir::of("evidence-head", &[("a", "1"), ("in/b", "2")]);
-    assert_eq!(clean_head(dir.path()), None);
+    assert_eq!(dir.repo.clean_head(), None);
     let head = dir.commit("one");
-    assert_eq!(clean_head(dir.path()), Some(head.clone()));
-    assert_eq!(clean_head(&dir.path().join("in")), None);
+    assert_eq!(dir.repo.clean_head(), Some(head.clone()));
     let source = |head: &str| ProofSource {
         schema: 1,
         head: Some(head.to_owned()),
     };
     let ends = |mut s: ProofSource| {
-        finish(Some(&mut s), dir.path());
+        finish(Some(&mut s), &*dir.repo);
         s.head
     };
     assert_eq!(ends(source(&head)), Some(head.clone()));
     assert_eq!(ends(source(&head.replace(|c: char| c != '0', "0"))), None);
     dir.write("new", "");
-    assert_eq!(clean_head(dir.path()), None);
+    assert_eq!(dir.repo.clean_head(), None);
     assert_eq!(ends(source(&head)), None);
 }
 

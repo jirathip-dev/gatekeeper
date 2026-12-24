@@ -38,7 +38,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let lib = format!("pub mod {};\n", lints.join(";\npub mod "));
     fs::write(&src.join("lib.rs"), lib)?;
     let args = ["clippy", "--quiet", "--message-format=json"];
-    let out = runner::capture("cargo", &args, cx.scratch)?;
+    let out = cx.programs.capture("cargo", &args, (cx.scratch, &[]))?;
     let hits = refused(&runner::stdout(&out));
     let mut findings: Vec<String> = lints
         .iter()

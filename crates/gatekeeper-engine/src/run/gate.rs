@@ -3,15 +3,14 @@ use super::line::{Vars, expand, filled};
 use crate::baseline::{self, Baseline};
 use crate::graph::cargo;
 use crate::health::{self, timed::Run};
-use crate::runner::{self, Ended};
+use crate::programs::Ended;
 use crate::select::Picked;
-use crate::{Error, Result, fetch, kept};
+use crate::{Error, Result, kept};
 use gatekeeper_model::{Failure, Gate, GateReport, Platform, Shard, Step, judge};
 use std::cell::OnceCell;
 use std::fmt::Display;
 use std::fs::File;
 use std::io::Write as _;
-use std::time::Instant;
 
 type Done = std::result::Result<(), Failure>;
 
@@ -39,19 +38,20 @@ fn step(
         Step::Run { run } => {
             let line = filled(run, at.gate, at.vars, cx);
             let to = (&*cx.root, &env[..], at.files);
-            ended(
-                line.and_then(|l| runner::shell(&l, to, log, at.deadline)),
-                log,
-            )
+            let ran = line.and_then(|l| cx.programs.shell(&l, to, log, at.deadline));
+            ended(ran, log)
         }
         Step::Tool { tool, args } => {
-            let bin = fetch::resolve(tool, &cx.cache, &cx.tools);
+            let bin = cx.tool(tool);
             let bin = bin.map_err(|e| said(log, e, Failure::MissingTool(tool.clone())))?;
             let args = expand(args, cx);
-            ended(
-                runner::logged((&bin, &env), &args, &cx.root, log, at.deadline),
+            let ran = cx.programs.logged(
+                (&bin.to_string_lossy(), &args),
+                (&cx.root, &env),
                 log,
-            )
+                at.deadline,
+            );
+            ended(ran, log)
         }
         Step::Check { check } => {
             writeln!(log, "$ check {check}").ok();
@@ -110,7 +110,7 @@ pub(crate) fn gate(
 ) -> Result<GateReport> {
     let path = cx.out.join(format!("{}.log", gate.id.file_stem()));
     let mut log = File::create(&path).map_err(|e| Error::at(&path, e))?;
-    let start = picked.map_or_else(Instant::now, |p| p.start);
+    let start = picked.map_or_else(|| cx.programs.now(), |p| p.start);
     let mut listed = Baseline::load(&cx.root, &gate.id)?;
     let vars = vars(picked, shard, projects, cx)?;
     let at = Run {
@@ -133,7 +133,7 @@ pub(crate) fn gate(
     let result = health::after(steps, &at, out)
         .and_then(|()| stale(gate, &listed, &mut log, projects))
         .and_then(|()| health::coverage(gate, cx, &mut log, (&summary, &mut covered)));
-    let took = start.elapsed().into();
+    let took = cx.programs.now().duration_since(start).into();
     let mut report = GateReport::unrun(gate, judge(result, took, gate.budget, cx.host));
     report.took = took;
     let log = path.strip_prefix(&cx.root).unwrap_or(&path);

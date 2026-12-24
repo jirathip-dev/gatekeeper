@@ -27,7 +27,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         "--force-warn",
         "clippy::cognitive_complexity",
     ]);
-    let out = runner::capture("env", &args, &dir)?;
+    let out = cx.programs.capture("env", &args, (&dir, &[]))?;
     if !out.status.success() {
         return Err(runner::failed("cargo clippy", &out));
     }

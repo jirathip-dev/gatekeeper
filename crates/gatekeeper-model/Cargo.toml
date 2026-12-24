@@ -8,6 +8,9 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 
+[lib]
+doctest = false
+
 [dev-dependencies]
 proptest.workspace = true
 

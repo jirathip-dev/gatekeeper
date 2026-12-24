@@ -1,8 +1,8 @@
 use super::config::{Arch, Collect, Frozen, PATH};
 use super::covers;
-use crate::{Error, Result, runner};
+use crate::repo::Repo;
+use crate::{Error, Result};
 use gatekeeper_model::Glob;
-use std::path::Path;
 
 pub(crate) struct Change {
     pub file: String,
@@ -13,24 +13,21 @@ pub(crate) struct Change {
     pub text: String,
 }
 
-pub(crate) fn diff(root: &Path, base: &str) -> Result<Vec<Change>> {
-    let args = ["diff", "-U0", "--no-color", "--no-ext-diff", base];
-    Ok(changes(&runner::git(root, &args)?))
+pub(crate) fn diff(repo: &dyn Repo, base: &str) -> Result<Vec<Change>> {
+    Ok(changes(&repo.diff(base, false)?))
 }
 
-pub(crate) fn at_base(root: &Path, base: &str) -> Result<Vec<Glob>> {
-    let text = runner::show(root, base, &format!("./{PATH}")).unwrap_or_default();
+pub(crate) fn at_base(repo: &dyn Repo, base: &str) -> Result<Vec<Glob>> {
+    let text = repo.show(base, &format!("./{PATH}")).unwrap_or_default();
     let f: Frozen =
         toml::from_str(&text).map_err(|e| Error(format!("parsing {base}:{PATH}: {e}")))?;
     Ok(f.frozen)
 }
 
 pub(crate) fn named(header: &str, side: &str) -> Option<String> {
+    let header = header.strip_suffix('\t').unwrap_or(header);
     let quoted = header.strip_prefix('"').and_then(|h| h.strip_suffix('"'));
-    let path = quoted.map_or_else(
-        || header.strip_suffix('\t').unwrap_or(header).to_owned(),
-        unquoted,
-    );
+    let path = quoted.map_or_else(|| header.to_owned(), unquoted);
     path.strip_prefix(side).map(str::to_owned)
 }
 

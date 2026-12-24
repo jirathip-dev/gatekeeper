@@ -16,10 +16,10 @@ fn a_change_is_what_git_says_was_added_deleted_modified_or_is_new() {
     dir.remove("gone");
     dir.write("told", "4");
     dir.write("staged", "5");
-    dir.git(&["add", "staged"]);
+    dir.add("staged");
     dir.write("new/file", "6");
     dir.write("junk", "7");
-    let changes = changed(dir.path(), &base).expect("changed");
+    let changes = changed(&*dir.repo, &base).expect("changed");
     let told: Vec<_> = changes.iter().map(|c| (c.path.as_str(), c.kind)).collect();
     let want = [
         ("gone", ChangeKind::Deleted),

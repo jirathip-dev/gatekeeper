@@ -10,7 +10,7 @@ mod evidence;
 mod gate;
 mod line;
 
-pub use cx::{CheckCx, RunCtx, default_base, head_ref, out_dir, platform};
+pub use cx::{CheckCx, RunCtx, out_dir, platform};
 pub(crate) use gate::{gate, held, said};
 pub use line::script;
 pub(crate) use line::{Vars, filled};
@@ -39,7 +39,7 @@ fn one(planned: &Planned, plan: &Plan, job: &Job, cx: &RunCtx) -> Result<GateRep
         Some(results) => {
             let files = picked.as_ref().map(|p| p.digest.as_str());
             let at = (job.shard, &plan.workspace, files);
-            cache::gate(results, planned, at, &cx.root, run)?
+            cache::gate(results, planned, at, (&cx.root, &*cx.programs), run)?
         }
         None => run(&planned.projects)?,
     };
@@ -52,7 +52,7 @@ pub fn run(plan: &Plan, cx: &RunCtx, seen: &mut dyn FnMut(&Gate, &GateReport)) -
     let mut report = Report {
         version: VERSION.into(),
         affected: plan.affected.clone(),
-        proofs: evidence::start(plan, &cx.root),
+        proofs: evidence::start(plan, &*cx.repo),
         jobs: Vec::new(),
     };
     for (i, job) in plan.jobs.iter().enumerate() {
@@ -81,7 +81,7 @@ pub fn run(plan: &Plan, cx: &RunCtx, seen: &mut dyn FnMut(&Gate, &GateReport)) -
             gates,
         });
     }
-    evidence::finish(report.proofs.as_mut(), &cx.root);
+    evidence::finish(report.proofs.as_mut(), &*cx.repo);
     fs::write_json(&cx.out.join("report.json"), &report)?;
     Ok(report)
 }

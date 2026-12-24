@@ -1,5 +1,6 @@
+use crate::Result;
 use crate::fetch::sha256_hex;
-use crate::{Result, runner};
+use crate::repo::Repo;
 use gatekeeper_model::{Gate, Workspace};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -12,33 +13,16 @@ pub struct Inputs {
 }
 
 /// # Errors
-pub fn read(root: &Path) -> Result<Inputs> {
-    let mut files = BTreeMap::new();
-    for entry in runner::git(root, &["ls-files", "-s", "-z"])?.split('\0') {
-        if let Some((meta, path)) = entry.split_once('\t') {
-            let id = meta.rsplit_once(' ').map_or(meta, |(m, _)| m);
-            files.insert(path.to_owned(), id.to_owned());
-        }
-    }
-    let args = ["status", "--porcelain", "-z", "--untracked-files=all"];
-    let status = runner::git(root, &args)?;
-    let mut entries = status.split('\0');
-    let mut dirty = false;
-    while let Some((xy, path)) = entries.next().and_then(|e| e.split_at_checked(3)) {
-        dirty = true;
-        if xy.starts_with(['R', 'C']) {
-            entries.next();
-        }
-        if xy.as_bytes().get(1) == Some(&b' ') {
-            continue;
-        }
+pub fn read(root: &Path, repo: &dyn Repo) -> Result<Inputs> {
+    let mut files: BTreeMap<String, String> = repo.entries()?.into_iter().collect();
+    let status = repo.status()?;
+    for (_, path) in status.iter().filter(|(xy, _)| !xy.ends_with(' ')) {
         match std::fs::read(root.join(path)) {
-            Ok(bytes) => files.insert(path.to_owned(), format!("file {}", sha256_hex(&bytes))),
+            Ok(bytes) => files.insert(path.clone(), format!("file {}", sha256_hex(&bytes))),
             Err(_) => files.remove(path),
         };
     }
-    let head = runner::git(root, &["rev-parse", "HEAD"]).ok();
-    let commit = head.filter(|_| !dirty).map(|h| h.trim().to_owned());
+    let commit = repo.head().ok().filter(|_| status.is_empty());
     Ok(Inputs { files, commit })
 }
 

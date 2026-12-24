@@ -1,7 +1,5 @@
-use crate::common::git;
-use crate::support::{CONFIG, gk, repo};
+use crate::support::{CONFIG, Root, git, gk, repo};
 use std::fs;
-use std::path::PathBuf;
 
 const DEPS: &str =
     "about = \"deps\"\nfix = \"list it\"\nbudget_secs = 5\n\n[[step]]\ncheck = \"deps\"\n";
@@ -12,7 +10,7 @@ fn cargo_lock(sourced: usize) -> String {
     })
 }
 
-fn grown_deps_repo(name: &str) -> (PathBuf, String) {
+fn grown_deps_repo(name: &str) -> (Root, String) {
     let root = repo(name, CONFIG, &[("deps", DEPS)]);
     fs::write(
         root.join("Cargo.toml"),

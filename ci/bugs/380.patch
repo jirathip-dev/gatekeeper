@@ -3,10 +3,10 @@ Run: -p gatekeeper-engine --test engine
 
 --- a/crates/gatekeeper-engine/src/fetch.rs
 +++ b/crates/gatekeeper-engine/src/fetch.rs
-@@ -263,3 +263,5 @@
+@@ -275,3 +275,5 @@
          setup.map_or(Ok(()), |script| {
--            runner::ok("sh", &["-euc", script], tree).map(drop)
+-            programs.ok("sh", &["-euc", script], tree).map(drop)
 +            fs::rename(tree, &dir)?;
-+            runner::ok("sh", &["-euc", script], &dir)?;
++            programs.ok("sh", &["-euc", script], &dir)?;
 +            fs::rename(&dir, tree)
          })

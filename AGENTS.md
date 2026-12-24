@@ -22,6 +22,11 @@ the same locally and in CI. It is not a build orchestrator (see README "Non-goal
 - One gate: `./.gatekeeper/run check --gate core/docs` (`./.gatekeeper/run list` shows every gate and its budget).
 - Targeted tests: `cargo nextest run -p <crate>`, or `cargo test -p <crate> --test <harness> <module>::`
   (harnesses: `model`, `engine`, `check`; `perf` is alone in its own).
+- A test starts no process: it calls `gatekeeper::run` and the checks over a repo in memory (`gk` and `git` in
+  `crates/gatekeeper/tests/check/support.rs`), with a Rust stand-in for each program a gate runs. The few that need
+  the real git, `sh` or cargo say so by name (`real_gk`, `common::git`, `the_real_git_…`); `local/repo-alike` holds git
+  and the repo in memory to the same answers. An engine unit test gets its folder, repo and stand-ins from
+  `crates/gatekeeper-engine/src/testing/tests.rs`.
 - Format: `cargo fmt`. The full set (`just check`) is CI's job; lanes run targeted tests only.
 - After touching CLI flags or config keys, run `just gen` and update `docs/` (the docs gate watches them).
 

@@ -38,7 +38,9 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let bin = cx.tool("cargo-machete")?;
     let mut args = vec!["--with-metadata"];
     args.extend(dirs);
-    let out = runner::capture(&bin.to_string_lossy(), &args, &dir)?;
+    let out = cx
+        .programs
+        .capture(&bin.to_string_lossy(), &args, (&dir, &[]))?;
     let mut found = reports::machete(&runner::stdout(&out));
     if out.status.code() != Some(0) && (found.is_empty() || out.status.code() != Some(1)) {
         return Err(runner::failed("cargo-machete", &out));

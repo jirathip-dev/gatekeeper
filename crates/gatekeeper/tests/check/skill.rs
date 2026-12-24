@@ -1,19 +1,10 @@
+use crate::support::{Root, gk};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn skill(to: &Path) -> (i32, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_gatekeeper"))
-        .args(["skill", "--to"])
-        .arg(to)
-        .output()
-        .expect("gatekeeper runs");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    (out.status.code().expect("exit code"), text)
+    let root = Root::at(Path::new(env!("CARGO_TARGET_TMPDIR")));
+    gk(&root, &["skill", "--to", &to.to_string_lossy()], &[])
 }
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -77,12 +68,9 @@ fn skill_to_writes_this_versions_skill_equal_to_the_checked_in_one_and_replaces_
 
 #[test]
 fn skill_without_to_is_a_usage_error() {
-    let out = Command::new(env!("CARGO_BIN_EXE_gatekeeper"))
-        .arg("skill")
-        .output()
-        .expect("gatekeeper runs");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{err}");
+    let root = Root::at(Path::new(env!("CARGO_TARGET_TMPDIR")));
+    let (code, err) = gk(&root, &["skill"], &[]);
+    assert_eq!(code, 2, "{err}");
     assert!(err.contains("skill needs --to <dir>"), "{err}");
 }
 

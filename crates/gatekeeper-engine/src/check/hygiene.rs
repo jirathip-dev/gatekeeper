@@ -1,5 +1,6 @@
+use crate::repo::Files;
 use crate::run::CheckCx as Cx;
-use crate::{Result, fs, runner};
+use crate::{Result, fs};
 use gatekeeper_model::PrivateNames;
 
 fn hits<'a>(names: &'a PrivateNames, text: &'a str, at: &'a str) -> impl Iterator<Item = String> {
@@ -15,20 +16,17 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         ]);
     };
     let mut rows = Vec::new();
-    for p in runner::listed(cx.root, &[])? {
+    for p in cx.repo.files(Files::Tracked)? {
         rows.extend(hits(names, &fs::text(&cx.root.join(&p)), &p));
     }
     if let Some(base) = cx.base {
-        let range = format!("{base}..HEAD");
-        let log = runner::git(cx.root, &["log", "-z", "--format=%H%n%B", &range])?;
-        for commit in log.split('\0') {
-            let (sha, message) = commit.trim_start().split_once('\n').unwrap_or((commit, ""));
-            let found = message.lines().filter_map(|l| names.hit(l));
+        for c in cx.repo.log(base)? {
+            let (sha, found) = (&c.sha, c.body.lines().filter_map(|l| names.hit(l)));
             rows.extend(found.map(|n| format!("private-name #{n} at commit {sha:.7} message")));
         }
     }
     if let Some(file) = cx.pr_body {
-        rows.extend(hits(names, &fs::read(file)?, "PR body"));
+        rows.extend(hits(names, &fs::read(&cx.root.join(file))?, "PR body"));
     }
     let names = names.count();
     let note = format!(

@@ -1,19 +1,19 @@
+use crate::Result;
 use crate::baseline::Written;
 use crate::health::{self, flaky, ratchet};
 use crate::ratchet::folder;
+use crate::repo::{Files, Side};
 use crate::run::CheckCx as Cx;
-use crate::{Result, runner};
-use gatekeeper_model::{Ceiling, Flaky, Lines, TestId, TestsConfig};
-use std::path::Path;
+use gatekeeper_model::{Ceiling, Flaky, Lines, TestId};
 
 const LOWER: &str = "./.gatekeeper/run baseline core/test-health";
 
-pub(crate) fn lines(root: &Path, tests: &TestsConfig) -> Result<Lines> {
-    let files = runner::listed(root, &[])?;
+pub(crate) fn lines(cx: &Cx) -> Result<Lines> {
+    let files = cx.repo.files(Files::Tracked)?;
     Ok(health::totals(
-        root,
+        cx.root,
         files.iter().map(String::as_str),
-        tests,
+        &cx.config.tests,
     ))
 }
 
@@ -27,10 +27,10 @@ fn renewed(
     base: &str,
     now: &[(String, std::result::Result<Flaky, String>)],
 ) -> Result<Vec<String>> {
-    let changes = runner::changes(cx.root, &[base, "HEAD", "--", flaky::DIR])?;
+    let changes = cx.repo.changes(base, Side::Head, flaky::DIR)?;
     let gone = changes.iter().filter(|(status, _)| status == "D");
     let was = |p: &str| {
-        let entry = toml::from_str::<Flaky>(&runner::show(cx.root, base, p)?);
+        let entry = toml::from_str::<Flaky>(&cx.repo.show(base, p)?);
         Some(entry.ok()?.test)
     };
     let tests: Vec<TestId> = gone.filter_map(|(_, p)| was(p)).collect();
@@ -85,11 +85,11 @@ fn flaky(cx: &Cx) -> Result<Vec<String>> {
 
 /// The test-to-src line ratio under the lowest ceiling in `ci/tests/ratio.d/`, no ceiling file edited, deleted or raised; each flaky entry with its issue, in its 7 days.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    let lines = lines(cx.root, &cx.config.tests)?;
+    let lines = lines(cx)?;
     let files = ratchet::read(cx.root)?;
     let mut out = Vec::new();
     if let Some(base) = cx.base {
-        let changes = runner::changes(cx.root, &[base, "HEAD", "--", ratchet::DIR])?;
+        let changes = cx.repo.changes(base, Side::Head, ratchet::DIR)?;
         let broken = folder::broken(&files, &changes, &format!(" ({LOWER})"));
         out.extend(broken.into_iter().map(|(p, why)| format!("{p}: {why}")));
     }
@@ -118,6 +118,6 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
 
 /// # Errors
 pub fn baseline(cx: &Cx) -> Result<Written> {
-    let lines = lines(cx.root, &cx.config.tests)?;
+    let lines = lines(cx)?;
     ratchet::write(cx.root, cx.facts.today, lines)
 }

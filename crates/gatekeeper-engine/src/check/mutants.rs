@@ -1,8 +1,9 @@
 use crate::baseline::{self, Written};
+use crate::programs::{Call, Ended};
 use crate::run::CheckCx as Cx;
-use crate::runner::{self, Ended};
-use crate::{Error, Result, fs};
+use crate::{Error, Result, fs, runner};
 use gatekeeper_model::{GateId, RustMutants};
+use std::fs::File;
 use std::time::Duration;
 
 mod key;
@@ -14,7 +15,9 @@ fn probe(cx: &Cx) -> Option<String> {
     let install = format!(
         "the host's owner installs it with `cargo install cargo-mutants --locked --version {PINNED}`"
     );
-    let out = runner::capture_with("cargo", &["mutants", "--version"], cx.root, &cx.env);
+    let out = cx
+        .programs
+        .capture("cargo", &["mutants", "--version"], (cx.root, &cx.env));
     let found = out.ok().filter(|o| o.status.success());
     let found = found.map(|o| runner::stdout(&o).trim().to_owned());
     match found {
@@ -35,8 +38,18 @@ fn mutate(cx: &Cx, m: &RustMutants) -> Result<(Option<String>, String)> {
         args.extend(["--file".to_owned(), path.to_string()]);
     }
     let log = cx.scratch.join("cargo-mutants.log");
-    let deadline = runner::within(Duration::from_secs(u64::from(m.cap_secs.0)));
-    let ended = runner::capped(("cargo", &args), (cx.root, &cx.env), &log, deadline)?;
+    let deadline = cx.programs.now() + Duration::from_secs(u64::from(m.cap_secs.0));
+    let ended = cx.programs.start(
+        &Call {
+            program: "cargo",
+            args: &args,
+            cwd: cx.root,
+            env: &cx.env,
+            group: true,
+        },
+        &mut File::create(&log).map_err(|e| Error::at(&log, e))?,
+        deadline,
+    )?;
     let lists = out.join("mutants.out");
     let read = |list: &str| fs::text(&lists.join(list));
     let missed = read("missed.txt");

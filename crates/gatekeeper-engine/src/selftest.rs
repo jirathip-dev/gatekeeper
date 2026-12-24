@@ -1,8 +1,11 @@
+use crate::programs::Programs;
+use crate::repo::{Checkout, Git, Memory};
 use crate::run::{self, RunCtx};
-use crate::{Error, Result, config, fs, packs, plan, runner};
-use gatekeeper_model::{Facts, Gate, GateId, Host, PackId, Platform, Shard, Skip};
+use crate::{Error, Result, config, fs, packs, plan};
+use gatekeeper_model::{Facts, Gate, GateId, Host, PackId, Platform, Shard, Skip, Step};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::SystemTime;
@@ -23,32 +26,60 @@ pub struct Bench {
     pub platform: Platform,
     pub cache: PathBuf,
     pub tools: BTreeMap<String, PathBuf>,
+    pub programs: Arc<dyn Programs>,
+    /// The empty checkout a gate's cases start in.
+    pub checkout: fn(&Gate, &Path) -> Arc<dyn Checkout>,
 }
 
 /// A gate's pack `_base`, committed once: each case starts from a copy.
 pub struct Base {
     dir: PathBuf,
     sha: String,
+    repo: Arc<dyn Checkout>,
 }
 
-const GIT: [&str; 8] = [
-    "-c",
-    "user.name=gatekeeper",
-    "-c",
-    "user.email=gatekeeper@localhost",
-    "-c",
-    "commit.gpgsign=false",
-    "-c",
-    "maintenance.auto=false",
+const READERS: [&str; 19] = [
+    "arch",
+    "build-shape",
+    "deny-floor",
+    "deps",
+    "docs",
+    "hygiene",
+    "lint-floor",
+    "pin",
+    "pr-body",
+    "pr-speed",
+    "ratchet",
+    "rules",
+    "shrink-list",
+    "surface",
+    "swift-tokens",
+    "test-health",
+    "test-runner",
+    "test-sleeps",
+    "unused-pub",
 ];
 
-fn commit(dir: &Path, message: &str, how: &[&str]) -> Result<String> {
-    runner::git(dir, &["add", "-A"])?;
-    let mut args = GIT.to_vec();
-    args.extend(["commit", "-q", "--allow-empty", "-m", message]);
-    args.extend(how);
-    runner::git(dir, &args)?;
-    Ok(runner::git(dir, &["rev-parse", "HEAD"])?.trim().to_owned())
+/// Whether every step only reads the repo.
+#[must_use]
+pub fn reads(gate: &Gate) -> bool {
+    let mut steps = gate.steps.iter();
+    steps.all(|s| matches!(s, Step::Check { check } if READERS.contains(&&**check)))
+}
+
+/// In memory when every step only reads the repo; else git's, for the programs a step starts.
+#[must_use]
+pub fn checkout(gate: &Gate, dir: &Path) -> Arc<dyn Checkout> {
+    if reads(gate) {
+        Arc::new(Memory::at(dir))
+    } else {
+        Arc::new(Git::at(dir))
+    }
+}
+
+fn commit(repo: &dyn Checkout, message: &str, amend: bool) -> Result<String> {
+    repo.add("")?;
+    repo.save(message, amend)
 }
 
 pub(crate) const CASE_META: [&str; 10] = [
@@ -91,16 +122,22 @@ fn lay_case(prefix: &str, dir: &Path) -> Result<()> {
 }
 
 /// # Errors
-pub fn pack_base(gate: &Gate, out: &Path) -> Result<Base> {
+pub fn pack_base(gate: &Gate, out: &Path, bench: &Bench) -> Result<Base> {
     let dir = case_dir(gate, "_base", out);
     fs::fresh(&dir)?;
     packs::materialize(&format!("{}/fixtures/_base/", gate.id.pack), &dir)?;
-    runner::git(&dir, &["init", "-q", "--template="])?;
-    let sha = commit(&dir, "base", &[])?;
-    Ok(Base { dir, sha })
+    let repo = (bench.checkout)(gate, &dir);
+    repo.init("main")?;
+    let sha = commit(&*repo, "base", false)?;
+    Ok(Base { dir, sha, repo })
 }
 
-fn prepare_base(gate: &Gate, case: Option<&str>, base: &Base, dir: &Path) -> Result<String> {
+fn prepare_base(
+    (gate, case): (&Gate, Option<&str>),
+    base: &Base,
+    dir: &Path,
+    repo: &dyn Checkout,
+) -> Result<String> {
     fs::fresh(dir)?;
     for rel in fs::walk(&base.dir, "", &|_, _| true) {
         fs::copy(&base.dir.join(&rel), &dir.join(&rel))?;
@@ -113,7 +150,7 @@ fn prepare_base(gate: &Gate, case: Option<&str>, base: &Base, dir: &Path) -> Res
         return Ok(base.sha.clone());
     }
     packs::materialize(&before, dir)?;
-    commit(dir, "base", &["--amend"])
+    commit(repo, "base", true)
 }
 
 fn case_dir(gate: &Gate, case: &str, out: &Path) -> PathBuf {
@@ -133,7 +170,8 @@ pub fn case_ctx(
     bench: &Bench,
 ) -> Result<RunCtx> {
     let dir = case_dir(gate, case.unwrap_or("clean"), out);
-    let base = prepare_base(gate, case, on, &dir)?;
+    let repo = on.repo.copied(&dir);
+    let base = prepare_base((gate, case), on, &dir, &*repo)?;
     let mut head = base.clone();
     let mut prefixes = vec![fixtures(gate)];
     let of_case = |file| meta(gate, case?, file);
@@ -141,7 +179,7 @@ pub fn case_ctx(
     if let Some(case) = case {
         let prefix = format!("{}{case}/", fixtures(gate));
         lay_case(&prefix, &dir)?;
-        head = commit(&dir, of_case("message").unwrap_or(case), &[])?;
+        head = commit(&*repo, of_case("message").unwrap_or(case), false)?;
         if let Some(body) = of_case("body") {
             let path = dir.with_extension("body");
             fs::write(
@@ -151,7 +189,7 @@ pub fn case_ctx(
             pr_body = Some(path);
         }
         if let Some(branch) = of_case("branch") {
-            runner::git(&dir, &["checkout", "-q", "-B", branch.trim()])?;
+            repo.switch(branch.trim())?;
         }
         prefixes.push(prefix);
     }
@@ -159,7 +197,7 @@ pub fn case_ctx(
     let config = config.then(|| config::load(&dir)).transpose()?;
     if let Some(c) = config.as_ref().filter(|_| of_case("release").is_some()) {
         let branch = format!("refs/remotes/origin/{}", c.integration);
-        runner::git(&dir, &["update-ref", &branch, &head])?;
+        repo.point(&branch, Some(&head))?;
     }
     let case_env = env(&prefixes);
     let set = |name: &str| {
@@ -173,7 +211,9 @@ pub fn case_ctx(
     };
     let mut cx = RunCtx::lane(&dir, &bench.cache);
     cx.facts = Facts::read(&given, SystemTime::now())?;
-    cx.facts.head_ref = run::head_ref(&dir);
+    cx.facts.head_ref = repo.branch();
+    cx.repo = repo;
+    cx.programs = Arc::clone(&bench.programs);
     cx.config = config.unwrap_or_default();
     cx.base = Some(base);
     cx.pr_body = pr_body;
@@ -214,7 +254,9 @@ pub fn write_case(id: &str, to: &Path) -> Result<Vec<&'static str>> {
     Ok(files.into_iter().map(|(rel, _)| rel).collect())
 }
 
-pub(crate) fn cases(gate: &Gate) -> BTreeSet<&'static str> {
+/// The names of a gate's fixture cases.
+#[must_use]
+pub fn cases(gate: &Gate) -> BTreeSet<&'static str> {
     packs::under(&fixtures(gate))
         .filter_map(|(rel, _)| rel.split_once('/').map(|(case, _)| case))
         .collect()
@@ -275,7 +317,7 @@ pub fn gate(gate: &Gate, out: &Path, bench: &Bench) -> Result<GateResult> {
     if cases.iter().all(|case| passes(gate, case)) {
         problems.push("no failing fixture case".to_owned());
     }
-    let base = pack_base(gate, out)?;
+    let base = pack_base(gate, out, bench)?;
     let (failed, log) = run_case(&base, (gate, None), out, bench)?;
     if failed {
         problems.push(format!("clean: failed on the base\n{}", log.trim_end()));

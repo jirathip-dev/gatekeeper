@@ -103,6 +103,12 @@ except = ["crates/gatekeeper-engine/src/runner.rs"]
 reason = "start processes through the engine's runner"
 
 [[ban]]
+pattern = "runner::git"
+paths = ["crates/*/src/**"]
+except = ["crates/gatekeeper-engine/src/repo/git.rs"]
+reason = "ask the `Repo` value: a case fills it in memory"
+
+[[ban]]
 pattern = "env::var"
 paths = ["crates/gatekeeper-engine/src/**", "crates/gatekeeper-model/src/**"]
 reason = "the cli reads the environment once and passes typed values"

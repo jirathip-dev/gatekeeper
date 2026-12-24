@@ -1,7 +1,5 @@
-use crate::common::git;
-use crate::support::{CONFIG, gk, repo};
+use crate::support::{CONFIG, Root, git, gk, repo};
 use std::fs;
-use std::path::PathBuf;
 
 const SHRINK_GATE: &str = "about = \"shrink list\"\nfix = \"shrink it\"\nbudget_secs = 15\n\n[[step]]\ncheck = \"shrink-list\"\n";
 const RATCHET_GATE: &str =
@@ -18,7 +16,7 @@ name = "app-kinds"
 run = "cat ci/kinds.count"
 "#;
 
-fn seeded_repo(name: &str) -> PathBuf {
+fn seeded_repo(name: &str) -> Root {
     let root = repo(
         name,
         &format!("{CONFIG}{CFG}"),
@@ -214,7 +212,7 @@ fn shrink_config_rejects_bad_entries() {
     }
 }
 
-fn ratchet_base(name: &str) -> (PathBuf, String) {
+fn ratchet_base(name: &str) -> (Root, String) {
     let cfg = format!("{CONFIG}{CFG}");
     let root = repo(name, &cfg, &[("ratchet", RATCHET_GATE)]);
     fs::create_dir_all(root.join("ci")).expect("ci");

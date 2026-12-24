@@ -21,11 +21,14 @@ fn a_test_file_s_time_is_its_end_less_its_start() {
 #[test]
 fn the_repo_s_own_vitest_lists_the_test_files() {
     let dir = repo("vitest-list");
-    let missing = list(dir.path(), "vitest.config.ts", None).expect_err("missing");
+    let missing =
+        list((dir.path(), &*dir.programs), "vitest.config.ts", None).expect_err("missing");
     let said = "no vitest: [ts] install must install the repo's vitest";
     assert!(missing.0.ends_with(said), "{}", missing.0);
-    runner::ok("sh", &["install.sh"], dir.path()).expect("install");
-    let files = |base| list(dir.path(), "vitest.config.ts", base).expect("list");
+    dir.programs
+        .ok("sh", &["install.sh"], dir.path())
+        .expect("install");
+    let files = |base| list((dir.path(), &*dir.programs), "vitest.config.ts", base).expect("list");
     assert_eq!(files(None), TESTS.map(|t| TestFile(t.to_owned())).into());
     assert_eq!(files(Some("base")), [TestFile(TESTS[0].to_owned())].into());
 }

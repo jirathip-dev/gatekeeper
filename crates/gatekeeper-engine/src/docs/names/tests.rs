@@ -1,6 +1,7 @@
 use super::*;
 use crate::docs::scope::Class;
 use crate::testing::Dir;
+use gatekeeper_model::Config;
 
 fn table(text: &str) -> Names {
     toml::from_str(text).expect("names")
@@ -10,10 +11,12 @@ fn sets(text: &str, sets: &str) -> (Vec<String>, Vec<String>) {
     let dir = Dir::of(&format!("names-{}", text.len()), &[("names.txt", text)]);
     let names = table(&format!("file = \"names.txt\"\n[sets]\n{sets}"));
     let listed = [Glob::try_from("names.txt".to_owned()).expect("glob")];
-    let (sets, bad) = read(dir.path(), Some(&names), &listed).expect("read");
-    let held = sets.0.into_iter();
-    let held = held.map(|(s, _, names)| format!("{s}: {}", Vec::from_iter(names).join(" ")));
-    (held.collect(), bad)
+    dir.checked(Config::default(), |cx| {
+        let (sets, bad) = read(cx, Some(&names), &listed).expect("read");
+        let held = sets.0.into_iter();
+        let held = held.map(|(s, _, names)| format!("{s}: {}", Vec::from_iter(names).join(" ")));
+        (held.collect(), bad)
+    })
 }
 
 #[test]
@@ -50,7 +53,9 @@ fn a_described_set_describes_every_name_and_no_two_alike() {
 fn a_names_source_that_is_unlisted_gone_or_fails_says_so() {
     let dir = Dir::of("names-source", &[("n.txt", "a\tb\n")]);
     let at = |text: &str, listed: &[Glob]| {
-        let (found, bad) = every(dir.path(), &table(text), listed).expect("every");
+        let (found, bad) = dir
+            .checked(Config::default(), |cx| every(cx, &table(text), listed))
+            .expect("every");
         (found.map(|f| f.len()), bad)
     };
     let unlisted = vec!["names: `n.txt` is not listed as generated".to_owned()];
@@ -66,10 +71,13 @@ fn a_names_source_that_is_unlisted_gone_or_fails_says_so() {
     let want = "names: `kill -9 $$` exited -1: ";
     assert_eq!((found, bad), (None, vec![want.to_owned()]));
     let gone = table("file = \"gone.txt\"\n[sets]\nverb = []\n");
-    let (sets, bad) = read(dir.path(), Some(&gone), &[]).expect("read");
-    assert_eq!((sets.0.len(), bad.len()), (0, 1));
-    let (sets, bad) = read(dir.path(), None, &[]).expect("read");
-    assert_eq!((sets.0.len(), bad.len()), (0, 0));
+    for (names, want) in [(Some(&gone), (0, 1)), (None, (0, 0))] {
+        let count = dir.checked(Config::default(), |cx| {
+            let (sets, bad) = read(cx, names, &[]).expect("read");
+            (sets.0.len(), bad.len())
+        });
+        assert_eq!(count, want);
+    }
 }
 
 #[test]

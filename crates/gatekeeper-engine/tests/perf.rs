@@ -7,11 +7,18 @@ use gatekeeper_model::{
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[path = "support/ci.rs"]
 mod ci;
+#[path = "support/repo.rs"]
+mod repo;
+#[path = "support/shell.rs"]
+mod shell;
+
+use repo::{Root, git};
+use shell::Shell;
 
 fn copy(from: &Path, to: &Path) {
     for entry in fs::read_dir(from).expect("fixture") {
@@ -26,8 +33,8 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-fn fixture(name: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+fn fixture(name: &str) -> Root {
+    let root = Root::at(&PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name));
     if root.exists() {
         fs::remove_dir_all(&root).expect("clean");
     }
@@ -39,32 +46,14 @@ fn fixture(name: &str) -> PathBuf {
     for args in [
         &["init", "-q"][..],
         &["add", "-A"],
-        &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            "base",
-        ],
+        &["commit", "-qm", "base"],
     ] {
-        assert!(
-            Command::new("git")
-                .args(args)
-                .current_dir(&root)
-                .status()
-                .expect("git")
-                .success()
-        );
+        git(&root, args);
     }
     root
 }
 
-fn results(root: &Path) -> Results {
+fn results(root: &Root) -> Results {
     let probes = [("echo 1", "1"), ("rustc -Vv", "rustc 1.91.0")];
     let config: CacheConfig = toml::from_str("recheck = 1000000").expect("cache");
     Results {
@@ -83,11 +72,11 @@ fn results(root: &Path) -> Results {
                 .collect::<BTreeMap<_, _>>()
                 .into(),
         },
-        inputs: cache::inputs::read(root).expect("inputs"),
+        inputs: cache::inputs::read(root, &*root.repo).expect("inputs"),
     }
 }
 
-fn check(root: &Path, cached: bool) -> (Duration, Report, usize) {
+fn check(root: &Root, cached: bool) -> (Duration, Report, usize) {
     let config: Config = toml::from_str(
         "packs = [\"core\", \"rust\"]\nintegration = \"staging\"\npin = \"checkout\"\n",
     )
@@ -110,6 +99,8 @@ fn check(root: &Path, cached: bool) -> (Duration, Report, usize) {
     )
     .expect("plan");
     let mut cx = RunCtx::lane(root, &root.join("cache"));
+    cx.repo = root.repo.clone();
+    cx.programs = Arc::new(Shell::default());
     cx.results = cached.then(|| results(root));
     let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
     let took = start.elapsed();

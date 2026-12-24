@@ -1,28 +1,26 @@
-use crate::cli::{self, Args, say};
-use gatekeeper_engine::cache::{self, Ident, inputs, key};
+use crate::Caller;
+use crate::cli::Args;
+use gatekeeper_engine::cache::{self, inputs, key};
 use gatekeeper_engine::{Result, config, plan};
 use gatekeeper_model::{Config, Decision, Host, Plan, Planned, Shard};
-use std::path::Path;
-use std::process::ExitCode;
 
-fn keys(plan: &Plan, config: &Config, root: &Path) -> Result<Vec<String>> {
-    let ident = Ident::current(root, &config::tools(config, root));
-    let (inputs, ws) = (inputs::read(root)?, &plan.workspace);
+fn keys(plan: &Plan, config: &Config, caller: &Caller) -> Result<Vec<String>> {
+    let (root, ident) = (&*caller.root, caller.ident(config));
+    let (inputs, ws) = (inputs::read(root, &*caller.repo)?, &plan.workspace);
+    let on = (root, &*caller.programs);
     let line = |shard: Shard, p: &Planned, unit: &[String]| {
         let each = cache::per_project(p, shard);
         let name = each.then(|| format!("\n    {}", unit.concat()));
         let name = name.unwrap_or_default();
         let at = (shard, unit, None);
-        Ok(
-            match key::keyed(&p.gate, at, &ident, (&inputs, ws), root)? {
-                Ok((key, _)) => {
-                    let short = key.0.get(..12).unwrap_or_default();
-                    let files = inputs.of(&p.gate, unit, ws).0;
-                    format!("{name}  key {short}… {files} files")
-                }
-                Err(why) => format!("{name}  not cached: {why}"),
-            },
-        )
+        Ok(match key::keyed(&p.gate, at, &ident, (&inputs, ws), on)? {
+            Ok((key, _)) => {
+                let short = key.0.get(..12).unwrap_or_default();
+                let files = inputs.of(&p.gate, unit, ws).0;
+                format!("{name}  key {short}… {files} files")
+            }
+            Err(why) => format!("{name}  not cached: {why}"),
+        })
     };
     let mut keys = Vec::new();
     for job in &plan.jobs {
@@ -39,18 +37,18 @@ fn keys(plan: &Plan, config: &Config, root: &Path) -> Result<Vec<String>> {
 }
 
 /// `list [--json]`: the planned gates with their budgets, and with `[cache]` each one's key or why it has none.
-pub fn run(args: &[String]) -> Result<ExitCode> {
+pub fn run(args: &[String], caller: &Caller) -> Result<u8> {
     let args = Args::parse(args, &["--pack", "--gate"], &["--json"])?;
-    let root = cli::root()?;
-    let config = config::load(&root)?;
-    let plan = plan::repo(&config, &root, &|_| Host::Lane, &args.filter()?)?;
+    let root = &*caller.root;
+    let config = config::load(root)?;
+    let plan = plan::repo(&config, root, &|_| Host::Lane, &args.filter(caller)?)?;
     let keys = match config.cache {
-        Some(_) => keys(&plan, &config, &root)?,
+        Some(_) => keys(&plan, &config, caller)?,
         None => Vec::new(),
     };
     if args.has("--json") {
-        say(&serde_json::to_string_pretty(&plan)?);
-        return Ok(ExitCode::SUCCESS);
+        caller.say(&serde_json::to_string_pretty(&plan)?);
+        return Ok(0);
     }
     let mut keys = keys.into_iter();
     for p in plan.jobs.iter().flat_map(|j| &j.gates) {
@@ -61,10 +59,10 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
         };
         let key = keys.next().unwrap_or_default();
         let law = if p.gate.law.is_some() { "  law" } else { "" };
-        say(&format!(
+        caller.say(&format!(
             "{:<18} {:>4}s  {}{law}{skip}{key}",
             p.gate.id, p.gate.budget.0, p.gate.about
         ));
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(0)
 }

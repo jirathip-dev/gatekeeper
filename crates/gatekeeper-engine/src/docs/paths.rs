@@ -1,8 +1,8 @@
 use super::scope::Doc;
 use super::text::Text;
 use crate::arch::any;
-use crate::{fs, runner};
-use gatekeeper_model::Glob;
+use crate::fs;
+use crate::run::CheckCx as Cx;
 use std::path::{Path, PathBuf};
 
 fn dir(root: &Path, doc: &Doc) -> PathBuf {
@@ -16,22 +16,24 @@ pub(crate) fn broken_links(root: &Path, doc: &Doc, text: &Text) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn stale(root: &Path, skip: &[Glob], doc: &Doc, text: &Text) -> Vec<String> {
+pub(crate) fn stale(cx: &Cx, doc: &Doc, text: &Text) -> Vec<String> {
+    let (root, skip) = (cx.root, &cx.config.docs.skip);
     let dir = dir(root, doc);
+    let up = Path::new(&doc.path).parent().unwrap_or(Path::new(""));
     let mut bad = vec![];
     for s in text.spans.iter().filter(|s| !any(skip, s)) {
-        let from = if s.starts_with("../") { &dir } else { root };
-        bad.extend(missing_path(s, from).map(|g| format!("{}: `{s}`: {g}", doc.path)));
+        let (from, at) = if s.starts_with("../") {
+            (&*dir, up)
+        } else {
+            (root, Path::new(""))
+        };
+        let ignored = |path: &str| cx.repo.ignored(&at.join(path).to_string_lossy());
+        bad.extend(missing_path(s, from, ignored).map(|g| format!("{}: `{s}`: {g}", doc.path)));
     }
     bad
 }
 
-fn ignored(path: &str, root: &Path) -> bool {
-    let out = runner::capture("git", &["check-ignore", "-q", path], root);
-    out.is_ok_and(|o| o.status.success())
-}
-
-fn missing_path(s: &str, root: &Path) -> Option<String> {
+fn missing_path(s: &str, root: &Path, ignored: impl Fn(&str) -> bool) -> Option<String> {
     let p = s.trim_start_matches("./");
     let odd = |c: char| c.is_whitespace() || "*<>{}…$~#?|()[]'\",@=".contains(c);
     if p.contains(odd) || p.contains("::") || p.contains("://") {
@@ -48,7 +50,7 @@ fn missing_path(s: &str, root: &Path) -> Option<String> {
     let path = path.trim_end_matches('/');
     let f = root.join(path);
     if !f.exists() {
-        return (!ignored(path, root)).then(|| "no such path".into());
+        return (!ignored(path)).then(|| "no such path".into());
     }
     let n = line?;
     let short = fs::text(&f).lines().count() < n;

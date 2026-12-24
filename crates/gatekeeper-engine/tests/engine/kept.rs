@@ -4,6 +4,9 @@ use gatekeeper_model::{Config, Filter, Host};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::shell::Shell;
 
 #[derive(Deserialize)]
 struct Expect {
@@ -30,7 +33,8 @@ fn run_case(case: &Path) {
             .expect("config");
     let plan = plan::repo(&config, &root, &|_| Host::Lane, &Filter::default()).expect("plan");
     let upload = plan.jobs[0].gates[0].gate.uploads[0].name.clone();
-    let cx = RunCtx::lane(&root, &root.join("cache"));
+    let mut cx = RunCtx::lane(&root, &root.join("cache"));
+    cx.programs = Arc::new(Shell::default());
     let report = run::run(&plan, &cx, &mut |_, _| {}).expect("run");
     let gate = &report.jobs[0].gates[0];
     assert_eq!(

@@ -1,5 +1,6 @@
 use super::config::{Arch, PATH};
 use super::{any, walk};
+use crate::run::CheckCx as Cx;
 use crate::{Error, Result, runner};
 use gatekeeper_model::Glob;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +31,8 @@ fn matched(root: &Path, globs: &[Glob]) -> Vec<String> {
     found
 }
 
-pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
+pub(crate) fn stale(cx: &Cx, a: &Arch) -> Result<Vec<String>> {
+    let root = cx.root;
     let Some(cmd) = a.generate.as_deref().filter(|_| !a.generated.is_empty()) else {
         return Ok(vec![]);
     };
@@ -46,7 +48,7 @@ pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
     for at in found.iter().map(|p| root.join(p)) {
         fs::remove_file(&at).map_err(|e| Error::at(&at, e))?;
     }
-    let ran = runner::sh(cmd, root);
+    let ran = cx.programs.sh(cmd, root);
     let mut paths: BTreeSet<String> = before.keys().cloned().collect();
     paths.extend(matched(root, &globs));
     let mut bad = vec![];

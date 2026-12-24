@@ -1,10 +1,23 @@
+use crate::programs::Programs;
+use crate::repo::{Checkout, Memory};
+use crate::run::{CheckCx, RunCtx};
+use gatekeeper_model::Config;
+use std::cell::OnceCell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+
+#[path = "../../tests/support/shell.rs"]
+mod shell;
 
 static MADE: AtomicU32 = AtomicU32::new(0);
 
-pub(crate) struct Dir(PathBuf);
+pub(crate) struct Dir {
+    path: PathBuf,
+    pub(crate) repo: Arc<dyn Checkout>,
+    pub(crate) programs: Arc<dyn Programs>,
+}
 
 impl Dir {
     pub(crate) fn of(name: &str, files: &[(&str, &str)]) -> Dir {
@@ -12,7 +25,11 @@ impl Dir {
         let dir = std::env::temp_dir().join(format!("gk-{name}-{}-{n}", std::process::id()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(&dir).expect("dir");
-        let dir = Dir(dir);
+        let dir = Dir {
+            repo: Arc::new(Memory::at(&dir)),
+            programs: Arc::new(shell::Shell::default()),
+            path: dir,
+        };
         for (path, text) in files {
             dir.write(path, text);
         }
@@ -20,41 +37,43 @@ impl Dir {
     }
 
     pub(crate) fn write(&self, path: &str, text: &str) {
-        let at = self.0.join(path);
+        let at = self.path.join(path);
         fs::create_dir_all(at.parent().expect("parent")).expect("dir");
         fs::write(&at, text).expect("file");
     }
 
     pub(crate) fn read(&self, path: &str) -> Option<String> {
-        fs::read_to_string(self.0.join(path)).ok()
+        fs::read_to_string(self.path.join(path)).ok()
     }
 
     pub(crate) fn remove(&self, path: &str) {
-        fs::remove_file(self.0.join(path)).expect("removed");
+        fs::remove_file(self.path.join(path)).expect("removed");
     }
 
-    pub(crate) fn git(&self, args: &[&str]) -> String {
-        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-        let all = [&who, args].concat();
-        let out = crate::runner::ok("git", &all, &self.0).expect("git");
-        out.trim().to_owned()
+    pub(crate) fn add(&self, path: &str) {
+        self.repo.add(path).expect("added");
     }
 
     pub(crate) fn commit(&self, message: &str) -> String {
-        self.git(&["init", "-q"]);
-        self.git(&["add", "-A"]);
-        self.git(&["commit", "-q", "--allow-empty", "-m", message]);
-        self.git(&["rev-parse", "HEAD"])
+        self.repo.init("main").expect("init");
+        self.add("");
+        self.repo.save(message, false).expect("saved")
+    }
+
+    pub(crate) fn checked<T>(&self, config: Config, f: impl FnOnce(&CheckCx) -> T) -> T {
+        let mut cx = lane(self);
+        cx.config = config;
+        f(&cx.check(self.path(), &OnceCell::new(), &[]))
     }
 
     pub(crate) fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
 impl Drop for Dir {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        fs::remove_dir_all(&self.path).ok();
     }
 }
 
@@ -69,6 +88,9 @@ pub(crate) fn gate(id: &str, file: &str) -> gatekeeper_model::Gate {
     .expect("gate")
 }
 
-pub(crate) fn lane(dir: &Dir) -> crate::run::RunCtx {
-    crate::run::RunCtx::lane(dir.path(), &dir.path().join("cache"))
+pub(crate) fn lane(dir: &Dir) -> RunCtx {
+    let mut cx = RunCtx::lane(dir.path(), &dir.path().join("cache"));
+    cx.repo = dir.repo.clone();
+    cx.programs = Arc::clone(&dir.programs);
+    cx
 }

@@ -1,7 +1,14 @@
+#[path = "../support/repo.rs"]
+mod repo;
+
 #[path = "../support/rng.rs"]
 mod rng;
 
+#[path = "../support/shell.rs"]
+mod shell;
+
 mod affected;
+mod alike;
 mod budget;
 mod cache;
 mod docs_config;

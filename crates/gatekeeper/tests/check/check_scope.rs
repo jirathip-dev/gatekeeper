@@ -1,5 +1,4 @@
-use crate::common::git;
-use crate::support::{CONFIG, OK, gk, repo};
+use crate::support::{CONFIG, OK, git, gk, repo};
 use std::fs;
 
 const WEB: &str =
@@ -76,6 +75,7 @@ fn a_line_added_to_a_frozen_file_is_found_whatever_its_name() {
         "f\\g",
         "h\ti",
         "j\u{1}\u{e9}k",
+        "l \"m\"",
     ];
     let write = |text: &str| {
         for name in names {

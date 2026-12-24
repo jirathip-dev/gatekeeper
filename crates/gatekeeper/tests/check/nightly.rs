@@ -1,16 +1,12 @@
+use crate::support::{Root, folder, gk};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const CONFIG: &str = "packs = []\nintegration = \"staging\"\npin = \"checkout\"\n";
 const SOAK: &str = "about = \"the soak tests\"\nfix = \"fix the test the log names\"\nbudget_secs = 5\nwhen = \"nightly\"\nrun = \"true\"\n";
 const UNIT: &str = "about = \"the unit tests\"\nfix = \"none\"\nbudget_secs = 5\nrun = \"true\"\n";
 
-fn repo(name: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if root.exists() {
-        fs::remove_dir_all(&root).expect("clean");
-    }
+fn repo(name: &str) -> Root {
+    let root = folder(name);
     fs::create_dir_all(root.join(".gatekeeper/gates")).expect("gates dir");
     fs::write(root.join(".gatekeeper/config.toml"), CONFIG).expect("config");
     fs::write(root.join(".gatekeeper/gates/soak.toml"), SOAK).expect("soak gate");
@@ -18,17 +14,9 @@ fn repo(name: &str) -> PathBuf {
     root
 }
 
-fn check(root: &Path, flags: &[&str]) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gatekeeper"));
-    cmd.arg("check")
-        .args(flags)
-        .current_dir(root)
-        .env("XDG_CACHE_HOME", root.join("cache"))
-        .env_remove("GATEKEEPER_JOB_START");
-    let out = cmd.output().expect("gatekeeper runs");
-    let text =
-        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(0), "{text}");
+fn check(root: &Root, flags: &[&str]) -> String {
+    let (code, text) = gk(root, &[&["check"], flags].concat(), &[]);
+    assert_eq!(code, 0, "{text}");
     text
 }
 

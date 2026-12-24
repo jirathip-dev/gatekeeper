@@ -8,6 +8,9 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::shell::Shell;
 
 #[derive(Deserialize)]
 struct Expect {
@@ -48,6 +51,7 @@ fn repo(case: &Path, name: &str) -> PathBuf {
 
 fn ctx(root: &Path, case: &Path, expect: &Expect) -> RunCtx {
     let mut cx = RunCtx::lane(root, &root.join("cache"));
+    cx.programs = Arc::new(Shell::default());
     cx.host = expect.host;
     cx.after_reports = expect.after_reports.then(|| case.join("reports"));
     cx

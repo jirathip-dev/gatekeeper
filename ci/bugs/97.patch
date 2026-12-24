@@ -5,8 +5,8 @@ Run: -p gatekeeper --test check
 +++ b/crates/gatekeeper-engine/src/check/deps.rs
 @@ -187,4 +187,4 @@
      let base = cx.base.map(|b| {
--        runner::git(cx.root, &["merge-base", "HEAD", b, &integration])
--            .or_else(|_| runner::git(cx.root, &["merge-base", b, "HEAD"]))
-+        runner::git(cx.root, &["merge-base", b, "HEAD"])
-+            .or_else(|_| runner::git(cx.root, &["merge-base", b, &integration]))
+-        let wide = cx.repo.merge_base(&["HEAD", b, &integration]);
+-        wide.or_else(|_| cx.repo.merge_base(&[b, "HEAD"]))
++        let near = cx.repo.merge_base(&[b, "HEAD"]);
++        near.or_else(|_| cx.repo.merge_base(&[b, &integration]))
      });

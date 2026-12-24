@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 cap=${MUTANTS_CAP:-3300}
-parts=23
+parts=25
 engine="affected budget cache docs_config fetch graph kept plan release_targets selftest"
 edges="docs_config release_targets selftest"
 
@@ -20,8 +20,13 @@ case "$part" in
   files='crates/gatekeeper-engine/src/{baseline.rs,fetch.rs,kept.rs,packs.rs,plan.rs,run.rs,runner.rs,scope.rs,cache/**/*.rs,graph/**/*.rs,run/**/*.rs}'
   ;;
 22) pkg=gatekeeper-engine shard=0/1 target=check skip= only=pin:: files='crates/gatekeeper-engine/src/pin.rs' judge=gatekeeper ;;
+2[34])
+  pkg=gatekeeper-engine shard=$((part - 23))/2 target=engine skip=$engine
+  only='--include-ignored --skip for_every_fixture_case --skip each_case_lists_its_closure'
+  files='crates/gatekeeper-engine/src/{programs.rs,repo.rs,repo/git.rs}'
+  ;;
 *)
-  echo "usage: scripts/mutants.sh [0-22]" >&2
+  echo "usage: scripts/mutants.sh [0-24]" >&2
   exit 2
   ;;
 esac

@@ -3,8 +3,9 @@ use super::{flaky, junit, rerun, spans};
 use crate::arch::any;
 use crate::baseline::Baseline;
 use crate::graph::cargo;
+use crate::programs::Ended as Exit;
+use crate::repo::Files;
 use crate::run::{RunCtx, Vars, filled, held, said};
-use crate::runner::{self, Ended as Exit};
 use crate::{Error, Result, fs};
 use gatekeeper_model::{
     Case, Changed, Ended, Failure, Gate, Host, RunKind, Sighting, Step, TestId, Timed,
@@ -61,8 +62,7 @@ fn changed(cx: &RunCtx) -> Result<BTreeSet<Changed>> {
     let Some(base) = &cx.base else {
         return Ok(BTreeSet::new());
     };
-    let args = ["diff", "-U0", "-M", "--no-ext-diff", "--no-color", base];
-    let touched = spans::hunks(&runner::git(&cx.root, &args)?);
+    let touched = spans::hunks(&cx.repo.diff(base, true)?);
     let (mut texts, mut krates) = (BTreeMap::new(), BTreeMap::new());
     for path in touched.keys() {
         if let Ok(text) = fs::read(&cx.root.join(path)) {
@@ -74,7 +74,7 @@ fn changed(cx: &RunCtx) -> Result<BTreeSet<Changed>> {
 }
 
 fn soak(cx: &RunCtx, log: &mut File) -> BTreeMap<String, String> {
-    let mut files = runner::listed(&cx.root, &[]).unwrap_or_else(|e| {
+    let mut files = cx.repo.files(Files::Tracked).unwrap_or_else(|e| {
         writeln!(log, "soak files: {e}").ok();
         Vec::new()
     });
@@ -110,7 +110,8 @@ fn again(
     let since = SystemTime::now();
     let ran = filled(run, at.gate, &vars, at.cx).and_then(|line| {
         let env = at.cx.gate_env();
-        runner::shell(&line, (&at.cx.root, &env, &files), log, at.deadline)
+        let to = (&*at.cx.root, &env[..], &files[..]);
+        at.cx.programs.shell(&line, to, log, at.deadline)
     });
     let cases = match ran {
         Ok(Exit::Timeout) => return Err(Failure::Timeout),
@@ -126,8 +127,7 @@ fn listed(listed: &Baseline) -> BTreeSet<TestId> {
 
 fn sightings(seen: Vec<(TestId, u8)>, at: &Run) -> Vec<Sighting> {
     let head = at.cx.facts.head.clone();
-    let sha = head.or_else(|| runner::git(&at.cx.root, &["rev-parse", "HEAD"]).ok());
-    let sha = sha.unwrap_or_default().trim().to_owned();
+    let sha = head.or_else(|| at.cx.repo.head().ok()).unwrap_or_default();
     let each = seen.into_iter().map(|(test, passed_on_rerun)| Sighting {
         test,
         sha: sha.clone(),
@@ -145,7 +145,7 @@ pub(crate) fn run(
     (log, slow, note, sighted): super::Out,
 ) -> std::result::Result<(), Failure> {
     let since = SystemTime::now()
-        .checked_sub(at.start.elapsed())
+        .checked_sub(at.cx.programs.since(at.start))
         .unwrap_or(SystemTime::UNIX_EPOCH);
     let first = match fresh(at.cx, timed, since) {
         Ok(first) => first,
@@ -199,9 +199,11 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
     fs::dir(&cx.out)?;
     let path = cx.out.join(format!("{}.log", gate.id.file_stem()));
     let mut log = File::create(&path).map_err(|e| Error::at(&path, e))?;
-    let deadline = runner::within(gate.budget.limit());
+    let deadline = cx.programs.now() + gate.budget.limit();
     let since = SystemTime::now();
-    runner::shell(&line, (&cx.root, &cx.gate_env(), &[]), &mut log, deadline)?;
+    let env = cx.gate_env();
+    let at = (&*cx.root, &env[..], &[][..]);
+    cx.programs.shell(&line, at, &mut log, deadline)?;
     let cases = fresh(cx, timed, since)
         .map_err(|e| Error(format!("{}: {e}, see {}", gate.id, path.display())))?;
     let slow = cases.iter().filter(|c| c.ended != Ended::Skipped);

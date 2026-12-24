@@ -78,7 +78,7 @@ fn a_deliberate_drop_holds_down_to_its_floor() {
         "gate = \"ts/other\"\nfloor = 10.0\nwhy = \" \"\n",
     );
     dir.commit("drop\n\nCoverage: 71.6 → 68.0 (#12, q3)");
-    dir.git(&["rm", "-q", "ci/tests/coverage.d/gone.toml"]);
+    dir.remove("ci/tests/coverage.d/gone.toml");
     dir.commit("gone");
     let note = |lines: &str| format!("line coverage {lines} % (integration 71.6 %)");
     let dropped = |lines| format!("{}: a deliberate drop to 68.0 %", note(lines));
@@ -97,7 +97,7 @@ fn a_drop_without_its_reason_or_its_trailer_is_a_finding() {
         "gate = \"ts/cov\"\nfloor = 68.0\nwhy = \"less glue\"\n",
     );
     let sha = dir.commit("drop\n\nCoverage: 71.6 → 67.0 (#12, q3)");
-    let short = dir.git(&["rev-parse", "--short", &sha]);
+    let short = &sha[..7];
     let no_trailer = format!(
         "{file}: its commit {short} carries no `Coverage: <old> → 68.0 (#issue, q<N>)` trailer naming the owner's decision"
     );

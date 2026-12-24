@@ -1,18 +1,47 @@
-use crate::common::git;
+use crate::shell::Fake;
+use crate::support::{Root, executable, folder, git, gk_with, write};
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 const CONFIG: &str = "packs = [\"ts\"]\nintegration = \"staging\"\npin = \"checkout\"\n\n[ts]\nprojects = [\".\"]\ninstall = \"true\"\n\n[scope]\ngraphs = [\"pnpm\"]\n";
 const UNIT: &str = "about = \"unit\"\nfix = \"fix the test\"\nbudget_secs = 30\nrun = \"printf '%s\\\\n' {files} > ran.txt\"\n\n[select]\nvitest = \"vitest.config.ts\"\nfull = []\n";
 const SHARDED: &str = "about = \"unit\"\nfix = \"fix the test\"\nbudget_secs = 30\nshards = 2\nrun = \"sh report.sh {report} {files}\"\n\n[select]\nvitest = \"vitest.config.ts\"\nfull = []\n";
-const REPORT: &str = "out=$1; shift\nprintf '%s\\n' \"$@\" > ran.txt\nsep=\nprintf '{\"testResults\":[' > \"$out\"\nfor f in \"$@\"; do\n  case \"$f\" in *a.test.ts) t=100 ;; *b.test.ts) t=200 ;; *) t=300 ;; esac\n  printf '%s{\"name\":\"%s/%s\",\"startTime\":1000,\"endTime\":%s}' \"$sep\" \"$PWD\" \"$f\" \"$((1000 + t))\" >> \"$out\"\n  sep=,\ndone\nprintf ']}\\n' >> \"$out\"\n";
-const STUB: &str = "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/args.txt\"\ncase \"$*\" in\n  *--changed*) cat \"$(dirname \"$0\")/closure.json\" ;;\n  *) cat \"$(dirname \"$0\")/universe.json\" ;;\nesac\n";
+const STUB: &str = "the fake `vitest` stands in for it\n";
+const FAKES: [(&str, Fake); 2] = [("vitest", vitest), ("report.sh", report)];
 
-fn write(root: &Path, path: &str, text: &str) {
-    let path = root.join(path);
-    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
-    fs::write(path, text).expect("file");
+fn vitest(args: &[String], root: &Path, _: &BTreeMap<String, String>) -> (i32, String) {
+    let bin = root.join("node_modules/.bin");
+    if read(&bin, "vitest") != STUB {
+        return (1, "boom: vitest crashed\n".into());
+    }
+    let calls = fs::read_to_string(bin.join("args.txt")).unwrap_or_default();
+    write(&bin, "args.txt", &(calls + &args.join(" ") + "\n"));
+    let list = if args.iter().any(|a| a == "--changed") {
+        "closure.json"
+    } else {
+        "universe.json"
+    };
+    (0, read(&bin, list))
+}
+
+fn report(args: &[String], root: &Path, _: &BTreeMap<String, String>) -> (i32, String) {
+    let (out, files) = args.split_first().expect("a report");
+    let ran: String = files.iter().flat_map(|f| [f, "\n"]).collect();
+    write(root, "ran.txt", &ran);
+    let took = |f: &str| match f.rsplit('/').next() {
+        Some("a.test.ts") => 1100,
+        Some("b.test.ts") => 1200,
+        _ => 1300,
+    };
+    let results = files.iter().map(|f| {
+        let name = root.join(f);
+        serde_json::json!({"name": name, "startTime": 1000, "endTime": took(f)})
+    });
+    let results: Vec<_> = results.collect();
+    let report = serde_json::json!({ "testResults": results });
+    fs::write(out, report.to_string()).expect("report");
+    (0, String::new())
 }
 
 fn listed(files: &[&str]) -> String {
@@ -23,11 +52,8 @@ fn listed(files: &[&str]) -> String {
     format!("[{}]", entries.join(","))
 }
 
-fn repo(name: &str, tests: &[&str], (stub, unit): (&str, &str)) -> (PathBuf, String) {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if root.exists() {
-        fs::remove_dir_all(&root).expect("clean");
-    }
+fn repo(name: &str, tests: &[&str], (stub, unit): (&str, &str)) -> (Root, String) {
+    let root = folder(name);
     write(&root, ".gatekeeper/config.toml", CONFIG);
     write(&root, ".gatekeeper/gates/unit.toml", unit);
     write(&root, ".gitignore", "target/\nnode_modules/\ncache/\n");
@@ -40,11 +66,7 @@ fn repo(name: &str, tests: &[&str], (stub, unit): (&str, &str)) -> (PathBuf, Str
     }
     let bin = root.join("node_modules/.bin");
     write(&root, "node_modules/.bin/vitest", stub);
-    let chmod = Command::new("chmod")
-        .arg("+x")
-        .arg(bin.join("vitest"))
-        .status();
-    assert!(chmod.expect("chmod").success());
+    executable(&bin.join("vitest"));
     fs::write(bin.join("universe.json"), listed(tests)).expect("universe");
     git(&root, &["init", "-q"]);
     git(&root, &["add", "-A"]);
@@ -53,16 +75,8 @@ fn repo(name: &str, tests: &[&str], (stub, unit): (&str, &str)) -> (PathBuf, Str
     (root, base)
 }
 
-fn gk(root: &Path, args: &[&str]) -> (i32, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gatekeeper"));
-    cmd.args(args)
-        .current_dir(root)
-        .env("XDG_CACHE_HOME", root.join("cache"))
-        .env_remove("GATEKEEPER_JOB_START");
-    let out = cmd.output().expect("gatekeeper runs");
-    let text =
-        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    (out.status.code().expect("exit code"), text)
+fn gk(root: &Root, args: &[&str]) -> (i32, String) {
+    gk_with(root, args, &[], &FAKES)
 }
 
 fn read(root: &Path, path: &str) -> String {
@@ -145,7 +159,7 @@ fn files_are_passed_as_arguments() {
 
 #[test]
 fn a_failed_list_fails_the_gate() {
-    let stub = "#!/bin/sh\necho 'boom: vitest crashed' >&2\nexit 1\n";
+    let stub = "a vitest that crashes\n";
     let (root, base) = repo("select-failed", &["pkgs/a/a.test.ts"], (stub, UNIT));
     write(&root, "pkgs/a/a.ts", "export const a = 1;\n");
     let (code, out) = gk(&root, &["check", "--gate", "local/unit", "--base", &base]);
@@ -178,7 +192,7 @@ fn a_sharded_select_gate_needs_a_report() {
     );
 }
 
-fn shard(root: &Path, index: u32, timings: Option<&str>) -> String {
+fn shard(root: &Root, index: u32, timings: Option<&str>) -> String {
     let at = format!("{index}/2");
     let mut args = vec!["check", "--gate", "local/unit", "--shard", &at, "--all"];
     args.extend(timings.iter().flat_map(|t| ["--timings", *t]));
@@ -191,7 +205,6 @@ fn shard(root: &Path, index: u32, timings: Option<&str>) -> String {
 fn a_sharded_select_gate_splits_by_the_times_in_timings() {
     let tests = ["pkgs/a/a.test.ts", "pkgs/b/b.test.ts", "pkgs/b/c.test.ts"];
     let (root, _) = repo("select-timings", &tests, (STUB, SHARDED));
-    write(&root, "report.sh", REPORT);
     assert_eq!(
         shard(&root, 1, None),
         "pkgs/a/a.test.ts\npkgs/b/c.test.ts\n"

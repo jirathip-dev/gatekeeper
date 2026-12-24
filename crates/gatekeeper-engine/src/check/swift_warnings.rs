@@ -36,7 +36,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         findings.extend(floor(package, &fs::read(&path)?));
         let line = format!("{FLAG}=1 swift build --build-tests --package-path");
         let args: Vec<&str> = line.split(' ').chain([package.as_str()]).collect();
-        let out = runner::capture("env", &args, cx.root)?;
+        let out = cx.output("env", &args)?;
         findings.extend(errors(&args.join(" "), &out));
     }
     for project in &swift.projects {
@@ -50,7 +50,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
             "SWIFT_TREAT_WARNINGS_AS_ERRORS=YES",
             "GCC_TREAT_WARNINGS_AS_ERRORS=YES",
         ]);
-        let out = runner::capture("xcodebuild", &args, cx.root)?;
+        let out = cx.output("xcodebuild", &args)?;
         findings.extend(errors(&format!("xcodebuild {}", project.path), &out));
     }
     Ok(findings)

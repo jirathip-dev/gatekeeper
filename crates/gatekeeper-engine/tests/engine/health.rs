@@ -11,9 +11,11 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::sync::Arc;
 
+use crate::repo::{Root, git};
 use crate::rng;
+use crate::shell::Shell;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,7 +163,7 @@ fn each_pure_case_reruns_and_judges_as_its_folder_expects() {
 
 #[test]
 fn the_hunks_of_a_file_whose_name_git_quotes_are_its_own() {
-    let diff = "+++ \"b/src/caf\\303\\251 \\\"x\\\".rs\"\n@@ -1 +2 @@\n+a\n+++ b/src/b c.rs\t\n@@ -1 +5,2 @@\n";
+    let diff = "+++ \"b/src/caf\\303\\251 \\\"x\\\".rs\"\t\n@@ -1 +2 @@\n+a\n+++ b/src/b c.rs\t\n@@ -1 +5,2 @@\n";
     let touched = spans::hunks(diff);
     let want = [
         ("src/b c.rs".to_owned(), BTreeSet::from([5, 6])),
@@ -419,18 +421,6 @@ fn junit_files_of_both_runners_read_every_case() {
     assert!(junit::read("<html></html>").is_err());
 }
 
-fn git(root: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
-        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
-        .args(args)
-        .current_dir(root)
-        .output()
-        .expect("git");
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8_lossy(&out.stdout).trim().to_owned()
-}
-
 fn lay_out(root: &Path, files: &BTreeMap<String, String>) {
     for (path, text) in files {
         let path = root.join(path);
@@ -439,10 +429,11 @@ fn lay_out(root: &Path, files: &BTreeMap<String, String>) {
     }
 }
 
-fn repo(name: &str, case: &Run) -> (PathBuf, String) {
+fn repo(name: &str, case: &Run) -> (Root, String) {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("health")
         .join(name);
+    let root = Root::at(&root);
     fs::remove_dir_all(&root).ok();
     fs::create_dir_all(&root).expect("root");
     lay_out(&root, &case.base);
@@ -508,6 +499,29 @@ fn a_timed_gate_runs_through_a_stand_in_runner_as_its_folder_expects() {
     assert_eq!(cases.len(), 10);
 }
 
+fn runner(args: &[String], cwd: &Path, _: &BTreeMap<String, String>) -> (i32, String) {
+    let calls = fs::read_to_string(cwd.join("calls")).unwrap_or_default();
+    let calls = calls + &args.join(" ") + "\n";
+    fs::write(cwd.join("calls"), &calls).expect("calls");
+    let run = cwd.join(format!("run{}.xml", calls.lines().count()));
+    let to = cwd.join("target/nextest/ci");
+    fs::create_dir_all(&to).expect("dir");
+    let said = fs::read_to_string(run).expect("run");
+    fs::write(to.join("junit.xml"), &said).expect("junit");
+    let failed = said.contains("<failure");
+    (if failed { 100 } else { 0 }, String::new())
+}
+
+fn lane_ctx(root: &Root, cache: &Path) -> RunCtx {
+    let mut cx = RunCtx::lane(root, cache);
+    cx.repo = root.repo.clone();
+    cx.programs = Arc::new(Shell {
+        fakes: vec![("runner.sh", runner)],
+        ..Shell::default()
+    });
+    cx
+}
+
 fn timed_case(config: &Config, name: &str, case: &Run) {
     let (root, sha) = repo(name, case);
     let plan = plan::repo(config, &root, &|_| Host::Lane, &Filter::default());
@@ -520,14 +534,14 @@ fn timed_case(config: &Config, name: &str, case: &Run) {
     let cache = root.join("cache");
     if let Some(want) = &case.baseline {
         let gate = &plan.jobs[0].gates[0].gate;
-        let mut cx = RunCtx::lane(&root, &cache);
+        let mut cx = lane_ctx(&root, &cache);
         cx.facts.today = "2026-11-25".parse().expect("date");
         baseline::write(gate, &cx).expect("baseline");
         let got = fs::read_to_string(baseline::path(&root, &gate.id)).expect("slow list");
         assert_eq!(&got, want, "{name}");
         return;
     }
-    let mut cx = RunCtx::lane(&root, &cache);
+    let mut cx = lane_ctx(&root, &cache);
     cx.facts.today = today().parse().expect("today");
     cx.config.tests.soak.clone_from(&case.soak);
     match case.trigger {

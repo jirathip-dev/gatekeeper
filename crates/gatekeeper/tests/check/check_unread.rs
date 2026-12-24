@@ -1,5 +1,4 @@
-use crate::common::git;
-use crate::support::{CONFIG, OK, gk, repo};
+use crate::support::{CONFIG, OK, git, gk, repo};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;

@@ -1,4 +1,5 @@
-use crate::{fetch, runner};
+use crate::fetch;
+use crate::repo::Repo;
 use gatekeeper_model::{
     CacheNote, Gate, GateReport, Outcome, Plan, ProjectCache, ProofRun, ProofSource, ProofStatus,
     Step, When,
@@ -22,32 +23,20 @@ fn kani(gate: &Gate) -> bool {
     })
 }
 
-fn clean_head(root: &Path) -> Option<String> {
-    let prefix = runner::git(root, &["rev-parse", "--show-prefix"]).ok()?;
-    let args = "status --porcelain=v2 --branch --untracked-files=normal --ignore-submodules=none";
-    let args: Vec<&str> = args.split(' ').collect();
-    let status = runner::git(root, &args).ok()?;
-    let clean = status.lines().all(|l| l.starts_with("# "));
-    let mut lines = status.lines();
-    let oid = lines.find_map(|l| l.strip_prefix("# branch.oid "))?;
-    let sha = oid.bytes().all(|b| b.is_ascii_hexdigit());
-    (prefix.trim().is_empty() && clean && sha).then(|| oid.to_owned())
-}
-
-pub(super) fn start(plan: &Plan, root: &Path) -> Option<ProofSource> {
+pub(super) fn start(plan: &Plan, repo: &dyn Repo) -> Option<ProofSource> {
     let mut gates = plan.jobs.iter().flat_map(|j| &j.gates).map(|p| &p.gate);
     gates
         .any(|g| g.law.is_some() || kani(g))
         .then(|| ProofSource {
             schema: 1,
-            head: clean_head(root),
+            head: repo.clean_head(),
         })
 }
 
-pub(super) fn finish(source: Option<&mut ProofSource>, root: &Path) {
+pub(super) fn finish(source: Option<&mut ProofSource>, repo: &dyn Repo) {
     if let Some(s) = source
         && s.head.is_some()
-        && s.head != clean_head(root)
+        && s.head != repo.clean_head()
     {
         s.head = None;
     }

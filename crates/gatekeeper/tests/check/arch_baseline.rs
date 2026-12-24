@@ -1,16 +1,13 @@
+use crate::support;
+use crate::support::{Root, folder, write};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const CONFIG: &str = "packs = [\"core\"]\nintegration = \"staging\"\npin = \"checkout\"\n";
 const ARCH: &str = "[[layer]]\nname = \"core\"\npaths = [\"src/core/**\"]\n\n[[layer]]\nname = \"server\"\npaths = [\"src/server/**\"]\nmods = [\"server\"]\n\n[[size]]\npaths = [\"src/**/*.rs\"]\nmax_file_lines = 3\nmax_fn_lines = 2\n";
 const LISTED: &str = "src/big.rs 4\nsrc/big.rs:big 4\nsrc/core/a.rs -> server\n";
 
-fn repo(name: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if root.exists() {
-        fs::remove_dir_all(&root).expect("clean");
-    }
+fn repo(name: &str) -> Root {
+    let root = folder(name);
     for (path, text) in [
         (".gatekeeper/config.toml", CONFIG),
         (".drover/arch.toml", ARCH),
@@ -22,22 +19,8 @@ fn repo(name: &str) -> PathBuf {
     root
 }
 
-fn write(root: &Path, path: &str, text: &str) {
-    let path = root.join(path);
-    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
-    fs::write(path, text).expect("write");
-}
-
-fn gk(root: &Path, args: &[&str]) -> (i32, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_gatekeeper"))
-        .args(args)
-        .current_dir(root)
-        .env("XDG_CACHE_HOME", root.join("cache"))
-        .output()
-        .expect("gatekeeper runs");
-    let text =
-        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    (out.status.code().expect("exit code"), text)
+fn gk(root: &Root, args: &[&str]) -> (i32, String) {
+    support::gk(root, args, &[])
 }
 
 #[test]

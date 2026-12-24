@@ -1,6 +1,6 @@
 use crate::ratchet::trailer::asked;
 use crate::run::RunCtx;
-use crate::{Error, Result, fs, scope};
+use crate::{Error, Result, fs};
 use gatekeeper_model::{Coverage, CoverageTool, GateId, Health, Tenths};
 use serde_json::Value;
 use std::path::Path;
@@ -53,7 +53,7 @@ pub(crate) fn trailer(line: &str) -> Option<Tenths> {
 
 fn drops(cx: &RunCtx, base: &str, gate: &GateId) -> Result<(Option<Tenths>, Vec<String>)> {
     let (mut floor, mut findings) = (None::<Tenths>, Vec::new());
-    for (file, sha, body) in scope::added_by(&cx.root, base, DIR)? {
+    for (file, sha, body) in cx.repo.added(base, DIR)? {
         let path = cx.root.join(&file);
         if !fs::has_ext(&path, "toml") || !path.exists() {
             continue;
