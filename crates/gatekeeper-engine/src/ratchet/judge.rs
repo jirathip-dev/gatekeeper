@@ -70,6 +70,10 @@ pub(crate) fn parse_shrink_list(text: &str) -> ShrinkEntries {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../tests/proofs/ratchet.rs"]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use super::*;

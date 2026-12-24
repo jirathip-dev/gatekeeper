@@ -1,0 +1,9 @@
+about = "a count passes exactly when it is at most its ceiling and less than a step under it, and a ceiling baseline writes passes its own count, for steps 1 and 10 and counts that stay under 2^32 with a step added"
+fix = "Kani found a count judged wrongly: fix ceiling or fits in crates/gatekeeper-engine/src/ratchet/judge.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/ratchet/judge.rs", "crates/gatekeeper-engine/tests/proofs/ratchet.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani -Z stubbing --exact --harness ratchet::judge::proofs::a_count_passes_only_within_a_step_under_its_ceiling --harness ratchet::judge::proofs::a_written_count_ceiling_passes_its_own_count"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/ratchet.rs"]

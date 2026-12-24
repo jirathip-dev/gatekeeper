@@ -1,0 +1,9 @@
+about = "line coverage is at most 100.0 %, is 100.0 % only when every line is covered, and is no number when nothing is counted, up to 65535 lines"
+fix = "Kani found counts that round wrongly: fix Tenths::of in crates/gatekeeper-model/src/health.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/health.rs", "crates/gatekeeper-model/tests/proofs/coverage.rs", "crates/gatekeeper-model/tests/proofs/health.rs"]
+run = "{tool:kani} kani -p gatekeeper-model --target-dir target/kani --exact --harness health::proofs::coverage::coverage_is_full_only_when_every_line_is_covered"
+
+[law]
+holds = ["crates/gatekeeper-model/tests/proofs/coverage.rs", "crates/gatekeeper-model/tests/proofs/health.rs"]

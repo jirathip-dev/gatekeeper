@@ -1,6 +1,7 @@
 use gatekeeper_engine::ratchet::pubs::{self, Member};
 use gatekeeper_engine::ratchet::{judge, reports, trailer};
-use gatekeeper_model::{CountName, Counted, Glob};
+use gatekeeper_engine::{config, packs};
+use gatekeeper_model::{CountName, Counted, Gate, Glob};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -156,5 +157,40 @@ fn a_ceiling_is_met_from_its_top_down_to_one_line_over_a_whole_step_under_it() {
     );
     for (n, step, want) in [(0, 5, 0), (1, 5, 5), (5, 5, 5), (6, 5, 10), (7, 0, 7)] {
         assert_eq!(judge::fits(n, step), want, "{n} by {step}");
+    }
+}
+
+#[test]
+fn each_proof_file_and_the_file_that_picks_it_is_held_and_read_by_its_laws() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let config = config::load(&root).expect("config");
+    let gates = packs::configured(&config, &root).expect("gates");
+    let holds = |g: &Gate, file: &str| {
+        let law = g.law.as_ref();
+        law.is_some_and(|l| l.holds.iter().any(|h| h.matches(file)))
+    };
+    for name in ["engine", "model"] {
+        let dir = format!("crates/gatekeeper-{name}/tests/proofs");
+        for entry in fs::read_dir(root.join(&dir)).expect("proofs") {
+            let path = entry.expect("entry").path();
+            let file = path.file_name().expect("name").to_string_lossy();
+            let file = format!("{dir}/{file}");
+            let laws: Vec<&Gate> = gates.iter().filter(|g| holds(g, &file)).collect();
+            assert!(!laws.is_empty(), "{file}: no law holds it");
+            for law in &laws {
+                assert!(law.reads(&file), "{}: paths omit {file}", law.id);
+                let model =
+                    ["Cargo.toml", "src/lib.rs"].map(|f| format!("crates/gatekeeper-model/{f}"));
+                let reads = model.iter().all(|f| law.reads(f));
+                assert!(name == "model" || reads, "{}: paths omit the model", law.id);
+            }
+            let text = fs::read_to_string(&path).expect("proof");
+            for picked in text.lines().filter_map(|l| l.strip_prefix("mod ")) {
+                let picked = format!("{dir}/{}.rs", picked.trim_end_matches(';'));
+                for law in gates.iter().filter(|g| holds(g, &picked)) {
+                    assert!(holds(law, &file), "{}: does not hold {file}", law.id);
+                }
+            }
+        }
     }
 }

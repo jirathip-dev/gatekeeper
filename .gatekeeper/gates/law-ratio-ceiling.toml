@@ -1,0 +1,9 @@
+about = "a written test-to-src ratio ceiling is on the 0.05 grid, at least 1.00, holds its own lines and is the lowest that does, for up to 255 lines a side"
+fix = "Kani found lines whose ceiling is wrong: fix Ceiling in crates/gatekeeper-model/src/health.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/health.rs", "crates/gatekeeper-model/tests/proofs/ratio.rs", "crates/gatekeeper-model/tests/proofs/health.rs"]
+run = "{tool:kani} kani -p gatekeeper-model --target-dir target/kani --exact --harness health::proofs::ratio::a_written_ratio_ceiling_holds_its_own_lines"
+
+[law]
+holds = ["crates/gatekeeper-model/tests/proofs/ratio.rs", "crates/gatekeeper-model/tests/proofs/health.rs"]

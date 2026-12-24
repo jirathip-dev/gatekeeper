@@ -30,3 +30,7 @@ pub fn mode(
     let read = if full { Vec::new() } else { read };
     CacheMode::Use { read, write }
 }
+
+#[cfg(kani)]
+#[path = "../../tests/proofs/mode.rs"]
+mod proofs;

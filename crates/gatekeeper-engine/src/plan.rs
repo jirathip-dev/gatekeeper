@@ -277,3 +277,7 @@ pub fn repo(
     };
     plan(config, gates, hosts, &graph, filter)
 }
+
+#[cfg(kani)]
+#[path = "../tests/proofs/plan.rs"]
+mod proofs;

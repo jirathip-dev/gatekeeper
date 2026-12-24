@@ -1,0 +1,9 @@
+about = "a gate whose step failed fails on every host; time alone fails a gate only over its budget on CI with a warm cache"
+fix = "Kani found steps, a time and a host judged wrongly: fix judge in crates/gatekeeper-model/src/report.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-model/tests/proofs/report.rs"]
+run = "{tool:kani} kani -p gatekeeper-model --target-dir target/kani --exact --harness report::proofs::a_failed_step_fails_its_gate_on_every_host --harness report::proofs::time_alone_fails_a_gate_only_over_budget_on_warm_ci"
+
+[law]
+holds = ["crates/gatekeeper-model/tests/proofs/report.rs"]

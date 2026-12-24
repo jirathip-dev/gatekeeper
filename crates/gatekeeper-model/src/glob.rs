@@ -72,3 +72,7 @@ impl fmt::Display for Glob {
         f.write_str(&self.0)
     }
 }
+
+#[cfg(kani)]
+#[path = "../tests/proofs/glob.rs"]
+mod proofs;

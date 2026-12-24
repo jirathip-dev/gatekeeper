@@ -380,3 +380,7 @@ pub enum RunKind {
     Lane,
     Integration,
 }
+
+#[cfg(kani)]
+#[path = "../tests/proofs/health.rs"]
+mod proofs;

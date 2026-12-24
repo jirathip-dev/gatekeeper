@@ -56,3 +56,7 @@ pub(crate) fn lookup(
     }
     refused.map_or(Lookup::Miss, |(tier, why)| Lookup::Refused(tier, why))
 }
+
+#[cfg(kani)]
+#[path = "../../tests/proofs/lookup.rs"]
+mod proofs;

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The worktree's files as a run starts: git's blob for a clean tracked file, the bytes' sha256 for a changed one.
+#[derive(Default)]
 pub struct Inputs {
     files: BTreeMap<String, String>,
     pub commit: Option<String>,

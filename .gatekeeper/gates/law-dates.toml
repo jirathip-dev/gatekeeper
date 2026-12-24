@@ -1,0 +1,9 @@
+about = "for every day of the years 0 to 9999 a date is a real calendar day that converts back to itself, weekdays repeat every 7 days, and a quarantine holds exactly 7 days from its first"
+fix = "Kani found a day that breaks: fix Date in crates/gatekeeper-model/src/health.rs or weekday.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 600
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/health.rs", "crates/gatekeeper-model/src/weekday.rs", "crates/gatekeeper-model/tests/proofs/dates.rs", "crates/gatekeeper-model/tests/proofs/health.rs"]
+run = "{tool:kani} kani -p gatekeeper-model --target-dir target/kani --exact --harness health::proofs::dates::a_date_survives_its_civil_form --harness health::proofs::dates::weekdays_repeat_every_seven_days_and_never_before --harness health::proofs::dates::a_quarantine_holds_seven_days"
+
+[law]
+holds = ["crates/gatekeeper-model/tests/proofs/dates.rs", "crates/gatekeeper-model/tests/proofs/health.rs"]

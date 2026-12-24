@@ -268,3 +268,7 @@ pub struct Kept {
     pub name: String,
     pub files: Vec<String>,
 }
+
+#[cfg(kani)]
+#[path = "../tests/proofs/report.rs"]
+mod proofs;

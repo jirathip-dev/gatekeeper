@@ -1,0 +1,9 @@
+about = "a gate with no paths or projects, in a repo with no scope, is skipped only for its nightly schedule, its weekday or a CI-only need on a lane, and never runs against one of them"
+fix = "Kani found a wrong skip or run: fix decide in crates/gatekeeper-engine/src/plan.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/tests/proofs/plan.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani --exact --harness plan::proofs::a_gate_that_reads_everything_skips_only_for_its_schedule_or_host"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/plan.rs"]
