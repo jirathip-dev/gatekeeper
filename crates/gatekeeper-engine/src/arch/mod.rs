@@ -16,6 +16,10 @@ pub(crate) fn any(globs: &[Glob], path: &str) -> bool {
     globs.iter().any(|g| g.matches(path))
 }
 
+pub(crate) fn covers(globs: &[Glob], except: &[Glob], path: &str) -> bool {
+    any(globs, path) && !any(except, path)
+}
+
 pub(crate) fn walk(root: &Path, named: &[String]) -> Vec<String> {
     let keep = |e: &DirEntry, rel: &str| {
         let name = e.file_name();

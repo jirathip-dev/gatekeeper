@@ -64,19 +64,15 @@ pub(crate) const CASE_META: [&str; 10] = [
     "remove",
 ];
 
+fn fixtures(gate: &Gate) -> String {
+    format!("{}/fixtures/{}/", gate.id.pack, gate.id.name())
+}
+
 fn env(prefixes: &[String]) -> Vec<(String, String)> {
     let files = prefixes.iter();
     let files = files.filter_map(|p| packs::text(&format!("{p}env")));
     let pairs = files.flat_map(str::lines).filter_map(|l| l.split_once('='));
     pairs.map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
-}
-
-fn write_body(prefix: &str, (base, head): (&str, &str), path: &Path) -> Result<Option<PathBuf>> {
-    let Some(body) = packs::text(&format!("{prefix}body")) else {
-        return Ok(None);
-    };
-    fs::write(path, body.replace("{head}", head).replace("{base}", base))?;
-    Ok(Some(path.to_owned()))
 }
 
 fn lay_case(prefix: &str, dir: &Path) -> Result<()> {
@@ -112,7 +108,7 @@ fn prepare_base(gate: &Gate, case: Option<&str>, base: &Base, dir: &Path) -> Res
     let Some(case) = case else {
         return Ok(base.sha.clone());
     };
-    let before = format!("{}/fixtures/{}/{case}/_base/", gate.id.pack, gate.id.name());
+    let before = format!("{}{case}/_base/", fixtures(gate));
     if packs::under(&before).next().is_none() {
         return Ok(base.sha.clone());
     }
@@ -120,19 +116,13 @@ fn prepare_base(gate: &Gate, case: Option<&str>, base: &Base, dir: &Path) -> Res
     commit(dir, "base", &["--amend"])
 }
 
-fn typed<'a>(env: &'a [(String, String)], key: &str) -> &'a str {
-    let last = env.iter().rev().find(|(k, _)| k == key);
-    last.map_or("", |(_, v)| v.as_str())
-}
-
 fn case_dir(gate: &Gate, case: &str, out: &Path) -> PathBuf {
-    let dir = out.join(gate.id.pack.as_str());
+    let dir = out.join(gate.id.pack.to_string());
     dir.join(gate.id.name()).join(case)
 }
 
 fn meta(gate: &Gate, case: &str, file: &str) -> Option<&'static str> {
-    let (pack, name) = (gate.id.pack, gate.id.name());
-    packs::text(&format!("{pack}/fixtures/{name}/{case}/{file}"))
+    packs::text(&format!("{}{case}/{file}", fixtures(gate)))
 }
 
 /// # Errors
@@ -142,36 +132,42 @@ pub fn case_ctx(
     out: &Path,
     bench: &Bench,
 ) -> Result<RunCtx> {
-    let pack = gate.id.pack;
     let dir = case_dir(gate, case.unwrap_or("clean"), out);
     let base = prepare_base(gate, case, on, &dir)?;
     let mut head = base.clone();
-    let mut prefixes = vec![format!("{pack}/fixtures/{}/", gate.id.name())];
+    let mut prefixes = vec![fixtures(gate)];
+    let of_case = |file| meta(gate, case?, file);
     let mut pr_body = None;
-    let mut names = None;
-    let mut release = false;
     if let Some(case) = case {
-        let prefix = format!("{pack}/fixtures/{}/{case}/", gate.id.name());
+        let prefix = format!("{}{case}/", fixtures(gate));
         lay_case(&prefix, &dir)?;
-        head = commit(&dir, meta(gate, case, "message").unwrap_or(case), &[])?;
-        pr_body = write_body(&prefix, (&base, &head), &dir.with_extension("body"))?;
-        names = meta(gate, case, "names");
-        if let Some(branch) = meta(gate, case, "branch") {
+        head = commit(&dir, of_case("message").unwrap_or(case), &[])?;
+        if let Some(body) = of_case("body") {
+            let path = dir.with_extension("body");
+            fs::write(
+                &path,
+                body.replace("{head}", &head).replace("{base}", &base),
+            )?;
+            pr_body = Some(path);
+        }
+        if let Some(branch) = of_case("branch") {
             runner::git(&dir, &["checkout", "-q", "-B", branch.trim()])?;
         }
-        release = meta(gate, case, "release").is_some();
         prefixes.push(prefix);
     }
     let config = dir.join(config::PATH).exists();
     let config = config.then(|| config::load(&dir)).transpose()?;
-    if let Some(c) = config.as_ref().filter(|_| release) {
+    if let Some(c) = config.as_ref().filter(|_| of_case("release").is_some()) {
         let branch = format!("refs/remotes/origin/{}", c.integration);
         runner::git(&dir, &["update-ref", &branch, &head])?;
     }
     let case_env = env(&prefixes);
-    let set = |name: &str| Some(typed(&case_env, name).to_owned()).filter(|v| !v.is_empty());
+    let set = |name: &str| {
+        let (_, last) = case_env.iter().rev().find(|(k, _)| k == name)?;
+        Some(last.clone()).filter(|v| !v.is_empty())
+    };
     let given = |name: &str| match name {
-        "DROVER_PRIVATE_NAMES" => names.map(str::to_owned).or_else(|| set(name)),
+        "DROVER_PRIVATE_NAMES" => of_case("names").map(str::to_owned).or_else(|| set(name)),
         "GATEKEEPER_HEAD" => set(name).or_else(|| Some(head.clone())),
         _ => set(name),
     };
@@ -219,8 +215,7 @@ pub fn write_case(id: &str, to: &Path) -> Result<Vec<&'static str>> {
 }
 
 pub(crate) fn cases(gate: &Gate) -> BTreeSet<&'static str> {
-    let prefix = format!("{}/fixtures/{}/", gate.id.pack, gate.id.name());
-    packs::under(&prefix)
+    packs::under(&fixtures(gate))
         .filter_map(|(rel, _)| rel.split_once('/').map(|(case, _)| case))
         .collect()
 }

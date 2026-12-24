@@ -3,7 +3,7 @@ use super::{flaky, junit, rerun, spans};
 use crate::arch::any;
 use crate::baseline::Baseline;
 use crate::graph::cargo;
-use crate::run::{RunCtx, Vars, filled, held, said};
+use crate::run::{RunCtx, Vars, filled, held, killed_after, said};
 use crate::runner::{self, Ended as Exit};
 use crate::{Error, Result, fs};
 use gatekeeper_model::{
@@ -14,12 +14,14 @@ use std::fmt::Display;
 use std::fs::File;
 use std::io::Write as _;
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 pub(crate) struct Run<'a> {
     pub gate: &'a Gate,
     pub cx: &'a RunCtx,
     pub vars: &'a Vars,
+    pub files: &'a [String],
+    pub projects: &'a [String],
     pub start: Instant,
     pub deadline: Instant,
 }
@@ -197,7 +199,7 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
     fs::dir(&cx.out)?;
     let path = cx.out.join(format!("{}.log", gate.id.file_stem()));
     let mut log = File::create(&path).map_err(|e| Error::at(&path, e))?;
-    let deadline = Instant::now() + Duration::from_secs(u64::from(gate.budget.0).max(1) * 5);
+    let deadline = Instant::now() + killed_after(gate);
     let since = SystemTime::now();
     runner::shell(&line, (&cx.root, &cx.gate_env(), &[]), &mut log, deadline)?;
     let cases = fresh(cx, timed, since)

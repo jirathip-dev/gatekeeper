@@ -24,18 +24,14 @@ impl Ident {
             let sum = std::fs::read(path).map_or_else(|e| e.to_string(), |b| sha256_hex(&b));
             engine.extend([" ", tool, "=", &sum]);
         }
-        let probes = RefCell::default();
-        let ident = Ident {
+        let mut ident = Ident {
             engine,
-            platform: String::new(),
-            probes,
+            platform: fetch::host_target().unwrap_or("other").to_owned(),
+            probes: RefCell::default(),
         };
         let os = ident.probe("uname -sr", root);
-        let target = fetch::host_target().unwrap_or("other");
-        Ident {
-            platform: format!("{target} {os}"),
-            ..ident
-        }
+        ident.platform.extend([" ", &os]);
+        ident
     }
 
     fn probe(&self, command: &str, root: &Path) -> String {

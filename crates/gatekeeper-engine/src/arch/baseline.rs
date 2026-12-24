@@ -1,5 +1,5 @@
 use super::config::{self, PATH};
-use super::scan::{self, Scan};
+use super::scan;
 use crate::baseline::{Written, save};
 use crate::{Error, Result, fs};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,46 +28,25 @@ pub(crate) fn read(root: &Path, file: &str) -> Listed {
     parse(&fs::text(&root.join(file)))
 }
 
-fn shrink(old: &Listed, now: Scan) -> (Listed, Vec<String>) {
-    let (mut kept, mut unlisted) = (Listed::default(), vec![]);
-    for (k, n) in now.sizes {
-        match old.sizes.get(&k) {
-            Some(&was) => {
-                if n > was {
-                    unlisted.push(format!("{k} {n}"));
-                }
-                kept.sizes.insert(k, n.min(was));
-            }
-            None => unlisted.push(format!("{k} {n}")),
-        }
-    }
-    for k in now.crossed {
-        if old.crossings.contains(&k) {
-            kept.crossings.insert(k);
-        } else {
-            unlisted.push(k);
-        }
-    }
-    (kept, unlisted)
-}
-
 /// `baseline core/arch`: the size offenders and layer crossings of today; once written, only shrinks.
 pub fn write(root: &Path) -> Result<Written> {
     let a = config::load(root)?.ok_or_else(|| Error(format!("no {PATH}: no arch baseline")))?;
     let path = root.join(a.baseline());
     let now = scan::scan(root, &a, &Listed::default());
-    let (kept, unlisted) = match fs::read(&path) {
-        Ok(text) => shrink(&parse(&text), now),
-        Err(_) => (
-            Listed {
-                sizes: now.sizes,
-                crossings: now.crossed,
-            },
-            vec![],
-        ),
-    };
-    let sizes = kept.sizes.iter().map(|(k, n)| format!("{k} {n}"));
-    let lines = save(&path, sizes.chain(kept.crossings.iter().cloned()))?;
+    let old = fs::read(&path).ok().map(|text| parse(&text));
+    let (mut kept, mut unlisted) = (vec![], vec![]);
+    for (k, n) in now.sizes {
+        let was = old.as_ref().map_or(Some(n), |o| o.sizes.get(&k).copied());
+        kept.extend(was.map(|was| format!("{k} {}", n.min(was))));
+        if was.is_none_or(|was| n > was) {
+            unlisted.push(format!("{k} {n}"));
+        }
+    }
+    let (listed, new): (Vec<String>, Vec<String>) = (now.crossed.into_iter())
+        .partition(|k| old.as_ref().is_none_or(|o| o.crossings.contains(k)));
+    kept.extend(listed);
+    unlisted.extend(new);
+    let lines = save(&path, kept.into_iter())?;
     Ok(Written {
         path,
         lines,

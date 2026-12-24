@@ -1,8 +1,7 @@
-use super::any;
 use super::config::{Arch, Collect, Frozen, PATH};
+use super::covers;
 use crate::{Error, Result, runner};
 use gatekeeper_model::Glob;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 pub(crate) struct Change {
@@ -75,27 +74,14 @@ pub(crate) fn adds(a: &Arch, frozen: &[Glob], diff: &[Change]) -> Vec<String> {
         let folders: Vec<String> = entries.iter().map(|e| format!("`{e}`")).collect();
         folders.join(" or ")
     };
-    let collected = |f: &str| {
-        let globs = entries
-            .iter()
-            .filter_map(|e| Glob::try_from(e.clone()).ok());
-        globs.into_iter().any(|g| g.matches(f))
-    };
-    let mut hunks = BTreeMap::<usize, (Vec<&Change>, usize)>::new();
-    for c in diff
-        .iter()
-        .filter(|c| !c.created && any(frozen, &c.file) && !collected(&c.file))
-    {
-        let h = hunks.entry(c.hunk).or_default();
-        if c.added {
-            h.0.push(c);
-        } else {
-            h.1 += 1;
-        }
-    }
-    let new = hunks
-        .into_values()
-        .flat_map(|(adds, gone)| adds.into_iter().skip(gone));
+    let collected = entries.into_iter().map(Glob::try_from);
+    let collected: Vec<Glob> = collected.filter_map(std::result::Result::ok).collect();
+    let mine = |c: &&Change| !c.created && covers(frozen, &collected, &c.file);
+    let mine: Vec<&Change> = diff.iter().filter(mine).collect();
+    let new = mine.chunk_by(|a, b| a.hunk == b.hunk).flat_map(|hunk| {
+        let gone = hunk.iter().filter(|c| !c.added).count();
+        hunk.iter().filter(|c| c.added).skip(gone)
+    });
     new.map(|c| {
         let (f, n, t) = (&c.file, c.line, c.text.trim());
         format!(

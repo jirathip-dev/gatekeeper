@@ -1,7 +1,7 @@
 use crate::{Result, fs, health};
 use gatekeeper_model::{
-    CacheNote, CacheTotals, GateId, GateReport, JobReport, Millis, Outcome, Plan, Report, Selected,
-    Timings, artifact, job_label,
+    CacheNote, CacheTotals, GateId, GateReport, JobReport, Millis, Outcome, Plan, Report, Timings,
+    artifact, job_label,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -13,60 +13,49 @@ pub fn secs(t: Millis) -> String {
     format!("{}.{}s", t.0 / 1000, t.0 % 1000 / 100)
 }
 
-#[derive(Default)]
-struct Sliced {
-    reports: BTreeMap<GateId, usize>,
-    selected: BTreeMap<GateId, Vec<(String, Selected)>>,
-    times: BTreeMap<GateId, Timings>,
+type Shards<'a> = [(String, &'a GateReport)];
+
+fn by_gate(jobs: &[JobReport]) -> BTreeMap<&GateId, Vec<(String, &GateReport)>> {
+    let mut gates = BTreeMap::<_, Vec<_>>::new();
+    for jr in jobs {
+        for g in &jr.gates {
+            let label = job_label(&jr.leg, jr.shard);
+            gates.entry(&g.id).or_default().push((label, g));
+        }
+    }
+    gates
 }
 
-impl Sliced {
-    fn add(&mut self, label: String, g: &GateReport) {
-        *self.reports.entry(g.id.clone()).or_default() += 1;
-        if let Some(s) = &g.selection {
-            let shards = self.selected.entry(g.id.clone()).or_default();
-            shards.push((label, s.clone()));
-        }
-        if !g.files.is_empty() {
-            let times = self.times.entry(g.id.clone()).or_default();
-            times.schema = 1;
-            times.files.extend(g.files.clone());
-        }
+fn mismatch(id: &GateId, shards: &Shards) -> Option<String> {
+    let selected = shards.iter();
+    let selected = selected.filter_map(|(label, g)| Some((label, g.selection.as_ref()?)));
+    let selected: Vec<_> = selected.collect();
+    let (_, first) = selected.first()?;
+    if selected.iter().any(|(_, s)| s.digest != first.digest) {
+        let short = |s: &str| s.get(..8).unwrap_or(s).to_owned();
+        let each = selected.iter();
+        let each = each.map(|(label, s)| format!("{label} {}", short(&s.digest)));
+        return Some(format!(
+            "{id}: its shards selected different lists ({}); rerun all jobs",
+            each.collect::<Vec<_>>().join(", ")
+        ));
     }
+    let ran: u32 = selected.iter().map(|(_, s)| s.slice).sum();
+    (selected.len() == shards.len() && first.selected != ran).then(|| {
+        format!(
+            "{id}: its shards ran {ran} of the {} selected test files; rerun all jobs",
+            first.selected
+        )
+    })
+}
 
-    fn problems(&self) -> Vec<String> {
-        let mut problems = Vec::new();
-        for (id, shards) in &self.selected {
-            let Some((_, first)) = shards.first() else {
-                continue;
-            };
-            if shards.iter().any(|(_, s)| s.digest != first.digest) {
-                let short = |d: &str| d.get(..8).unwrap_or(d).to_owned();
-                let each = shards.iter();
-                let each = each.map(|(label, s)| format!("{label} {}", short(&s.digest)));
-                problems.push(format!(
-                    "{id}: its shards selected different lists ({}); rerun all jobs",
-                    each.collect::<Vec<_>>().join(", ")
-                ));
-                continue;
-            }
-            let ran: u32 = shards.iter().map(|(_, s)| s.slice).sum();
-            if self.reports.get(id) == Some(&shards.len()) && first.selected != ran {
-                problems.push(format!(
-                    "{id}: its shards ran {ran} of the {} selected test files; rerun all jobs",
-                    first.selected
-                ));
-            }
-        }
-        problems
+fn save_times(dir: &Path, id: &GateId, shards: &Shards) -> Result<()> {
+    let files: BTreeMap<_, _> = shards.iter().flat_map(|(_, g)| g.files.clone()).collect();
+    if files.is_empty() {
+        return Ok(());
     }
-
-    fn save(&self, dir: &Path) -> Result<()> {
-        fs::dir(dir)?;
-        self.times.iter().try_for_each(|(id, times)| {
-            fs::write_json(&dir.join(format!("{}.json", id.file_stem())), times)
-        })
-    }
+    let path = dir.join(format!("{}.json", id.file_stem()));
+    fs::write_json(&path, &Timings { schema: 1, files })
 }
 
 fn row(jr: &JobReport, g: &GateReport) -> String {
@@ -94,7 +83,6 @@ pub fn done(
     let mut problems = Vec::new();
     let mut selected = String::new();
     let mut jobs = Vec::new();
-    let mut sliced = Sliced::default();
     for job in &plan.jobs {
         let path = reports.join(artifact(&job.leg, job.shard));
         let path = path.join("report.json");
@@ -113,7 +101,6 @@ pub fn done(
                 writeln!(selected, "- selected by {} in {label}: {line}", g.id).ok();
             }
             for g in &jr.gates {
-                sliced.add(job_label(&jr.leg, jr.shard), g);
                 table.push_str(&row(jr, g));
                 if g.outcome.fails() {
                     problems.push(format!("{}: {}", g.id, g.outcome.word()));
@@ -122,9 +109,12 @@ pub fn done(
         }
         jobs.extend(report.jobs);
     }
-    problems.extend(sliced.problems());
-    if let Some(dir) = timings_out {
-        sliced.save(dir)?;
+    timings_out.map_or(Ok(()), fs::dir)?;
+    for (id, shards) in by_gate(&jobs) {
+        problems.extend(mismatch(id, &shards));
+        if let Some(dir) = timings_out {
+            save_times(dir, id, &shards)?;
+        }
     }
     if let Some(line) = cache_line(&CacheTotals::of(jobs.iter().flat_map(|j| &j.gates))) {
         writeln!(table, "\ncache: {line}").ok();

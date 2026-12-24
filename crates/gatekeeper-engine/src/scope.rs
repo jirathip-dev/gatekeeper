@@ -23,16 +23,15 @@ pub fn affected(graph: &Graph, trigger: &Trigger, widens: impl Fn(&str) -> bool)
         }
     }
     loop {
-        let more: Vec<String> = graph
-            .projects
-            .iter()
-            .filter(|(root, needs)| !hit.contains(*root) && !needs.is_disjoint(&hit))
-            .map(|(root, _)| root.clone())
-            .collect();
-        if more.is_empty() {
+        let before = hit.len();
+        for (root, needs) in &graph.projects {
+            if !needs.is_disjoint(&hit) {
+                hit.insert(root.clone());
+            }
+        }
+        if hit.len() == before {
             return Affected::Projects(hit);
         }
-        hit.extend(more);
     }
 }
 
@@ -46,13 +45,11 @@ pub fn changed(root: &Path, base: &str) -> Result<BTreeSet<Change>> {
             "D" => ChangeKind::Deleted,
             _ => ChangeKind::Modified,
         };
-        (path, kind)
+        Change { path, kind }
     });
-    let added = new.into_iter().map(|path| (path, ChangeKind::Added));
-    let changes = diffed
-        .chain(added)
-        .map(|(path, kind)| Change { path, kind });
-    Ok(changes.collect())
+    let kind = ChangeKind::Added;
+    let added = new.into_iter().map(|path| Change { path, kind });
+    Ok(diffed.chain(added).collect())
 }
 
 /// # Errors

@@ -12,10 +12,8 @@ pub use versions::Ident;
 use crate::Result;
 use gatekeeper_model::{
     CacheConfig, CacheNote, Failure, GateReport, Hit, Key, KeyParts, Millis, Outcome, Planned,
-    ProjectCache, Proof, Refusal, Shard, Tier, Unkeyed, Workspace,
+    ProjectCache, Proof, Record, Refusal, Shard, Tier, Workspace,
 };
-use key::Keyed;
-use lookup::Lookup;
 use std::path::{Path, PathBuf};
 use store::Ran;
 
@@ -37,62 +35,47 @@ pub fn per_project(planned: &Planned, shard: Shard) -> bool {
     !planned.projects.is_empty() && shard.of == Shard::ONE.of
 }
 
-fn find(res: &Results, key: &Key, parts: &KeyParts) -> (Option<Tier>, ProjectCache) {
-    let tiers = res.read.iter();
-    let found = tiers.filter_map(|t| Some((*t, store::read(&res.store, *t, key)?.ok())));
-    match lookup::lookup(key, parts, found.collect(), res) {
-        Lookup::Hit(record) => {
-            let (proof, took) = (record.proof, record.took);
-            (None, ProjectCache::Cached(Hit { proof, took }))
-        }
-        Lookup::Miss => (None, ProjectCache::Ran),
-        Lookup::Refused(tier, why) => {
-            if why == Refusal::Expired {
-                store::remove(&res.store, tier, key);
-            }
-            (None, ProjectCache::Refused(why))
-        }
-        Lookup::Recheck(tier, r) => (Some(tier), ProjectCache::Rechecked(r.proof)),
+/// The project sets a gate keeps one record each for.
+#[must_use]
+pub fn units(planned: &Planned, shard: Shard) -> Vec<&[String]> {
+    if per_project(planned, shard) {
+        planned.projects.iter().map(std::slice::from_ref).collect()
+    } else {
+        vec![&planned.projects[..]]
     }
 }
 
 struct Unit<'a> {
     projects: &'a [String],
     key: Key,
-    parts: KeyParts,
-    recheck: Option<Tier>,
+    parts: Box<KeyParts>,
+    tier: Option<Tier>,
     note: ProjectCache,
 }
 
-fn units<'a>(
-    res: &Results,
-    planned: &'a Planned,
-    (shard, ws, files): (Shard, &Workspace, Option<&str>),
-    root: &Path,
-) -> Result<std::result::Result<Vec<Unit<'a>>, Unkeyed>> {
-    let units: Vec<&[String]> = if per_project(planned, shard) {
-        planned.projects.iter().map(std::slice::from_ref).collect()
-    } else {
-        vec![&planned.projects[..]]
-    };
-    let mut found = Vec::new();
-    for projects in units {
-        let at = (shard, projects, files);
-        match key::keyed(&planned.gate, at, &res.ident, (&res.inputs, ws), root)? {
-            Keyed::No(why) => return Ok(Err(why)),
-            Keyed::Key(key, parts) => {
-                let (recheck, note) = find(res, &key, &parts);
-                found.push(Unit {
-                    projects,
-                    key,
-                    parts: *parts,
-                    recheck,
-                    note,
-                });
-            }
+impl<'a> Unit<'a> {
+    fn find(res: &Results, projects: &'a [String], (key, parts): (Key, Box<KeyParts>)) -> Unit<'a> {
+        let tiers = res.read.iter();
+        let found = tiers.filter_map(|t| Some((*t, store::read(&res.store, *t, &key)?)));
+        let (tier, note) = lookup::lookup(&key, &parts, found, res);
+        let unit = Unit {
+            projects,
+            key,
+            parts,
+            tier,
+            note,
+        };
+        if matches!(unit.note, ProjectCache::Refused(Refusal::Expired)) {
+            unit.forget(res);
+        }
+        unit
+    }
+
+    fn forget(&self, res: &Results) {
+        if let Some(tier) = self.tier {
+            store::remove(&res.store, tier, &self.key);
         }
     }
-    Ok(Ok(found))
 }
 
 fn note(found: &[Unit], each: bool) -> Option<CacheNote> {
@@ -123,19 +106,23 @@ fn all_hit(found: &[Unit]) -> Option<Hit> {
 pub(crate) fn gate(
     res: &Results,
     planned: &Planned,
-    at: (Shard, &Workspace, Option<&str>),
+    (shard, ws, files): (Shard, &Workspace, Option<&str>),
     root: &Path,
     run: impl FnOnce(&[String]) -> Result<GateReport>,
 ) -> Result<GateReport> {
-    let mut found = match units(res, planned, at, root)? {
-        Ok(found) => found,
-        Err(why) => {
-            let mut report = run(&planned.projects)?;
-            report.cache = Some(CacheNote::Unkeyed(why));
-            return Ok(report);
+    let mut found = Vec::new();
+    for projects in units(planned, shard) {
+        let at = (shard, projects, files);
+        match key::keyed(&planned.gate, at, &res.ident, (&res.inputs, ws), root)? {
+            Ok(keyed) => found.push(Unit::find(res, projects, keyed)),
+            Err(why) => {
+                let mut report = run(&planned.projects)?;
+                report.cache = Some(CacheNote::Unkeyed(why));
+                return Ok(report);
+            }
         }
-    };
-    let cache = note(&found, per_project(planned, at.0));
+    }
+    let cache = note(&found, per_project(planned, shard));
     if let Some(hit) = all_hit(&found) {
         let mut report = GateReport::unrun(&planned.gate, Outcome::Cached(hit));
         report.projects.clone_from(&planned.projects);
@@ -151,16 +138,15 @@ pub(crate) fn gate(
 
 fn settle(res: &Results, mut report: GateReport, ran: Vec<Unit>) -> Result<GateReport> {
     if matches!(report.outcome, Outcome::Failed(_)) {
-        for u in &ran {
-            if let Some(tier) = u.recheck {
-                store::remove(&res.store, tier, &u.key);
+        let rechecked = |u: &Unit| match &u.note {
+            ProjectCache::Rechecked(proof) => {
+                u.forget(res);
+                Some(proof.clone())
             }
-        }
-        let proofs = ran.iter().map(|u| match &u.note {
-            ProjectCache::Rechecked(proof) => Some(proof.clone()),
             _ => None,
-        });
-        if let Some(Some(proof)) = proofs.reduce(Option::and) {
+        };
+        let proofs: Vec<Option<Proof>> = ran.iter().map(rechecked).collect();
+        if let Some(Some(proof)) = proofs.into_iter().reduce(Option::and) {
             report.outcome = Outcome::Failed(Failure::CacheMismatch(proof));
         }
     }
@@ -169,12 +155,17 @@ fn settle(res: &Results, mut report: GateReport, ran: Vec<Unit>) -> Result<GateR
     };
     let took = Millis(report.took.0 / u64::try_from(ran.len()).unwrap_or(1).max(1));
     for u in ran {
-        let proof = Proof {
-            tier,
-            at: res.now,
-            commit: res.inputs.commit.clone(),
+        let record = Record {
+            key: u.key,
+            parts: *u.parts,
+            proof: Proof {
+                tier,
+                at: res.now,
+                commit: res.inputs.commit.clone(),
+            },
+            took,
         };
-        if let Some(ran) = Ran::of(&report, took, u.key, u.parts, proof) {
+        if let Some(ran) = Ran::of(&report, record) {
             store::write(&res.store, &ran)?;
         }
     }

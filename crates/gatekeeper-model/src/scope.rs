@@ -117,6 +117,17 @@ pub enum Widened {
     OutsideEveryProject(String),
 }
 
+impl fmt::Display for Widened {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Widened::NotAPullRequest => f.write_str("not a change"),
+            Widened::Forced => f.write_str("--all or scope full"),
+            Widened::NoBase => f.write_str("no base to diff"),
+            Widened::OutsideEveryProject(file) => write!(f, "`{file}` is outside every project"),
+        }
+    }
+}
+
 impl fmt::Display for Affected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -124,12 +135,7 @@ impl fmt::Display for Affected {
                 let list: Vec<&str> = p.iter().map(String::as_str).collect();
                 write!(f, "{} affected projects: {}", p.len(), list.join(" "))
             }
-            Affected::All(Widened::NotAPullRequest) => f.write_str("every project: not a change"),
-            Affected::All(Widened::Forced) => f.write_str("every project: --all or scope full"),
-            Affected::All(Widened::NoBase) => f.write_str("every project: no base to diff"),
-            Affected::All(Widened::OutsideEveryProject(file)) => {
-                write!(f, "every project: `{file}` is outside every project")
-            }
+            Affected::All(why) => write!(f, "every project: {why}"),
         }
     }
 }

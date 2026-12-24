@@ -1,6 +1,7 @@
 use crate::{Excuses, Glob, Secs};
 use serde::de::Error as _;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::fmt;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -158,7 +159,7 @@ pub struct SpeedExemption {
     pub why: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SpeedRule {
     Release,
@@ -171,19 +172,8 @@ pub enum SpeedRule {
     PipelineTests,
 }
 
-impl SpeedRule {
-    /// The rule's name as `[core.pr_speed] allow` writes it.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            SpeedRule::Release => "release",
-            SpeedRule::Toolchain => "toolchain",
-            SpeedRule::DocsPaths => "docs-paths",
-            SpeedRule::NpmCi => "npm-ci",
-            SpeedRule::Coverage => "coverage",
-            SpeedRule::MaxBudget => "max-budget",
-            SpeedRule::BrowserScope => "browser-scope",
-            SpeedRule::PipelineTests => "pipeline-tests",
-        }
+impl fmt::Display for SpeedRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
     }
 }

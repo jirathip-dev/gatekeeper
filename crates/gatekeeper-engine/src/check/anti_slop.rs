@@ -13,9 +13,5 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let out = cx.capture("anti-slop-swift", &args)?;
     let text = runner::stdout(&out);
     let findings = text.lines().filter(|l| l.contains(": error: ["));
-    let findings: Vec<String> = findings.map(str::to_owned).collect();
-    if findings.is_empty() && !out.status.success() {
-        return Err(runner::failed("anti-slop", &out));
-    }
-    Ok(findings)
+    runner::found("anti-slop", &out, findings.map(str::to_owned).collect())
 }

@@ -1,4 +1,4 @@
-use crate::cli::{self, Args, say};
+use crate::cli::{self, Args, say, say_gate};
 use gatekeeper_engine::selftest::{self, Bench, GateResult};
 use gatekeeper_engine::{Result, config, run};
 use gatekeeper_model::{Host, PackId};
@@ -7,11 +7,11 @@ use std::process::ExitCode;
 
 fn show(r: &GateResult) {
     if let Some(why) = r.skipped {
-        say(&format!("skip  {:<18} {why}", r.id));
+        say_gate("skip", &r.id, why);
         return;
     }
     if r.problems.is_empty() {
-        say(&format!("ok    {:<18} clean and {} cases", r.id, r.cases));
+        say_gate("ok", &r.id, format!("clean and {} cases", r.cases));
         return;
     }
     say(&format!("FAIL  {}", r.id));

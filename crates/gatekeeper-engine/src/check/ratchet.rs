@@ -2,19 +2,6 @@ use crate::Result;
 use crate::ratchet::{change, trailer};
 use crate::run::CheckCx as Cx;
 
-fn raise(record: &str) -> String {
-    format!("a raise carries `Ratchet: {record} <old> → <new> (#issue, q<N>)`")
-}
-
-fn grown_line(g: &change::Grown) -> String {
-    let s = if g.added == 1 { "" } else { "s" };
-    let raise = raise(&g.gate);
-    format!(
-        "{}: {} line{s} added; a list only shrinks ({raise})",
-        g.list, g.added
-    )
-}
-
 /// No pack gate's list or base-configured `[shrink]` entry grew, loosened or dropped, no ceiling under `ci/ratchet/` was edited, deleted or raised and no law changed against the base, unless a commit carries its `Ratchet:` or `Law:` trailer; a moved `[pin]` lets a pack gate's list grow, never a shrink list.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let Some(base) = cx.base else {
@@ -32,21 +19,24 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let bodies = change::bodies(cx.root, base)?;
     let raised = trailer::find(&bodies, "Ratchet");
     let decided = trailer::laws(&bodies);
-    let named = |r: &str| raised.iter().any(|t| t.record.as_deref() == Some(r));
-    let mut out = Vec::new();
     if !grown.is_empty() && change::pin_moved(cx.root, base) {
         cx.say("[pin] moved: a release may list more");
     } else {
-        out.extend(grown.iter().filter(|g| !named(&g.gate)).map(grown_line));
+        touched.splice(0..0, grown);
     }
-    let held = touched.into_iter().filter(|t| !named(&t.count));
-    out.extend(held.map(|t| format!("{}: {} ({})", t.file, t.why, raise(&t.count))));
-    let open = laws.into_iter().filter(|c| !decided.contains(&c.law));
-    out.extend(open.map(|c| {
+    touched.retain(|t| !raised.iter().any(|r| r.record.as_ref() == Some(&t.record)));
+    let raise = touched.into_iter().map(|t| {
+        format!(
+            "{}: {} (a raise carries `Ratchet: {} <old> → <new> (#issue, q<N>)`)",
+            t.file, t.why, t.record
+        )
+    });
+    let open = laws.into_iter().filter(|t| !decided.contains(&t.record));
+    let open = open.map(|t| {
         format!(
             "{}: {}; a law changes with the owner's decision (a commit carries `Law: {} (#issue, q<N>)`)",
-            c.file, c.why, c.law
+            t.file, t.why, t.record
         )
-    }));
-    Ok(out)
+    });
+    Ok(raise.chain(open).collect())
 }

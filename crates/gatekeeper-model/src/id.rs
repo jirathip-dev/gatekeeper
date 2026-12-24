@@ -1,8 +1,9 @@
+use serde::de::value::{self, StrDeserializer};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// A pack of gates: a built-in one, or `local` for the repo's own `.gatekeeper/gates/`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackId {
     Core,
@@ -23,34 +24,19 @@ impl PackId {
     ];
 
     #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PackId::Core => "core",
-            PackId::Rust => "rust",
-            PackId::Swift => "swift",
-            PackId::Ts => "ts",
-            PackId::Supabase => "supabase",
-            PackId::Local => "local",
-        }
-    }
-
-    #[must_use]
     pub fn parse(s: &str) -> Option<PackId> {
-        PackId::BUILT_IN
-            .into_iter()
-            .chain([PackId::Local])
-            .find(|p| p.as_str() == s)
+        PackId::deserialize(StrDeserializer::<value::Error>::new(s)).ok()
     }
 }
 
 impl fmt::Display for PackId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        self.serialize(f)
     }
 }
 
 /// `pack/name`, the name lowercase letters, digits and dashes.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct GateId {
     pub pack: PackId,

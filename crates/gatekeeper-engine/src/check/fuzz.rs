@@ -11,9 +11,14 @@ const SEED: &str = "-seed=1";
 const EMPTY_MARK: &str = ".gitkeep";
 
 fn cargo(cx: &Cx, args: &[&str]) -> Result<Output> {
-    let mut all = vec!["+nightly"];
-    all.extend_from_slice(args);
-    runner::capture_with("cargo", &all, cx.root, &cx.env)
+    let args = [&["+nightly"], args].concat();
+    runner::capture_with("cargo", &args, cx.root, &cx.env)
+}
+
+fn cargo_fuzz(cx: &Cx, dir: &str, on: [&str; 2], more: &[&str]) -> Result<Output> {
+    let [verb, target] = on;
+    let args = ["fuzz", verb, "--fuzz-dir", dir, target];
+    cargo(cx, &[&args, more].concat())
 }
 
 fn tail(out: &Output) -> String {
@@ -71,8 +76,7 @@ fn replay(cx: &Cx, fuzz: &RustFuzz, targets: &[String]) -> Result<Vec<String>> {
         for file in fs::files(&cx.root.join(&rel)) {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             let input = file.to_string_lossy();
-            let args = ["fuzz", "run", "--fuzz-dir", &fuzz.dir, target, &input];
-            let out = cargo(cx, &args)?;
+            let out = cargo_fuzz(cx, &fuzz.dir, ["run", target], &[&input])?;
             if !out.status.success() {
                 let end = tail(&out);
                 red.push(format!("{rel}/{name}: still crashes {target}: {end}"));
@@ -89,17 +93,8 @@ fn minimized(cx: &Cx, fuzz: &RustFuzz, target: &str, raw: &Path) -> Result<(Stri
     fs::fresh(&cx.root.join(KEPT).join(target))?;
     let exact = format!("-exact_artifact_path={}", to.display());
     let input = raw.to_string_lossy();
-    let args = [
-        "fuzz",
-        "tmin",
-        "--fuzz-dir",
-        &fuzz.dir,
-        target,
-        &input,
-        "--",
-        &exact,
-    ];
-    let done = cargo(cx, &args)?.status.success() && to.is_file();
+    let out = cargo_fuzz(cx, &fuzz.dir, ["tmin", target], &[&input, "--", &exact])?;
+    let done = out.status.success() && to.is_file();
     if !to.is_file() {
         fs::copy(raw, &to)?;
     }
@@ -121,12 +116,12 @@ fn fuzz_one(cx: &Cx, fuzz: &RustFuzz, target: &str) -> Result<Vec<String>> {
     let (corpus, committed) = (corpus.to_string_lossy(), committed.to_string_lossy());
     let cap = format!("-max_total_time={}", fuzz.cap_secs.0);
     let prefix = format!("-artifact_prefix={}/", artifacts.display());
-    let mut args = vec!["fuzz", "run", "--fuzz-dir", &fuzz.dir, target, &corpus];
+    let mut args = vec![&*corpus];
     if Path::new(committed.as_ref()).is_dir() {
         args.push(&committed);
     }
     args.extend(["--", &cap, SEED, &prefix]);
-    let out = cargo(cx, &args)?;
+    let out = cargo_fuzz(cx, &fuzz.dir, ["run", target], &args)?;
     if out.status.success() {
         return Ok(Vec::new());
     }

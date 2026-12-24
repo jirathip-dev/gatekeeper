@@ -1,4 +1,4 @@
-use super::members;
+use super::projects;
 use crate::{Result, fs};
 use gatekeeper_model::Glob;
 use std::collections::BTreeSet;
@@ -29,15 +29,11 @@ fn join(dir: &str, rel: &str) -> Option<String> {
 
 pub(super) fn read(root: &Path) -> Result<Vec<(String, BTreeSet<String>)>> {
     let anywhere = Glob::try_from("**".to_owned())?;
-    let mut dirs = members(root, &[anywhere], &[], "Package.swift");
-    if root.join("Package.swift").is_file() {
-        dirs.push(".".to_owned());
-    }
-    dirs.into_iter()
-        .map(|dir| {
-            let text = fs::read(&root.join(&dir).join("Package.swift"))?;
-            let needs = local_packages(&text).filter_map(|rel| join(&dir, rel));
-            Ok((dir.clone(), needs.collect()))
-        })
-        .collect()
+    let top = root.join("Package.swift").is_file();
+    let members = (&[anywhere][..], &[][..], top);
+    projects((root, "Package.swift"), members, |dir, path| {
+        let text = fs::read(path)?;
+        let needs = local_packages(&text).filter_map(|rel| join(dir, rel));
+        Ok((dir.to_owned(), needs.collect()))
+    })
 }

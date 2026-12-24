@@ -45,11 +45,11 @@ pub(super) fn start(plan: &Plan, root: &Path) -> Option<ProofSource> {
 }
 
 pub(super) fn finish(source: Option<&mut ProofSource>, root: &Path) {
-    if let Some(s) = source {
-        s.head = s
-            .head
-            .take()
-            .filter(|h| clean_head(root).as_ref() == Some(h));
+    if let Some(s) = source
+        && s.head.is_some()
+        && s.head != clean_head(root)
+    {
+        s.head = None;
     }
 }
 
@@ -87,10 +87,10 @@ fn read(path: &Path, names: &mut BTreeSet<String>) -> ProofStatus {
     const LIMIT: u64 = 64 * 1024 * 1024;
     let meta = path.symlink_metadata();
     let small = meta.is_ok_and(|m| m.is_file() && m.len() <= LIMIT);
-    match small.then(|| File::open(path)) {
-        Some(Ok(file)) => parse(BufReader::new(file.take(LIMIT + 1)), names),
-        _ => ProofStatus::Incomplete,
-    }
+    let file = small.then(|| File::open(path).ok()).flatten();
+    file.map_or(ProofStatus::Incomplete, |f| {
+        parse(BufReader::new(f.take(LIMIT + 1)), names)
+    })
 }
 
 fn identifier(name: &str) -> bool {
@@ -105,61 +105,44 @@ fn identifier(name: &str) -> bool {
 }
 
 fn parse(log: impl BufRead, names: &mut BTreeSet<String>) -> ProofStatus {
-    let mut verifier = false;
-    let mut checking = false;
-    let mut batch = 0;
+    verified(log, names).unwrap_or(ProofStatus::Incomplete)
+}
+
+fn verified(log: impl BufRead, names: &mut BTreeSet<String>) -> Option<ProofStatus> {
+    let (mut verifier, mut checking, mut batch) = (false, false, 0);
     for line in log.lines() {
-        let Ok(line) = line else {
-            return ProofStatus::Incomplete;
-        };
+        let line = line.ok()?;
         let line = line.trim();
-        if line.starts_with("Kani Rust Verifier ") {
-            if checking || batch != 0 {
-                return ProofStatus::Incomplete;
-            }
+        let in_order = if line.starts_with("Kani Rust Verifier ") {
             verifier = true;
+            !checking && batch == 0
         } else if let Some(raw) = line.strip_prefix("Checking harness ") {
-            let Some(name) = raw.strip_suffix("...") else {
-                return ProofStatus::Incomplete;
-            };
-            if !verifier
-                || checking
-                || !identifier(name)
-                || names.len() >= 4096
-                || !names.insert(name.to_owned())
-            {
-                return ProofStatus::Incomplete;
-            }
+            let name = raw.strip_suffix("...")?;
+            let next = verifier && !checking && identifier(name) && names.len() < 4096;
             checking = true;
+            next && names.insert(name.to_owned())
         } else if line.starts_with("VERIFICATION:") {
-            if !checking || line != "VERIFICATION:- SUCCESSFUL" {
-                return ProofStatus::Incomplete;
-            }
-            checking = false;
             batch += 1;
+            std::mem::take(&mut checking) && line == "VERIFICATION:- SUCCESSFUL"
         } else if line.starts_with("Complete - ") {
             let summary = format!(
                 "Complete - {batch} successfully verified harnesses, 0 failures, {batch} total."
             );
-            if !verifier || checking || line != summary || (batch == 0 && !names.is_empty()) {
-                return ProofStatus::Incomplete;
+            let ran = std::mem::take(&mut batch) > 0;
+            let closes = std::mem::take(&mut verifier) && !checking && line == summary;
+            if closes && !ran && names.is_empty() {
+                return Some(ProofStatus::Empty);
             }
-            if batch == 0 {
-                return ProofStatus::Empty;
-            }
-            batch = 0;
-            verifier = false;
-        } else if line.starts_with("Failed to match the following harness") {
-            return ProofStatus::Incomplete;
-        }
+            closes && ran
+        } else {
+            !line.starts_with("Failed to match the following harness")
+        };
+        in_order.then_some(())?;
     }
     if names.is_empty() {
-        ProofStatus::Empty
-    } else if checking || batch != 0 || verifier {
-        ProofStatus::Incomplete
-    } else {
-        ProofStatus::Verified
+        return Some(ProofStatus::Empty);
     }
+    (!checking && batch == 0 && !verifier).then_some(ProofStatus::Verified)
 }
 
 #[cfg(test)]

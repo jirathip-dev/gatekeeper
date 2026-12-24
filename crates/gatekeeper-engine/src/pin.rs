@@ -77,6 +77,7 @@ fn verified(
     let get = |name: &str| fetch::curl(&format!("{DOWNLOADS}/{tag}/{name}"), &dir.join(name));
     get("SHA256SUMS")?;
     get("SHA256SUMS.minisig")?;
+    let refused = |why: String| Ok(Err(Error(format!("{tag}: {why}"))));
     let list = fs::read(&dir.join("SHA256SUMS"))?;
     let mut sums = BTreeMap::new();
     for line in list.lines() {
@@ -86,18 +87,16 @@ fn verified(
             continue;
         }
         let Some(target) = asset.strip_prefix("gatekeeper-") else {
-            return Ok(Err(Error(format!(
-                "{tag}: SHA256SUMS line `{line}` names no gatekeeper asset"
-            ))));
+            return refused(format!(
+                "SHA256SUMS line `{line}` names no gatekeeper asset"
+            ));
         };
         get(asset)?;
         fs::executable(&dir.join(asset))?;
         sums.insert(target.to_owned(), sum.to_owned());
     }
     if !dir.join("run").is_file() {
-        return Ok(Err(Error(format!(
-            "{tag}: SHA256SUMS lists no `run`, the wrapper"
-        ))));
+        return refused("SHA256SUMS lists no `run`, the wrapper".into());
     }
     let sha = match signed_commit(&dir, &tag) {
         Ok(sha) => sha,
@@ -163,11 +162,9 @@ fn pin_table(text: &str, version: &str, sums: &BTreeMap<String, String>) -> Resu
     let mut out = String::new();
     let mut in_pin = false;
     for line in text.lines() {
-        in_pin = if line.starts_with('[') {
-            line.trim() == "[pin]"
-        } else {
-            in_pin
-        };
+        if line.starts_with('[') {
+            in_pin = line.trim() == "[pin]";
+        }
         let top_pin = line.split('=').next().is_some_and(|k| k.trim() == "pin");
         if !in_pin && !top_pin {
             writeln!(out, "{line}").ok();
@@ -186,12 +183,12 @@ fn workflows(root: &Path, sha: &str, version: &str, said: &mut Vec<String>) -> R
         let text = fs::read(&path)?;
         let (mut calls, mut new) = (0, String::new());
         for line in text.lines() {
-            let head = call(line).map(|(head, _, _)| head);
-            calls += usize::from(head.is_some());
-            match head {
-                Some(head) => writeln!(new, "{head}@{sha} # v{version}").ok(),
-                None => writeln!(new, "{line}").ok(),
-            };
+            if let Some((head, _, _)) = call(line) {
+                calls += 1;
+                writeln!(new, "{head}@{sha} # v{version}").ok();
+            } else {
+                writeln!(new, "{line}").ok();
+            }
         }
         if calls > 0 {
             let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();

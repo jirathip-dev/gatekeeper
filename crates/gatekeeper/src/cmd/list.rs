@@ -1,58 +1,53 @@
 use crate::cli::{self, Args, say};
-use gatekeeper_engine::cache::key::{self, Keyed};
-use gatekeeper_engine::cache::{self, Ident, inputs};
+use gatekeeper_engine::cache::{self, Ident, inputs, key};
 use gatekeeper_engine::{Result, config, plan};
-use gatekeeper_model::{Decision, Host, Plan};
+use gatekeeper_model::{Config, Decision, Host, Plan, Planned, Shard};
+use std::path::Path;
 use std::process::ExitCode;
 
-fn planned(args: &Args) -> Result<(Plan, Vec<String>)> {
-    let root = cli::root()?;
-    let config = config::load(&root)?;
-    let plan = plan::repo(&config, &root, &|_| Host::Lane, &args.filter()?)?;
-    let mut keys = Vec::new();
-    if config.cache.is_some() {
-        let (ident, inputs) = (
-            Ident::current(&root, &config::tools(&config, &root)),
-            inputs::read(&root)?,
-        );
-        let ws = &plan.workspace;
-        for job in &plan.jobs {
-            for p in &job.gates {
-                let each = cache::per_project(p, job.shard);
-                let units: Vec<&[String]> = if each {
-                    p.projects.iter().map(std::slice::from_ref).collect()
-                } else {
-                    vec![&p.projects[..]]
-                };
-                let mut line = Vec::new();
-                for unit in units {
-                    let name = if each { unit.concat() } else { String::new() };
-                    let at = (job.shard, unit, None);
-                    let key = match key::keyed(&p.gate, at, &ident, (&inputs, ws), &root)? {
-                        Keyed::Key(key, _) => {
-                            let short = key.0.get(..12).unwrap_or_default();
-                            let files = inputs.of(&p.gate, unit, ws).0;
-                            format!("  key {short}… {files} files")
-                        }
-                        Keyed::No(why) => format!("  not cached: {why}"),
-                    };
-                    line.push(if each {
-                        format!("\n    {name}{key}")
-                    } else {
-                        key
-                    });
+fn keys(plan: &Plan, config: &Config, root: &Path) -> Result<Vec<String>> {
+    let ident = Ident::current(root, &config::tools(config, root));
+    let (inputs, ws) = (inputs::read(root)?, &plan.workspace);
+    let line = |shard: Shard, p: &Planned, unit: &[String]| {
+        let each = cache::per_project(p, shard);
+        let name = each.then(|| format!("\n    {}", unit.concat()));
+        let name = name.unwrap_or_default();
+        let at = (shard, unit, None);
+        Ok(
+            match key::keyed(&p.gate, at, &ident, (&inputs, ws), root)? {
+                Ok((key, _)) => {
+                    let short = key.0.get(..12).unwrap_or_default();
+                    let files = inputs.of(&p.gate, unit, ws).0;
+                    format!("{name}  key {short}… {files} files")
                 }
-                keys.push(line.concat());
-            }
+                Err(why) => format!("{name}  not cached: {why}"),
+            },
+        )
+    };
+    let mut keys = Vec::new();
+    for job in &plan.jobs {
+        for p in &job.gates {
+            let units = cache::units(p, job.shard).into_iter();
+            keys.push(
+                units
+                    .map(|u| line(job.shard, p, u))
+                    .collect::<Result<_>>()?,
+            );
         }
     }
-    Ok((plan, keys))
+    Ok(keys)
 }
 
 /// `list [--json]`: the planned gates with their budgets, and with `[cache]` each one's key or why it has none.
 pub fn run(args: &[String]) -> Result<ExitCode> {
     let args = Args::parse(args, &["--pack", "--gate"], &["--json"])?;
-    let (plan, keys) = planned(&args)?;
+    let root = cli::root()?;
+    let config = config::load(&root)?;
+    let plan = plan::repo(&config, &root, &|_| Host::Lane, &args.filter()?)?;
+    let keys = match config.cache {
+        Some(_) => keys(&plan, &config, &root)?,
+        None => Vec::new(),
+    };
     if args.has("--json") {
         say(&serde_json::to_string_pretty(&plan)?);
         return Ok(ExitCode::SUCCESS);

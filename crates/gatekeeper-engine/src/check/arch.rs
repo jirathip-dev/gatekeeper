@@ -24,11 +24,9 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     bad.extend(generated::stale(cx.root, &a)?);
     bad.extend(comments::found(cx.root, &a, &diff, &scan.files));
     let files = scan.files.len();
-    let mut note = format!("arch: {files} files, {} findings", bad.len());
-    for s in &seams.shadow {
-        note = format!("{note}; {s}");
-    }
-    cx.say(note);
+    let note = format!("arch: {files} files, {} findings", bad.len());
+    let shadow = seams.shadow.iter();
+    cx.say(shadow.fold(note, |note, s| note + "; " + s));
     Ok(bad)
 }
 

@@ -20,13 +20,11 @@ pub struct GateFile {
     pub about: String,
     pub fix: String,
     pub budget_secs: Secs,
-    #[serde(default)]
     pub platform: Option<Platform>,
     #[serde(default)]
     pub needs: BTreeSet<Capability>,
     #[serde(default)]
     pub setup: BTreeSet<Toolchain>,
-    #[serde(default)]
     pub run: Option<String>,
     #[serde(default)]
     pub step: Vec<Step>,
@@ -34,7 +32,6 @@ pub struct GateFile {
     pub paths: Vec<Glob>,
     #[serde(default)]
     pub projects: Vec<Glob>,
-    #[serde(default)]
     pub leg: Option<String>,
     #[serde(default)]
     pub shards: Shards,
@@ -46,16 +43,12 @@ pub struct GateFile {
     pub versions: Vec<String>,
     #[serde(default = "yes")]
     pub cache: bool,
-    #[serde(default)]
     pub select: Option<Select>,
-    #[serde(default)]
     pub coverage: Option<Coverage>,
     pub timed: Option<Timed>,
     #[serde(default)]
     pub when: When,
-    #[serde(default)]
     pub weekday: Option<Weekday>,
-    #[serde(default)]
     pub law: Option<Law>,
 }
 
@@ -130,46 +123,21 @@ impl Gate {
 
     /// # Errors
     pub fn from_file(id: GateId, file: GateFile, pack: &PackFile) -> Result<Gate, &'static str> {
-        if file.select.is_some() {
-            select_refusal(&file)?;
+        if let Some((_, why)) = file.refusals().into_iter().find(|(bad, _)| *bad) {
+            return Err(why);
         }
-        if file.coverage.is_some() && file.shards != Shards::default() {
-            return Err("a [coverage] gate runs as one job: give it no `shards`");
-        }
-        if file.coverage.is_some() && !file.needs.contains(&Capability::Coverage) {
-            return Err("a [coverage] gate needs `needs = [\"coverage\"]`: it runs in CI only");
-        }
-        if file.timed.is_some() {
-            timed_refusal(&file)?;
-        }
-        let runs = file.step.iter().filter_map(|s| match s {
-            Step::Run { run } => Some(run),
-            _ => None,
-        });
-        if file.run.iter().chain(runs).any(|r| reads_ci(r)) {
-            return Err(
-                "`run` reads `CI` or `GITHUB_ACTIONS` to skip itself on a lane's host: give the gate `needs = [\"quiet-host\"]` instead, or read the host kind from `GATEKEEPER_HOST`: `lane` or `ci`",
-            );
-        }
-        when_refusal(&file)?;
-        let steps = match (file.run, file.step) {
-            (Some(run), s) if s.is_empty() => vec![Step::Run { run }],
-            (None, s) if !s.is_empty() => s,
-            _ => return Err("give `run` or `[[step]]`, not both"),
-        };
-        let leg = file.leg.unwrap_or_else(|| id.pack.to_string());
+        let run = file.run.map(|run| Step::Run { run });
         Ok(Gate {
-            leg,
-            id,
             about: file.about,
             fix: file.fix,
             budget: file.budget_secs,
             platform: file.platform.unwrap_or(pack.platform),
             setup: pack.setup.union(&file.setup).copied().collect(),
             needs: file.needs,
-            steps,
+            steps: file.step.into_iter().chain(run).collect(),
             paths: file.paths,
             projects: file.projects,
+            leg: file.leg.unwrap_or_else(|| id.pack.to_string()),
             shards: file.shards,
             uploads: file.upload,
             rule: file.rule,
@@ -181,7 +149,79 @@ impl Gate {
             when: file.when,
             weekday: file.weekday,
             law: file.law,
+            id,
         })
+    }
+}
+
+impl GateFile {
+    fn lines(&self) -> impl Iterator<Item = &str> {
+        let steps = self.step.iter().filter_map(|s| match s {
+            Step::Run { run } => Some(run),
+            _ => None,
+        });
+        self.run.iter().chain(steps).map(String::as_str)
+    }
+
+    fn refusals(&self) -> [(bool, &'static str); 13] {
+        let line = self.run.as_deref().filter(|_| self.step.is_empty());
+        let lacks = |word: &str| !line.is_some_and(|l| l.contains(word));
+        let (select, timed) = (self.select.is_some(), self.timed.is_some());
+        let (covers, sharded) = (self.coverage.is_some(), self.shards != Shards::default());
+        [
+            (
+                select && line.is_none(),
+                "[select] runs one `run` line, not `[[step]]`",
+            ),
+            (
+                select && !self.projects.is_empty(),
+                "give [select] or `projects`, not both",
+            ),
+            (
+                select && lacks("{files}"),
+                "[select] needs `{files}` in `run`: the selected test files go there",
+            ),
+            (
+                select && sharded && lacks("{report}"),
+                "a sharded [select] gate needs `{report}` in `run`: shards are split by time",
+            ),
+            (
+                covers && sharded,
+                "a [coverage] gate runs as one job: give it no `shards`",
+            ),
+            (
+                covers && !self.needs.contains(&Capability::Coverage),
+                "a [coverage] gate needs `needs = [\"coverage\"]`: it runs in CI only",
+            ),
+            (
+                timed && line.is_none(),
+                "[timed] runs one `run` line, not `[[step]]`",
+            ),
+            (
+                timed && !select && lacks("{only}"),
+                "[timed] needs `{only}` in `run`: the tests to run again go there",
+            ),
+            (
+                self.lines().any(reads_ci),
+                "`run` reads `CI` or `GITHUB_ACTIONS` to skip itself on a lane's host: give the gate `needs = [\"quiet-host\"]` instead, or read the host kind from `GATEKEEPER_HOST`: `lane` or `ci`",
+            ),
+            (
+                timed && self.when == When::Nightly,
+                "a nightly gate runs soak files: give it no [timed]",
+            ),
+            (
+                self.weekday.is_some() && self.when != When::Nightly,
+                "`weekday` narrows a nightly gate: give it `when = \"nightly\"`",
+            ),
+            (
+                self.run.is_some() != self.step.is_empty(),
+                "give `run` or `[[step]]`, not both",
+            ),
+            (
+                self.law.as_ref().is_some_and(|l| l.holds.is_empty()),
+                "[law] needs `holds`: the files the law's proof lives in",
+            ),
+        ]
     }
 }
 
@@ -193,43 +233,6 @@ fn reads_ci(run: &str) -> bool {
             !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
         })
     })
-}
-
-fn when_refusal(file: &GateFile) -> Result<(), &'static str> {
-    if file.when == When::Nightly && file.timed.is_some() {
-        return Err("a nightly gate runs soak files: give it no [timed]");
-    }
-    if file.weekday.is_some() && file.when != When::Nightly {
-        return Err("`weekday` narrows a nightly gate: give it `when = \"nightly\"`");
-    }
-    Ok(())
-}
-
-fn select_refusal(file: &GateFile) -> Result<(), &'static str> {
-    let Some(run) = file.run.as_deref().filter(|_| file.step.is_empty()) else {
-        return Err("[select] runs one `run` line, not `[[step]]`");
-    };
-    if !file.projects.is_empty() {
-        return Err("give [select] or `projects`, not both");
-    }
-    if !run.contains("{files}") {
-        return Err("[select] needs `{files}` in `run`: the selected test files go there");
-    }
-    let sharded = file.shards.0.get() > 1;
-    if sharded && !run.contains("{report}") {
-        return Err("a sharded [select] gate needs `{report}` in `run`: shards are split by time");
-    }
-    Ok(())
-}
-
-fn timed_refusal(file: &GateFile) -> Result<(), &'static str> {
-    let Some(run) = file.run.as_deref().filter(|_| file.step.is_empty()) else {
-        return Err("[timed] runs one `run` line, not `[[step]]`");
-    };
-    if file.select.is_none() && !run.contains("{only}") {
-        return Err("[timed] needs `{only}` in `run`: the tests to run again go there");
-    }
-    Ok(())
 }
 
 /// `run` is the repo's toolchain through `sh -c`; `tool` a pinned tool; `check` a built-in check.

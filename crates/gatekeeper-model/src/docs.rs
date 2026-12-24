@@ -1,4 +1,4 @@
-use crate::Glob;
+use crate::{Glob, is_name};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -96,8 +96,7 @@ impl TryFrom<String> for SetName {
     type Error = String;
 
     fn try_from(s: String) -> Result<SetName, String> {
-        let ok = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-        if s.is_empty() || !s.bytes().all(ok) {
+        if !is_name(&s) {
             return Err(format!(
                 "set `{s}`: lowercase letters, digits and dashes only"
             ));
@@ -133,12 +132,8 @@ impl Prefix {
     #[must_use]
     pub fn claim<'a>(&self, span: &'a str) -> Option<&'a str> {
         let rest = span.strip_prefix(&self.0)?;
-        if !rest.starts_with(|c: char| c.is_alphanumeric()) {
-            return None;
-        }
-        let end = rest
-            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
-            .unwrap_or(rest.len());
-        Some(&rest[..end])
+        let end = |c: char| !(c.is_alphanumeric() || c == '_' || c == '-');
+        let word = rest.split(end).next()?;
+        word.starts_with(char::is_alphanumeric).then_some(word)
     }
 }

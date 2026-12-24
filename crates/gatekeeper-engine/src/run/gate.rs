@@ -2,7 +2,7 @@ use super::RunCtx;
 use super::line::{Vars, expand, filled};
 use crate::baseline::{self, Baseline};
 use crate::graph::cargo;
-use crate::health::{self, timed};
+use crate::health::{self, timed::Run};
 use crate::runner::{self, Ended};
 use crate::select::Picked;
 use crate::{Error, Result, fetch, kept};
@@ -29,35 +29,34 @@ fn ended(r: Result<Ended>, log: &mut File) -> Done {
     }
 }
 
-type At<'a> = (&'a Gate, &'a Vars, &'a [String], &'a [String]);
-
 fn step(
     step: &Step,
-    at: At,
-    cx: &RunCtx,
-    log: &mut File,
-    deadline: Instant,
-    listed: &mut Baseline,
-    note: &OnceCell<String>,
+    at: &Run,
+    (log, listed, note): (&mut File, &mut Baseline, &OnceCell<String>),
 ) -> Done {
-    let env = cx.gate_env();
+    let (cx, env) = (at.cx, at.cx.gate_env());
     match step {
         Step::Run { run } => {
-            let line = filled(run, at.0, at.1, cx);
-            let ran = line.and_then(|l| runner::shell(&l, (&cx.root, &env, at.2), log, deadline));
-            ended(ran, log)
+            let line = filled(run, at.gate, at.vars, cx);
+            let to = (&*cx.root, &env[..], at.files);
+            ended(
+                line.and_then(|l| runner::shell(&l, to, log, at.deadline)),
+                log,
+            )
         }
         Step::Tool { tool, args } => {
             let bin = fetch::resolve(tool, &cx.cache, &cx.tools);
             let bin = bin.map_err(|e| said(log, e, Failure::MissingTool(tool.clone())))?;
             let args = expand(args, cx);
-            let ran = runner::logged((&bin, &env), &args, &cx.root, log, deadline);
-            ended(ran, log)
+            ended(
+                runner::logged((&bin, &env), &args, &cx.root, log, at.deadline),
+                log,
+            )
         }
         Step::Check { check } => {
             writeln!(log, "$ check {check}").ok();
             let scratch = cx.out.join("check").join(check);
-            let found = baseline::findings(check, &cx.check(&scratch, note, at.3));
+            let found = baseline::findings(check, &cx.check(&scratch, note, at.projects));
             let findings = listed.unlisted(found);
             for line in note.get().into_iter().chain(&findings) {
                 writeln!(log, "{line}").ok();
@@ -65,6 +64,10 @@ fn step(
             held(findings.is_empty())
         }
     }
+}
+
+pub(crate) fn killed_after(gate: &Gate) -> Duration {
+    Duration::from_secs(u64::from(gate.budget.0).max(1) * 5)
 }
 
 pub(crate) fn held(holds: bool) -> Done {
@@ -112,31 +115,26 @@ pub(crate) fn gate(
     let path = cx.out.join(format!("{}.log", gate.id.file_stem()));
     let mut log = File::create(&path).map_err(|e| Error::at(&path, e))?;
     let start = picked.map_or_else(Instant::now, |p| p.start);
-    let deadline = start + Duration::from_secs(u64::from(gate.budget.0).max(1) * 5);
     let mut listed = Baseline::load(&cx.root, &gate.id)?;
     let vars = vars(picked, shard, projects, cx)?;
-    let at = (
+    let at = Run {
         gate,
-        &vars,
-        picked.map_or(&[][..], |p| &p.files[..]),
+        cx,
+        vars: &vars,
+        files: picked.map_or(&[][..], |p| &p.files[..]),
         projects,
-    );
+        start,
+        deadline: start + killed_after(gate),
+    };
     let summary = picked.map_or_else(OnceCell::new, |p| OnceCell::from(p.note.clone()));
     let mut covered = None;
     let steps = here(gate, cx, &mut log).and_then(|()| {
         let mut steps = gate.steps.iter();
-        steps.try_for_each(|s| step(s, at, cx, &mut log, deadline, &mut listed, &summary))
+        steps.try_for_each(|s| step(s, &at, (&mut log, &mut listed, &summary)))
     });
-    let run = timed::Run {
-        gate,
-        cx,
-        vars: &vars,
-        start,
-        deadline,
-    };
     let sighted = OnceCell::new();
     let out = (&mut log, &mut listed, &summary, &sighted);
-    let result = health::after(steps, &run, out)
+    let result = health::after(steps, &at, out)
         .and_then(|()| stale(gate, &listed, &mut log, projects))
         .and_then(|()| health::coverage(gate, cx, &mut log, (&summary, &mut covered)));
     let took = start.elapsed().into();

@@ -1,3 +1,5 @@
+use gatekeeper_model::stands_alone;
+
 enum Token {
     Starts(&'static str, Option<&'static str>),
     Name(&'static str),
@@ -42,13 +44,7 @@ pub(super) fn walks(code: &str) -> bool {
 }
 
 pub(super) fn has_token(code: &str, needle: &str) -> bool {
-    code.match_indices(needle).any(|(i, _)| {
-        !code[..i].chars().next_back().is_some_and(in_token)
-            && !code[i + needle.len()..]
-                .chars()
-                .next()
-                .is_some_and(in_token)
-    })
+    stands_alone(code, needle, in_token)
 }
 
 pub(super) fn named_dir(code: &str, path: &str) -> Option<String> {
@@ -64,13 +60,10 @@ pub(super) fn named_dir(code: &str, path: &str) -> Option<String> {
 
 pub(super) fn imports(code: &str, deleted: &str) -> bool {
     let mut parts = deleted.rsplit('/');
-    let stem = parts.next().unwrap_or(deleted);
-    let stem = stem.rsplit_once('.').map_or(stem, |(s, _)| s);
-    let Some(name) = (if stem == "index" {
-        parts.next()
-    } else {
-        Some(stem)
-    }) else {
+    let file = parts.next().unwrap_or(deleted);
+    let stem = Some(file.rsplit_once('.').map_or(file, |(s, _)| s));
+    let name = stem.filter(|s| *s != "index").or_else(|| parts.next());
+    let Some(name) = name else {
         return false;
     };
     let tail = format!("/{name}");

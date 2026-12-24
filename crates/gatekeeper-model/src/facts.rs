@@ -29,8 +29,7 @@ impl Facts {
         Ok(Facts {
             names: var("DROVER_PRIVATE_NAMES").and_then(|t| PrivateNames::parse(&t)),
             head: given("GATEKEEPER_HEAD"),
-            head_ref: None,
-            today,
+            ..Facts::on(today)
         })
     }
 

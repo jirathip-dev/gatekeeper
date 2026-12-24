@@ -114,9 +114,8 @@ pub enum Tier {
 impl fmt::Display for Tier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Tier::Integration => f.write_str("integration"),
             Tier::PullRequest(n) => write!(f, "pr-{n}"),
-            Tier::Host => f.write_str("host"),
+            Tier::Integration | Tier::Host => self.serialize(f),
         }
     }
 }

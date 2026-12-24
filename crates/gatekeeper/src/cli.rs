@@ -1,9 +1,11 @@
-use gatekeeper_engine::Error;
 use gatekeeper_engine::cache::{self, Ident, Results};
+use gatekeeper_engine::run::{self, RunCtx};
+use gatekeeper_engine::{Error, config};
 use gatekeeper_model::{
     CacheMode, Config, Event, Facts, Filter, GateId, Host, Off, PackId, Shard, Trigger, When,
 };
 use std::env;
+use std::fmt::Display;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -13,17 +15,17 @@ pub fn say(line: &str) {
     writeln!(std::io::stdout(), "{line}").ok();
 }
 
-pub fn usage_error(e: &impl std::fmt::Display) -> ExitCode {
+pub fn usage_error(e: &impl Display) -> ExitCode {
     writeln!(std::io::stderr(), "gatekeeper: {e}").ok();
     ExitCode::from(2)
 }
 
 pub fn exit(failed: bool) -> ExitCode {
-    if failed {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
+    ExitCode::from(u8::from(failed))
+}
+
+pub(crate) fn say_gate(word: &str, id: &GateId, rest: impl Display) {
+    say(&format!("{:<24} {rest}", format!("{word:<5} {id}")));
 }
 
 /// Parsed `--flag value` pairs and bare `--switch`es; anything else is a usage error.
@@ -103,7 +105,7 @@ impl Args {
     pub fn host(&self, root: &Path) -> Host {
         if self.has("--ci") {
             Host::Ci {
-                warm_cache: gatekeeper_engine::run::out_dir(root).is_dir(),
+                warm_cache: run::out_dir(root).is_dir(),
             }
         } else {
             Host::Lane
@@ -133,15 +135,14 @@ pub fn root() -> Result<PathBuf, Error> {
     env::current_dir().map_err(|e| Error(format!("current directory: {e}")))
 }
 
-fn var(name: &str) -> String {
-    env::var(name).unwrap_or_default()
-}
-
-/// What the process environment says, read once, and the checked-out branch from git.
-pub fn facts(root: &Path) -> Result<Facts, Error> {
-    let mut facts = read_facts()?;
-    facts.head_ref = gatekeeper_engine::run::head_ref(root);
-    Ok(facts)
+/// A lane's run of the repo: its config and tools, what the environment says and the checked-out branch.
+pub fn lane(root: &Path, config: Config) -> Result<RunCtx, Error> {
+    let mut cx = RunCtx::lane(root, &cache());
+    cx.facts = read_facts()?;
+    cx.facts.head_ref = run::head_ref(root);
+    cx.tools = config::tools(&config, root);
+    cx.config = config;
+    Ok(cx)
 }
 
 fn read_facts() -> Result<Facts, Error> {
@@ -150,7 +151,8 @@ fn read_facts() -> Result<Facts, Error> {
 
 /// When the job started: `GATEKEEPER_JOB_START`, epoch seconds, stamped by the job's first step or the wrapper.
 pub fn job_start() -> Option<SystemTime> {
-    let secs = var("GATEKEEPER_JOB_START").trim().parse().ok()?;
+    let secs = env::var("GATEKEEPER_JOB_START").ok()?;
+    let secs = secs.trim().parse().ok()?;
     SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(secs))
 }
 
@@ -194,7 +196,7 @@ pub fn results(
         config: cfg.clone(),
         now,
         salt: (now / 60).to_string(),
-        ident: Ident::current(root, &gatekeeper_engine::config::tools(config, root)),
+        ident: Ident::current(root, &config::tools(config, root)),
         inputs: cache::inputs::read(root)?,
     };
     Ok((mode, Some(results)))

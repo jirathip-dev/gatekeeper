@@ -143,9 +143,7 @@ impl Date {
             days: era * 146_097 + doe - 719_468,
         }
     }
-}
 
-impl Date {
     /// Days since 1970-01-01.
     #[must_use]
     pub fn days(self) -> i64 {

@@ -1,53 +1,42 @@
 use super::any;
-use super::config::{Arch, Policy};
+use super::config::{Arch, Comments, Policy};
 use super::frozen::Change;
+use super::scan::CODE;
 use crate::fs;
-use gatekeeper_model::Glob;
-use std::collections::BTreeMap;
+use crate::text::ext;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub(crate) fn found(root: &Path, a: &Arch, diff: &[Change], files: &[String]) -> Vec<String> {
-    match &a.comments {
-        Some(c) if c.policy == Policy::Off => new_comments(root, diff, &c.except),
-        Some(c) if c.policy == Policy::Strict => files
-            .iter()
-            .filter(|f| commented(f, &c.except))
-            .flat_map(|f| bad_comments(root, f, None))
-            .collect(),
-        _ => vec![],
-    }
+    let Some(Comments { policy, except }) = &a.comments else {
+        return vec![];
+    };
+    let added = diff.iter().filter(|c| c.added);
+    let added: BTreeSet<(&str, usize)> = added.map(|c| (&*c.file, c.line)).collect();
+    let files: BTreeSet<&str> = match policy {
+        Policy::On => return vec![],
+        Policy::Off => added.iter().map(|(f, _)| *f).collect(),
+        Policy::Strict => files.iter().map(String::as_str).collect(),
+    };
+    let judged = |f: &&str| CODE.contains(&ext(f)) && !any(except, f);
+    let bad = files.into_iter().filter(judged).flat_map(|f| {
+        let lines = bad_comments(&fs::text(&root.join(f)), ext(f) == "rs").into_iter();
+        let lines = lines.filter(|n| *policy == Policy::Strict || added.contains(&(f, *n)));
+        lines.map(move |n| (f, n)).collect::<Vec<_>>()
+    });
+    bad.map(|(f, n)| {
+        format!(
+            "{f}:{n}: a comment (only `// SAFETY:` over unsafe, `// TODO(#N)` and one `///` on a pub item): put the why in `drover why`"
+        )
+    })
+    .collect()
 }
 
-fn commented(f: &str, except: &[Glob]) -> bool {
-    [".rs", ".ts", ".tsx"].iter().any(|x| f.ends_with(x)) && !any(except, f)
-}
-
-fn new_comments(root: &Path, diff: &[Change], except: &[Glob]) -> Vec<String> {
-    let mut added = BTreeMap::<&str, Vec<usize>>::new();
-    let new = diff.iter().filter(|c| c.added);
-    for c in new.filter(|c| commented(&c.file, except)) {
-        let at = added.entry(&c.file).or_default();
-        at.push(c.line.saturating_sub(1));
-    }
-    let each = added.into_iter();
-    each.flat_map(|(f, at)| bad_comments(root, f, Some(&at)))
-        .collect()
-}
-
-fn bad_comments(root: &Path, f: &str, only: Option<&[usize]>) -> Vec<String> {
-    let src = fs::text(&root.join(f));
+fn bad_comments(src: &str, rust: bool) -> Vec<usize> {
     let lines: Vec<&str> = src.lines().collect();
-    let com = comment_lines(&lines, fs::has_ext(Path::new(f), "rs"));
-    let at: Vec<usize> = only.map_or_else(|| (0..lines.len()).collect(), <[usize]>::to_vec);
-    at.into_iter()
-        .filter(|&i| com.get(i) == Some(&true) && !allowed(&lines, &com, i))
-        .map(|i| {
-            format!(
-                "{f}:{}: a comment (only `// SAFETY:` over unsafe, `// TODO(#N)` and one `///` on a pub item): put the why in `drover why`",
-                i + 1
-            )
-        })
-        .collect()
+    let com = comment_lines(&lines, rust);
+    let bad = (0..lines.len()).filter(|&i| com.get(i) == Some(&true) && !allowed(&lines, &com, i));
+    bad.map(|i| i + 1).collect()
 }
 
 fn allowed(lines: &[&str], com: &[bool], i: usize) -> bool {

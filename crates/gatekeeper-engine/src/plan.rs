@@ -38,31 +38,27 @@ fn ignored_only(gate: &Gate, cx: &Scoped) -> bool {
 fn decide(gate: &Gate, host: Host, cx: &Scoped, at: (Option<&Affected>, &[String])) -> Decision {
     let (affected, projects) = at;
     let filter = cx.filter;
-    match (gate.when, filter.when) {
-        (When::Nightly, When::Always) => return Decision::Skip(Skip::Nightly),
-        (When::Always, When::Nightly) => return Decision::Skip(Skip::NotNightly),
-        _ => {}
-    }
-    if let Some(day) = gate.weekday
-        && filter.gate.is_none()
-        && filter.today.is_some_and(|t| t.weekday() != day)
-    {
-        return Decision::Skip(Skip::NotItsDay(day));
-    }
-    if ignored_only(gate, cx) && !matches!(affected, Some(Affected::All(_))) {
-        return Decision::Skip(Skip::IgnoredOnly);
-    }
-    if let Trigger::Change(files) = &filter.trigger
-        && !gate.paths.is_empty()
-        && gate.projects.is_empty()
-        && !files.iter().any(|f| gate.reads(&f.path))
-    {
-        return Decision::Skip(Skip::OutOfScope);
-    }
-    if !gate.projects.is_empty() && affected.is_some() && projects.is_empty() {
-        return Decision::Skip(Skip::NoAffectedProject);
-    }
-    ci_only(gate, host).map_or(Decision::Run, Decision::Skip)
+    let everywhere = matches!(affected, Some(Affected::All(_)));
+    let unread = match &filter.trigger {
+        Trigger::Change(files) => {
+            !gate.paths.is_empty() && !files.iter().any(|f| gate.reads(&f.path))
+        }
+        Trigger::Everything(_) => false,
+    };
+    let off_day = gate.weekday.filter(|day| {
+        filter.gate.is_none() && filter.today.is_some_and(|today| today.weekday() != *day)
+    });
+    let nightly = (gate.when == When::Nightly, filter.when == When::Nightly);
+    let none_affected = !gate.projects.is_empty() && affected.is_some() && projects.is_empty();
+    let skip = (nightly == (true, false)).then_some(Skip::Nightly);
+    let skip = skip
+        .or((nightly == (false, true)).then_some(Skip::NotNightly))
+        .or(off_day.map(Skip::NotItsDay))
+        .or((ignored_only(gate, cx) && !everywhere).then_some(Skip::IgnoredOnly))
+        .or((unread && gate.projects.is_empty()).then_some(Skip::OutOfScope))
+        .or(none_affected.then_some(Skip::NoAffectedProject))
+        .or(ci_only(gate, host));
+    skip.map_or(Decision::Run, Decision::Skip)
 }
 
 /// `Skip::CiOnly` when the gate needs a capability only CI has and this is a lane's host.
@@ -92,7 +88,7 @@ fn check_legs(config: &Config, gates: &[Gate]) -> Result<()> {
     }
     gates.iter().try_for_each(|gate| {
         let (id, leg) = (&gate.id, &gate.leg);
-        let unnamed = leg != id.pack.as_str() && !config.legs.contains_key(leg);
+        let unnamed = *leg != id.pack.to_string() && !config.legs.contains_key(leg);
         refuse(unnamed.then_some(leg), |leg| {
             format!("{id}: leg `{leg}` has no [legs.{leg}] in the config")
         })?;

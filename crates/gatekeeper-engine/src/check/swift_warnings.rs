@@ -20,12 +20,11 @@ fn errors(what: &str, out: &Output) -> Vec<String> {
     }
     let text = runner::said(out);
     let lines = text.lines().filter(|l| l.contains("error:"));
-    let lines: Vec<String> = lines.map(|l| format!("{what}: {}", l.trim())).collect();
+    let mut lines: Vec<String> = lines.map(|l| format!("{what}: {}", l.trim())).collect();
     if lines.is_empty() {
-        vec![format!("{what}: exited {}", out.status)]
-    } else {
-        lines
+        lines.push(format!("{what}: exited {}", out.status));
     }
+    lines
 }
 
 /// Each `[swift]` package holds the strict flag and builds with its tests under it; each Xcode project builds with warnings as errors.

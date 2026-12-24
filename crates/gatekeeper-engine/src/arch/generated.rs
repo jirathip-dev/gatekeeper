@@ -39,13 +39,11 @@ pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
         .iter()
         .cloned()
         .partition(|g| g.to_string().contains('*'));
-    let mut before = BTreeMap::<String, Option<Vec<u8>>>::new();
-    for p in files.iter().map(ToString::to_string) {
-        before.insert(p.clone(), fs::read(root.join(&p)).ok());
-    }
-    for p in matched(root, &globs) {
-        let at = root.join(&p);
-        before.insert(p, fs::read(&at).ok());
+    let read = |p: &str| fs::read(root.join(p)).ok();
+    let found = matched(root, &globs);
+    let all = files.iter().map(ToString::to_string).chain(found.clone());
+    let before: BTreeMap<_, _> = all.map(|p| (p.clone(), read(&p))).collect();
+    for at in found.iter().map(|p| root.join(p)) {
         fs::remove_file(&at).map_err(|e| Error::at(&at, e))?;
     }
     let ran = runner::sh(cmd, root);
@@ -54,7 +52,7 @@ pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
     let mut bad = vec![];
     for p in paths {
         let (at, was) = (root.join(&p), before.get(&p).cloned().flatten());
-        if fs::read(&at).ok() == was {
+        if read(&p) == was {
             continue;
         }
         bad.push(format!(

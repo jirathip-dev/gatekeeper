@@ -32,13 +32,11 @@ pub enum CheckState {
 }
 
 fn parse(line: usize, l: &str) -> Option<LessonCheck> {
-    let (state, rest) = (l
-        .split_once("shadow since ")
-        .map(|x| (CheckState::Shadow, x.1)))
-    .or_else(|| {
-        l.split_once("active since ")
-            .map(|x| (CheckState::Active, x.1))
-    })?;
+    let since = |word| l.split_once(word).map(|x| x.1);
+    let (state, rest) = match since("shadow since ") {
+        Some(rest) => (CheckState::Shadow, rest),
+        None => (CheckState::Active, since("active since ")?),
+    };
     let name = l.split_once("enforced by: ")?.1;
     let name = name.split([' ', '`', ',', ')']).next()?;
     let cmd = l.split('`').nth(1).filter(|c| !c.is_empty())?;

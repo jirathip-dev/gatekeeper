@@ -159,6 +159,13 @@ pub(crate) fn failed(name: &str, out: &Output) -> Error {
     Error(format!("{name} exited {}: {}", out.status, stderr(out)))
 }
 
+pub(crate) fn found(name: &str, out: &Output, findings: Vec<String>) -> Result<Vec<String>> {
+    if findings.is_empty() && !out.status.success() {
+        return Err(failed(name, out));
+    }
+    Ok(findings)
+}
+
 pub(crate) fn report(name: &str, out: &Output) -> Result<serde_json::Value> {
     serde_json::from_slice(&out.stdout)
         .map_err(|e| Error(format!("{name} printed no report ({e}): {}", stderr(out))))

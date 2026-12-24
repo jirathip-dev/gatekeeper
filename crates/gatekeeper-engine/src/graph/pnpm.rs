@@ -1,4 +1,4 @@
-use super::{Named, members};
+use super::{Named, projects};
 use crate::{Error, Result, fs};
 use gatekeeper_model::Glob;
 use serde_json::Value;
@@ -40,12 +40,13 @@ pub(super) fn read(root: &Path) -> Result<Vec<Named>> {
         let glob = Glob::try_from(pattern.trim_start_matches("./").to_owned());
         list.push(glob.map_err(|e| Error::at(&path, e))?);
     }
-    let dirs = members(root, &include, &except, "package.json");
-    dirs.iter()
-        .map(|dir| {
-            let json: Value = fs::json(&root.join(dir).join("package.json"))?;
+    projects(
+        (root, "package.json"),
+        (&include, &except, false),
+        |dir, path| {
+            let json: Value = fs::json(path)?;
             let name = json.get("name").and_then(Value::as_str).unwrap_or(dir);
             Ok(Named::of(name, dir, &json, &KINDS))
-        })
-        .collect()
+        },
+    )
 }

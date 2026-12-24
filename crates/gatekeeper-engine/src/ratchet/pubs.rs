@@ -1,5 +1,6 @@
-use crate::health::count::starts_tail;
+use crate::text::{in_word, numbered, starts_tail, within};
 use gatekeeper_model::Glob;
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 /// A workspace member: its folder from the workspace root, and whether its `pub` items are a published product.
@@ -45,13 +46,10 @@ struct Seen {
     test: u32,
 }
 
-type Mentions = BTreeMap<String, BTreeMap<Target, Seen>>;
-
-fn within<'a>(dir: &str, path: &'a str) -> Option<&'a str> {
-    if dir == "." {
-        return Some(path);
-    }
-    path.strip_prefix(dir)?.strip_prefix('/')
+#[derive(Default)]
+struct Scan {
+    items: Vec<Item>,
+    mentions: BTreeMap<String, BTreeMap<Target, Seen>>,
 }
 
 fn part(rel: &str, has_lib: bool) -> Option<String> {
@@ -85,16 +83,12 @@ fn code(line: &str) -> &str {
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
-    let ident = |c: char| c.is_alphanumeric() || c == '_';
-    let first = |w: &&str| {
-        w.chars()
-            .next()
-            .is_some_and(|c| c.is_alphabetic() || c == '_')
-    };
-    text.split(move |c: char| !ident(c)).filter(first)
+    let first = |c: char| c.is_alphabetic() || c == '_';
+    let words = text.split(|c| !in_word(c));
+    words.filter(move |w| w.starts_with(first))
 }
 
-fn item(line: &str) -> Option<(&'static str, Kind, String)> {
+fn item(line: &str) -> Option<(&'static str, Kind, &str)> {
     let tokens: Vec<&str> = line.strip_prefix("pub ")?.split_whitespace().collect();
     let before_fn = |i: usize| {
         let next = tokens.get(i + 1).copied();
@@ -108,18 +102,49 @@ fn item(line: &str) -> Option<(&'static str, Kind, String)> {
     let at = tokens.iter().enumerate().find(|it| !modifier(it))?.0;
     let &(word, kind) = KINDS.iter().find(|(k, _)| tokens.get(at) == Some(k))?;
     let mut rest = tokens.iter().skip(at + 1).filter(|t| **t != "mut");
-    let name = words(rest.next()?).next()?;
-    Some((word, kind, name.to_owned()))
+    Some((word, kind, words(rest.next()?).next()?))
 }
 
-fn count(mentions: &mut Mentions, target: &Target, text: &str, skip: Option<&str>, in_test: bool) {
-    let mut skip = skip;
-    for w in words(text) {
-        if skip == Some(w) {
-            skip = None;
-            continue;
+impl Scan {
+    fn read(&mut self, path: &str, text: &str, target: &Target, exempt: bool) {
+        let mut in_test = target.part.starts_with("tests/") || target.part.starts_with("benches/");
+        let mut exported = false;
+        for raw in text.lines() {
+            in_test = in_test || starts_tail(raw);
+            let line = code(raw).trim();
+            let found = item(line).filter(|_| !in_test && !exempt && !exported);
+            exported = match line {
+                "" => exported,
+                l if l.starts_with("#[") => {
+                    exported || l.contains("no_mangle") || l.contains("export_name")
+                }
+                _ => false,
+            };
+            if line.starts_with("pub use ") {
+                continue;
+            }
+            let named = if line.starts_with("impl ") || line.starts_with("impl<") {
+                line.split_once(" for ").map_or("", |(head, _)| head)
+            } else {
+                line
+            };
+            let own = found.and_then(|(_, _, name)| words(named).position(|w| w == name));
+            let others = words(named).enumerate().filter(|(i, _)| Some(*i) != own);
+            for (_, w) in others {
+                self.count(w, target, in_test);
+            }
+            self.items.extend(found.map(|(word, kind, name)| Item {
+                path: path.to_owned(),
+                kind,
+                word,
+                name: name.to_owned(),
+                target: target.clone(),
+            }));
         }
-        let seen = mentions.entry(w.to_owned()).or_default();
+    }
+
+    fn count(&mut self, word: &str, target: &Target, in_test: bool) {
+        let seen = self.mentions.entry(word.to_owned()).or_default();
         let seen = seen.entry(target.clone()).or_default();
         if in_test {
             seen.test += 1;
@@ -127,66 +152,18 @@ fn count(mentions: &mut Mentions, target: &Target, text: &str, skip: Option<&str
             seen.src += 1;
         }
     }
-}
 
-fn read(
-    path: &str,
-    text: &str,
-    (target, exempt): (&Target, bool),
-    out: (&mut Vec<Item>, &mut Mentions),
-) {
-    let (items, mentions) = out;
-    let mut in_test = target.part.starts_with("tests/") || target.part.starts_with("benches/");
-    let mut exported = false;
-    for raw in text.lines() {
-        in_test = in_test || starts_tail(raw);
-        let line = code(raw).trim();
-        let found = item(line).filter(|_| !in_test && !exempt && !exported);
-        exported = match line {
-            "" => exported,
-            l if l.starts_with("#[") => {
-                exported || l.contains("no_mangle") || l.contains("export_name")
-            }
-            _ => false,
-        };
-        if line.starts_with("pub use ") {
-            continue;
+    fn verdict(&self, item: &Item) -> Option<&'static str> {
+        let all = || self.mentions.get(&item.name).into_iter().flatten();
+        let src: u32 = all().map(|(_, s)| s.src).sum();
+        let test: u32 = all().map(|(_, s)| s.test).sum();
+        let other = all().any(|(t, _)| *t != item.target);
+        match item.kind {
+            _ if src == 0 && test > 0 => Some("only tests name it"),
+            Kind::Type if src == 0 => Some("nothing names it"),
+            Kind::Value if !other => Some("no other crate names it"),
+            _ => None,
         }
-        let head = (line.starts_with("impl ") || line.starts_with("impl<"))
-            .then(|| line.split_once(" for ").map_or(0, |(t, _)| t.len()));
-        let line = head.map_or(line, |n| line.get(..n).unwrap_or_default());
-        count(
-            mentions,
-            target,
-            line,
-            found.as_ref().map(|f| f.2.as_str()),
-            in_test,
-        );
-        if let Some((word, kind, name)) = found {
-            let path = path.to_owned();
-            let target = target.clone();
-            items.push(Item {
-                path,
-                kind,
-                word,
-                name,
-                target,
-            });
-        }
-    }
-}
-
-fn verdict(item: &Item, mentions: &Mentions) -> Option<&'static str> {
-    let by = mentions.get(&item.name);
-    let all = || by.into_iter().flatten();
-    let src: u32 = all().map(|(_, s)| s.src).sum();
-    let test: u32 = all().map(|(_, s)| s.test).sum();
-    let other = all().any(|(t, s)| *t != item.target && s.src + s.test > 0);
-    match item.kind {
-        _ if src == 0 && test > 0 => Some("only tests name it"),
-        Kind::Type if src == 0 => Some("nothing names it"),
-        Kind::Value if !other => Some("no other crate names it"),
-        _ => None,
     }
 }
 
@@ -200,34 +177,22 @@ pub fn scan(members: &[Member], files: &[(String, String)], exported: &[Glob]) -
                 .any(|(p, _)| within(&m.dir, p) == Some("src/lib.rs"))
         })
         .collect();
-    let mut by_depth: Vec<_> = members.iter().enumerate().collect();
-    by_depth.sort_by_key(|(_, m)| std::cmp::Reverse(m.dir.len()));
-    let (mut items, mut mentions) = (Vec::new(), Mentions::new());
+    let mut scan = Scan::default();
     for (path, text) in files {
-        let Some((i, m, rel)) =
-            (by_depth.iter()).find_map(|&(i, m)| Some((i, m, within(&m.dir, path)?)))
-        else {
+        let homes = members.iter().zip(&has_lib).enumerate();
+        let homes = homes.filter_map(|(i, (m, lib))| Some((i, m, *lib, within(&m.dir, path)?)));
+        let home = homes.min_by_key(|(_, m, _, _)| Reverse(m.dir.len()));
+        let Some((member, m, has_lib, rel)) = home else {
             continue;
         };
-        let Some(part) = part(rel, has_lib.get(i).copied().unwrap_or_default()) else {
+        let Some(part) = part(rel, has_lib) else {
             continue;
         };
         let exempt = m.published || exported.iter().any(|g| g.matches(path));
-        let target = Target { member: i, part };
-        read(path, text, (&target, exempt), (&mut items, &mut mentions));
+        scan.read(path, text, &Target { member, part }, exempt);
     }
-    let mut met: BTreeMap<String, u32> = BTreeMap::new();
-    let lines = items.iter().filter_map(|it| {
-        let why = verdict(it, &mentions)?;
+    numbered(scan.items.iter().filter_map(|it| {
+        let why = scan.verdict(it)?;
         Some(format!("{}: pub {} {}: {why}", it.path, it.word, it.name))
-    });
-    let lines: Vec<String> = lines.collect();
-    lines
-        .into_iter()
-        .map(|l| {
-            let n = met.entry(l.clone()).or_default();
-            *n += 1;
-            if *n > 1 { format!("{l} #{n}") } else { l }
-        })
-        .collect()
+    }))
 }

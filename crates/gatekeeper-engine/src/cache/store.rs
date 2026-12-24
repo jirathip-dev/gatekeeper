@@ -1,25 +1,12 @@
 use crate::{Result, fs};
-use gatekeeper_model::{GateReport, Key, KeyParts, Millis, Outcome, Proof, Record, Tier};
+use gatekeeper_model::{GateReport, Key, Outcome, Record, Tier};
 use std::path::{Path, PathBuf};
 
 pub(crate) struct Ran(Record);
 
 impl Ran {
-    pub(crate) fn of(
-        report: &GateReport,
-        took: Millis,
-        key: Key,
-        parts: KeyParts,
-        proof: Proof,
-    ) -> Option<Ran> {
-        matches!(report.outcome, Outcome::Passed { .. }).then(|| {
-            Ran(Record {
-                key,
-                parts,
-                proof,
-                took,
-            })
-        })
+    pub(crate) fn of(report: &GateReport, record: Record) -> Option<Ran> {
+        matches!(report.outcome, Outcome::Passed { .. }).then_some(Ran(record))
     }
 }
 

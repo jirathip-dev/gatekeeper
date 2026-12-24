@@ -1,13 +1,7 @@
 use super::Results;
-use gatekeeper_model::{Key, KeyParts, Record, Refusal, Tier};
+use crate::Result;
+use gatekeeper_model::{Hit, Key, KeyParts, ProjectCache, Record, Refusal, Tier};
 use sha2::{Digest, Sha256};
-
-pub(crate) enum Lookup {
-    Miss,
-    Refused(Tier, Refusal),
-    Hit(Record),
-    Recheck(Tier, Record),
-}
 
 fn judge(
     tier: Tier,
@@ -34,27 +28,26 @@ fn sampled(key: &Key, res: &Results) -> bool {
     u32::from_be_bytes(word) % res.config.recheck == 0
 }
 
-pub(crate) fn lookup(
+pub(super) fn lookup(
     key: &Key,
     parts: &KeyParts,
-    found: Vec<(Tier, Option<Record>)>,
+    found: impl Iterator<Item = (Tier, Result<Record>)>,
     res: &Results,
-) -> Lookup {
+) -> (Option<Tier>, ProjectCache) {
     let mut refused = None;
     for (tier, record) in found {
-        let why = record.as_ref().map_or(Some(Refusal::Unreadable), |r| {
-            judge(tier, key, parts, r, res)
-        });
-        match (why, record) {
-            (Some(why), _) => {
-                refused.get_or_insert((tier, why));
+        let record = record.map_err(|_| Refusal::Unreadable);
+        match record.and_then(|r| judge(tier, key, parts, &r, res).map_or(Ok(r), Err)) {
+            Ok(r) if sampled(key, res) => return (Some(tier), ProjectCache::Rechecked(r.proof)),
+            Ok(Record { proof, took, .. }) => {
+                return (Some(tier), ProjectCache::Cached(Hit { proof, took }));
             }
-            (None, Some(record)) if sampled(key, res) => return Lookup::Recheck(tier, record),
-            (None, Some(record)) => return Lookup::Hit(record),
-            (None, None) => {}
+            Err(why) => _ = refused.get_or_insert((tier, why)),
         }
     }
-    refused.map_or(Lookup::Miss, |(tier, why)| Lookup::Refused(tier, why))
+    refused.map_or((None, ProjectCache::Ran), |(tier, why)| {
+        (Some(tier), ProjectCache::Refused(why))
+    })
 }
 
 #[cfg(kani)]

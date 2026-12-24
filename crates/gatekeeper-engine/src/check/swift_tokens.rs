@@ -51,34 +51,22 @@ const CALLS: [&str; 7] = [
     "seconds",
 ];
 
-fn is_word(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
 }
 
 fn ident(s: &str) -> &str {
-    let end = s.bytes().position(|b| !is_word(b)).unwrap_or(s.len());
-    s.get(..end).unwrap_or_default()
+    s.split(|c| !is_word(c)).next().unwrap_or_default()
 }
 
 fn number(s: &str) -> Option<&str> {
-    let b = s.as_bytes();
-    let digits = |from: usize| {
-        b.iter()
-            .skip(from)
-            .take_while(|c| c.is_ascii_digit())
-            .count()
-    };
-    let mut end = usize::from(b.first() == Some(&b'-'));
-    let whole = digits(end);
-    if whole == 0 {
-        return None;
-    }
-    end += whole;
-    let fraction = digits(end + 1);
-    if b.get(end) == Some(&b'.') && fraction > 0 {
-        end += 1 + fraction;
-    }
-    (!b.get(end).copied().is_some_and(is_word)).then(|| s.get(..end))?
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let sign = usize::from(s.starts_with('-'));
+    let whole = Some(digits(s.get(sign..)?)).filter(|n| *n > 0)?;
+    let fraction = s.get(sign + whole..)?.strip_prefix('.').map(digits);
+    let fraction = fraction.filter(|n| *n > 0).map_or(0, |n| n + 1);
+    let (n, rest) = s.split_at_checked(sign + whole + fraction)?;
+    (!rest.starts_with(is_word)).then_some(n)
 }
 
 fn call(rest: &str) -> Option<(usize, &str)> {
@@ -91,54 +79,49 @@ fn call(rest: &str) -> Option<(usize, &str)> {
     Some((rest.len() - tail.len() + n.len(), n))
 }
 
-fn at(src: &str, i: usize, prev: Option<u8>) -> Option<(String, String)> {
-    let rest = src.get(i..)?;
+fn at(rest: &str, prev: Option<char>) -> Option<(String, String)> {
+    let colour = |what: String| Some((what.clone(), what));
     if rest.starts_with("#colorLiteral") {
-        return Some(("#colorLiteral".into(), "#colorLiteral".into()));
+        return colour("#colorLiteral".into());
     }
     if let Some(after) = rest.strip_prefix('.') {
         let name = ident(after);
         let tail = after.get(name.len()..)?;
-        let bare = !prev.is_some_and(|p| is_word(p) || p == b')' || p == b']');
+        let bare = !prev.is_some_and(|p| is_word(p) || p == ')' || p == ']');
         if bare && COLOURS.contains(&name) {
-            let what = format!(".{name}");
-            return Some((what.clone(), what));
+            return colour(format!(".{name}"));
         }
-        if name == "hex" && tail.starts_with('(') {
-            let what = format!(".hex({}", ident(tail.get(1..)?));
-            return Some((what.clone(), what));
+        if let Some(args) = tail.strip_prefix('(').filter(|_| name == "hex") {
+            return colour(format!(".hex({}", ident(args)));
         }
         let (len, n) = call(tail).filter(|_| CALLS.contains(&name))?;
         let what = rest.get(..1 + name.len() + len)?.split_whitespace();
         return Some((what.collect::<Vec<_>>().join(" "), n.into()));
     }
-    if prev.is_some_and(is_word) || !rest.bytes().next().is_some_and(is_word) {
+    if prev.is_some_and(is_word) || !rest.starts_with(is_word) {
         return None;
     }
     let name = ident(rest);
     let tail = rest.get(name.len()..)?;
     if name == "Color" {
-        let init = tail.strip_prefix('(').and_then(|a| {
-            let found = COLOUR_INITS.iter().find(|k| a.starts_with(*k));
-            found.map(|k| format!("Color({k}"))
-        });
+        let init = tail.strip_prefix('(');
+        let init = init.and_then(|a| COLOUR_INITS.iter().find(|k| a.starts_with(**k)));
         let member = tail.strip_prefix('.').map(ident);
-        let member = member
-            .filter(|m| COLOURS.contains(m))
-            .map(|m| format!("Color.{m}"));
-        return init.or(member).map(|w| (w.clone(), w));
+        let member = member.filter(|m| COLOURS.contains(m));
+        let init = init.map(|k| format!("Color({k}"));
+        return init
+            .or(member.map(|m| format!("Color.{m}")))
+            .and_then(colour);
     }
     let n = tail.strip_prefix(':').map(str::trim_start).and_then(number);
     n.filter(|_| LABELS.contains(&name))
         .map(|n| (format!("{name}: {n}"), n.to_owned()))
 }
 
-fn raws(src: &str) -> Vec<(String, String)> {
-    let bytes = src.as_bytes();
-    let prev = |i: usize| i.checked_sub(1).and_then(|p| bytes.get(p)).copied();
-    (0..bytes.len())
-        .filter_map(|i| at(src, i, prev(i)))
-        .collect()
+fn raws(src: &str) -> impl Iterator<Item = (String, String)> {
+    let mut prev = None;
+    src.char_indices()
+        .filter_map(move |(i, c)| at(src.get(i..)?, prev.replace(c)))
 }
 
 fn allowed(root: &Path) -> Result<(BTreeSet<String>, BTreeSet<String>)> {

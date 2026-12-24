@@ -1,4 +1,4 @@
-use super::test_runner::{code, commands, find_command, run_lines};
+use super::test_runner::{code, commands, find_command, program, run_lines};
 use crate::packs::local_gates;
 use crate::run::CheckCx as Cx;
 use crate::{Result, fs};
@@ -61,23 +61,19 @@ fn broad_browser_paths(gate: &Gate) -> bool {
         || gate.paths.iter().any(|g| broad(g.to_string()))
 }
 
-fn findings(cx: &Cx, gate: &Gate, lines: &[String], budget: u32) -> Vec<(SpeedRule, String)> {
-    let any = |hit: &dyn Fn(&str, &[&str]) -> bool| {
-        let mut lines = lines.iter();
-        lines.any(|l| commands(l).any(|w| hit(l, &w)))
-    };
-    let tests = any(&|_, w| w.iter().any(|w| TEST_RUNNERS.iter().any(|t| w.contains(t))));
+fn findings(cx: &Cx, gate: &Gate, text: &str, budget: u32) -> Vec<(SpeedRule, String)> {
+    let any = |hit: &dyn Fn(&[&str]) -> bool| commands(text).any(|w| hit(&w));
+    let tests = any(&|w| w.iter().any(|w| TEST_RUNNERS.iter().any(|t| w.contains(t))));
     let mut globs = gate.paths.iter().map(ToString::to_string);
     let docs = globs.any(|g| g.starts_with("docs/") || g.contains("/docs/"));
-    let toolchain = any(&|l, w| {
-        l.contains("RUSTUP_TOOLCHAIN=") || pair(w, |c, t| c.contains("cargo") && t.starts_with('+'))
-    });
-    let covered = gate.coverage.is_some()
-        || find_command(cx.root, lines.iter().map(String::as_str), coverage).is_some();
+    let toolchain = text.contains("RUSTUP_TOOLCHAIN=")
+        || any(&|w| pair(w, |c, t| c.contains("cargo") && t.starts_with('+')));
+    let covered =
+        gate.coverage.is_some() || find_command(cx.root, text.lines(), coverage).is_some();
     let rules = [
         (
             SpeedRule::Release,
-            any(&|_, w| release(w)),
+            any(&release),
             "a cargo release build on the PR head: move perf, soak and release builds to when = \"nightly\"".into(),
         ),
         (
@@ -106,14 +102,9 @@ fn findings(cx: &Cx, gate: &Gate, lines: &[String], budget: u32) -> Vec<(SpeedRu
 }
 
 fn is_gatekeeper_cmd(words: &[&str]) -> bool {
-    let mut rest = words.iter().skip_while(|w| w.contains('='));
-    let first = rest.next().copied().unwrap_or_default();
-    let cmd = match first {
-        "bash" | "sh" | "zsh" | "exec" => rest.next().copied().unwrap_or_default(),
-        w => w,
-    };
+    let cmd = program(words, &["bash", "sh", "zsh", "exec"]).unwrap_or_default();
     let cmd = cmd.trim_matches(['"', '\'']);
-    cmd == "gatekeeper" || cmd.ends_with("/gatekeeper") || cmd.ends_with(".gatekeeper/run")
+    base(cmd) == "gatekeeper" || cmd.ends_with(".gatekeeper/run")
 }
 
 fn base(word: &str) -> &str {
@@ -122,10 +113,8 @@ fn base(word: &str) -> &str {
 }
 
 fn pipeline_cmd_hit(words: &[&str]) -> Option<String> {
-    let mut pairs = words.windows(2).filter_map(|w| match w {
-        [a, b] => Some((base(a), *b)),
-        _ => None,
-    });
+    let next = words.iter().skip(1);
+    let mut pairs = words.iter().map(|w| base(w)).zip(next.copied());
     let known = pairs.find(|p| {
         matches!(
             p,
@@ -188,7 +177,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         format!(
             ".gatekeeper/config.toml: [core.pr_speed] allow {} {} has no why: write the reason the gate keeps it",
             a.gate,
-            a.rule.name()
+            a.rule
         )
     });
     let mut out: Vec<String> = bare.collect();
@@ -200,8 +189,9 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         let name = gate.id.name();
         let file = format!(".gatekeeper/gates/{name}.toml");
         let lines = run_lines(&gate);
+        let text = lines.join("\n");
         let budget = cx.config.budgets.get(&gate.id).unwrap_or(&gate.budget).0;
-        let found = findings(cx, &gate, &lines, budget).into_iter();
+        let found = findings(cx, &gate, &text, budget).into_iter();
         let found = found.filter(|(rule, _)| !exempt(cx, name, *rule));
         out.extend(found.map(|(_, text)| format!("{file}: {text}")));
         let bare = |l: &String| {
@@ -211,7 +201,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         if lines.iter().any(bare) && !exempt(cx, name, SpeedRule::NpmCi) {
             npm.push(file.clone());
         }
-        let mut words = lines.iter().flat_map(|l| commands(l)).flatten();
+        let mut words = commands(&text).flatten();
         let browser = words.any(|w| BROWSER_MARKERS.iter().any(|m| w.contains(m)));
         if browser && !exempt(cx, name, SpeedRule::BrowserScope) {
             if broad_browser_paths(&gate) {

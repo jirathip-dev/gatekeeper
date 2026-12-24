@@ -19,7 +19,7 @@ pub(super) fn expand(args: &[String], cx: &RunCtx) -> Vec<String> {
 }
 
 fn pack_dir(pack: PackId, dir: &str, out: &Path) -> Result<PathBuf> {
-    let to = out.join("pack").join(pack.as_str()).join(dir);
+    let to = out.join("pack").join(pack.to_string()).join(dir);
     packs::materialize(&format!("{pack}/{dir}/"), &to)?;
     Ok(to)
 }

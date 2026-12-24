@@ -7,12 +7,12 @@ pub use rules::select;
 pub use split::split;
 
 use crate::fetch::sha256_hex;
-use crate::run::{RunCtx, Vars};
+use crate::run::{RunCtx, Vars, killed_after};
 use crate::runner::{self, Ended};
 use crate::{Error, Result, fs};
 use gatekeeper_model::{
     Evidence, Failure, Files, Full, GateId, GateReport, Graph, Millis, Outcome, Plan, Planned,
-    Select, Selected, Selection, Shard, Skip, TestFile, Timings, Trigger, TsPack, Why, Widened,
+    Select, Selected, Selection, Shard, Skip, TestFile, Timings, Trigger, TsPack, Why,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,12 +76,7 @@ fn line(selection: &Selection, universe: usize, took: Duration) -> String {
     let why = match selection {
         Selection::Full(Full::File(path)) => format!("`{path}` changed (full)"),
         Selection::Full(Full::Empty) => "no rule selected a test".into(),
-        Selection::Full(Full::NotAChange(widened)) => match widened {
-            Widened::Forced => "--all or scope full".into(),
-            Widened::NotAPullRequest => "not a change".into(),
-            Widened::NoBase => "no base to diff".into(),
-            Widened::OutsideEveryProject(path) => format!("`{path}` is outside every project"),
-        },
+        Selection::Full(Full::NotAChange(widened)) => widened.to_string(),
         Selection::Files(files) => {
             let by: Vec<String> = by(files).map(|(name, n)| format!("{name} {n}")).collect();
             let secs = crate::ci::secs(Millis::from(took));
@@ -108,15 +103,9 @@ fn count(n: usize) -> u32 {
 }
 
 fn recorded(cx: &RunCtx, gate: &GateId) -> Result<Timings> {
-    let Some(dir) = &cx.timings else {
-        return Ok(Timings::default());
-    };
-    let path = dir.join(format!("{}.json", gate.file_stem()));
-    if path.is_file() {
-        fs::json(&path)
-    } else {
-        Ok(Timings::default())
-    }
+    let path = |dir: &PathBuf| dir.join(format!("{}.json", gate.file_stem()));
+    let path = cx.timings.as_ref().map(path).filter(|p| p.is_file());
+    path.map_or_else(|| Ok(Timings::default()), |p| fs::json(&p))
 }
 
 fn gather(
@@ -156,7 +145,7 @@ fn chosen(
     (log, start): (&mut File, Instant),
 ) -> Result<Picked> {
     let gate = &planned.gate;
-    let deadline = start + Duration::from_secs(u64::from(gate.budget.0).max(1) * 5);
+    let deadline = start + killed_after(gate);
     let (universe, selection) = gather(
         (select, cx.config.ts.as_ref()),
         (&plan.trigger, &plan.workspace.graph),

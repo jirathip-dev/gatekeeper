@@ -1,3 +1,4 @@
+use crate::text::in_word;
 use std::iter::Peekable;
 use std::str::Chars;
 
@@ -28,31 +29,28 @@ pub(crate) struct Pattern {
 
 impl Pattern {
     pub(crate) fn new(src: &str, ci: bool) -> Parsed<Self> {
-        let src = if ci {
-            src.to_lowercase()
-        } else {
-            src.to_owned()
-        };
+        let src = fold(src, ci);
         let top = [Node::Group(alts(&mut src.chars().peekable(), false)?)];
         let needles = needles(&top);
         Ok(Self { top, needles, ci })
     }
 
     pub(crate) fn hits(&self, line: &str) -> bool {
-        let line = if self.ci {
-            line.to_lowercase()
-        } else {
-            line.to_owned()
-        };
-        if self
-            .needles
-            .as_ref()
-            .is_some_and(|n| !n.iter().any(|n| line.contains(n.as_str())))
-        {
+        let line = fold(line, self.ci);
+        let needles = self.needles.as_ref();
+        if needles.is_some_and(|all| !all.iter().any(|n| line.contains(n.as_str()))) {
             return false;
         }
         let s: Vec<char> = line.chars().collect();
         (0..=s.len()).any(|p| go(&self.top, None, &s, p))
+    }
+}
+
+fn fold(text: &str, ci: bool) -> String {
+    if ci {
+        text.to_lowercase()
+    } else {
+        text.to_owned()
     }
 }
 
@@ -76,7 +74,7 @@ fn go(seq: &[Node], k: Option<&Cont>, line: &[char], at: usize) -> bool {
 
 fn step(n: &Node, s: &[char], p: usize) -> Option<usize> {
     let at = s.get(p).copied();
-    let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
+    let word = |c: Option<&char>| c.is_some_and(|c| in_word(*c));
     let ok = match n {
         Node::Char(c) => at == Some(*c),
         Node::Any => at.is_some(),
@@ -95,21 +93,17 @@ fn step(n: &Node, s: &[char], p: usize) -> Option<usize> {
 }
 
 fn needles(seq: &[Node]) -> Option<Vec<String>> {
-    let lit = |n: &Node| {
-        if let Node::Char(c) = n {
-            Some(*c)
-        } else {
-            None
-        }
+    let lit = |n: &Node| match n {
+        Node::Char(c) => Some(*c),
+        _ => None,
     };
     match seq.first()? {
         Node::Word | Node::Start => needles(seq.get(1..)?),
         Node::Char(_) => Some(vec![seq.iter().map_while(lit).collect()]),
-        Node::Group(alts) => alts
-            .iter()
-            .map(|a| needles(a))
-            .collect::<Option<Vec<_>>>()
-            .map(|v| v.concat()),
+        Node::Group(alts) => {
+            let each: Option<Vec<_>> = alts.iter().map(|a| needles(a)).collect();
+            Some(each?.concat())
+        }
         _ => None,
     }
 }
@@ -140,26 +134,21 @@ fn repeat(c: char, seq: &mut Vec<Node>) -> Parsed<Node> {
 }
 
 fn alts(cs: &mut Peekable<Chars>, inner: bool) -> Parsed<Vec<Vec<Node>>> {
-    let (mut all, mut seq) = (vec![], vec![]);
-    loop {
-        let Some(c) = cs.next() else {
-            all.push(seq);
-            return if inner {
-                Err("an unclosed `(`".into())
-            } else {
-                Ok(all)
-            };
-        };
+    let mut all = vec![sequence(cs)?];
+    while cs.next_if_eq(&'|').is_some() {
+        all.push(sequence(cs)?);
+    }
+    match cs.next() {
+        None if inner => Err("an unclosed `(`".into()),
+        Some(_) if !inner => Err("a `)` with no `(`".into()),
+        _ => Ok(all),
+    }
+}
+
+fn sequence(cs: &mut Peekable<Chars>) -> Parsed<Vec<Node>> {
+    let mut seq = vec![];
+    while let Some(c) = cs.next_if(|c| !matches!(c, '|' | ')')) {
         let node = match c {
-            '|' => {
-                all.push(std::mem::take(&mut seq));
-                continue;
-            }
-            ')' if inner => {
-                all.push(seq);
-                return Ok(all);
-            }
-            ')' => return Err("a `)` with no `(`".into()),
             '(' => {
                 if cs.next_if_eq(&'?').is_some() && cs.next() != Some(':') {
                     return Err("only `(?:` groups are supported".into());
@@ -177,58 +166,41 @@ fn alts(cs: &mut Peekable<Chars>, inner: bool) -> Parsed<Vec<Vec<Node>>> {
         };
         seq.push(node);
     }
-}
-
-fn ranges(c: char) -> Option<Vec<(char, char)>> {
-    match c {
-        'd' => Some(vec![('0', '9')]),
-        'w' => Some(vec![('a', 'z'), ('A', 'Z'), ('0', '9'), ('_', '_')]),
-        's' => Some(vec![(' ', ' '), ('\t', '\r')]),
-        _ => None,
-    }
-}
-
-fn literal(c: Option<char>) -> Parsed<char> {
-    match c {
-        Some('n') => Ok('\n'),
-        Some('t') => Ok('\t'),
-        Some(c) if c.is_ascii_punctuation() => Ok(c),
-        Some(c) => Err(format!("`\\{c}` is not supported")),
-        None => Err("a trailing `\\`".into()),
-    }
+    Ok(seq)
 }
 
 fn escape(c: Option<char>) -> Parsed<Node> {
+    let set = |r: &[(char, char)]| Ok(Node::Class(r.to_vec(), false));
     match c {
         Some('b') => Ok(Node::Word),
-        Some(r) => match ranges(r) {
-            Some(r) => Ok(Node::Class(r, false)),
-            None => literal(Some(r)).map(Node::Char),
-        },
-        None => literal(None).map(Node::Char),
+        Some('d') => set(&[('0', '9')]),
+        Some('w') => set(&[('a', 'z'), ('A', 'Z'), ('0', '9'), ('_', '_')]),
+        Some('s') => set(&[(' ', ' '), ('\t', '\r')]),
+        Some('n') => Ok(Node::Char('\n')),
+        Some('t') => Ok(Node::Char('\t')),
+        Some(c) if c.is_ascii_punctuation() => Ok(Node::Char(c)),
+        Some(c) => Err(format!("`\\{c}` is not supported")),
+        None => Err("a trailing `\\`".into()),
     }
 }
 
 fn class(cs: &mut Peekable<Chars>) -> Parsed<Node> {
     let neg = cs.next_if_eq(&'^').is_some();
     let mut r = vec![];
-    let mut first = true;
     loop {
         let c = match cs.next() {
             None => return Err("an unclosed `[`".into()),
-            Some(']') if !first => return Ok(Node::Class(r, neg)),
-            Some('\\') => {
-                let x = cs.next();
-                if let Some(set) = x.and_then(ranges) {
+            Some(']') if !r.is_empty() => return Ok(Node::Class(r, neg)),
+            Some('\\') => match escape(cs.next())? {
+                Node::Class(set, _) => {
                     r.extend(set);
-                    first = false;
                     continue;
                 }
-                literal(x)?
-            }
+                Node::Char(c) => c,
+                _ => return Err("`\\b` is not supported".into()),
+            },
             Some(c) => c,
         };
-        first = false;
         let mut ahead = cs.clone();
         if ahead.next() == Some('-') && ahead.peek().is_some_and(|x| *x != ']') {
             cs.next();

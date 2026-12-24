@@ -1,6 +1,6 @@
 use crate::arch::{config, frozen};
 use crate::docs::scope::{self, Class};
-use crate::docs::{generated, names, paths, text, watch};
+use crate::docs::{names, paths, text, watch};
 use crate::run::CheckCx as Cx;
 use crate::{Error, Result};
 
@@ -10,7 +10,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let docs = scope::docs(cx.root, &cx.config.docs);
     let (sets, mut bad) = names::read(cx.root, cx.config.docs.names.as_ref(), &listed)?;
     bad.extend(scope::unmatched(&cx.config.docs, &docs));
-    bad.extend(generated::unlisted(&docs, &listed));
+    bad.extend(scope::unlisted(&docs, &listed));
     for doc in &docs {
         let text = text::read(cx.root, doc)?;
         if doc.class != Class::Record {

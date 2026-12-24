@@ -21,6 +21,7 @@ pub mod select;
 pub mod selftest;
 pub mod setup;
 pub mod skill;
+pub(crate) mod text;
 
 use std::fmt;
 use std::path::Path;

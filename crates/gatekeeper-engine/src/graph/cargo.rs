@@ -1,4 +1,4 @@
-use super::{Named, members};
+use super::{Named, projects};
 use crate::{Error, Result, fs};
 use gatekeeper_model::Glob;
 use serde_json::Value;
@@ -22,18 +22,12 @@ pub(crate) fn name(manifest: &Value) -> Option<&str> {
 pub(crate) fn read(root: &Path) -> Result<Vec<Named>> {
     let top = fs::toml(&root.join("Cargo.toml"))?;
     let (include, except) = (globs(&top, "members")?, globs(&top, "exclude")?);
-    let mut dirs = members(root, &include, &except, "Cargo.toml");
-    if top.get("package").is_some() {
-        dirs.push(".".to_owned());
-    }
-    dirs.iter()
-        .map(|dir| {
-            let path = root.join(dir).join("Cargo.toml");
-            let manifest = fs::toml(&path)?;
-            let name = name(&manifest).ok_or_else(|| Error::at(&path, "no package.name"))?;
-            Ok(Named::of(name, dir, &manifest, &KINDS))
-        })
-        .collect()
+    let members = (&include[..], &except[..], top.get("package").is_some());
+    projects((root, "Cargo.toml"), members, |dir, path| {
+        let manifest = fs::toml(path)?;
+        let name = name(&manifest).ok_or_else(|| Error::at(path, "no package.name"))?;
+        Ok(Named::of(name, dir, &manifest, &KINDS))
+    })
 }
 
 pub(crate) fn package_args(root: &Path, projects: &[String]) -> Result<Vec<String>> {

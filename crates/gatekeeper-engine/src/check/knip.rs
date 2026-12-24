@@ -30,9 +30,5 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let report = runner::report("knip", &out)?;
     let each = report.get("issues").and_then(Value::as_array);
     let each = each.into_iter().flatten().filter_map(issues);
-    let findings: Vec<String> = each.flatten().collect();
-    if findings.is_empty() && !out.status.success() {
-        return Err(runner::failed("knip", &out));
-    }
-    Ok(findings)
+    runner::found("knip", &out, each.flatten().collect())
 }

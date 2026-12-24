@@ -1,5 +1,6 @@
 use crate::health::count;
 use crate::run::CheckCx as Cx;
+use crate::text::ext;
 use crate::{Result, arch, fs, packs, runner};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -34,10 +35,9 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let patterns: Patterns = packs::data("core/files/test-sleeps.toml", "test-sleeps patterns")?;
     let mut out = Vec::new();
     for path in runner::listed(cx.root, &[])? {
-        let ext = path.rsplit_once('.').map_or("", |(_, x)| x);
         let mut langs = patterns.lang.iter();
         if !arch::any(&cx.config.tests.soak, &path)
-            && let Some(lang) = langs.find(|l| l.ext.iter().any(|e| e == ext))
+            && let Some(lang) = langs.find(|l| l.ext.iter().any(|e| e == ext(&path)))
             && let Some(side) = count::side(&path, &cx.config.tests)
         {
             let text = fs::text(&cx.root.join(&path));

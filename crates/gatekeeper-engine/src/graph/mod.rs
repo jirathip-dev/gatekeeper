@@ -43,25 +43,26 @@ fn by_name(found: &[Named]) -> Vec<(String, BTreeSet<String>)> {
     found.iter().map(|n| (n.root.clone(), needs(n))).collect()
 }
 
-fn members(root: &Path, globs: &[Glob], except: &[Glob], manifest: &str) -> Vec<String> {
+fn projects<T>(
+    (root, manifest): (&Path, &str),
+    (include, except, top): (&[Glob], &[Glob], bool),
+    read: impl Fn(&str, &Path) -> Result<T>,
+) -> Result<Vec<T>> {
     let keep = |e: &DirEntry, _: &str| {
         let name = e.file_name();
         let hidden = name.to_string_lossy().starts_with('.') || SKIPPED.iter().any(|s| name == *s);
         name == manifest || fs::is_dir(e) && !hidden
     };
-    let mut found = BTreeSet::new();
-    for glob in globs {
-        let top = glob.dir();
-        for path in fs::walk(root, &top, &keep) {
-            let Some((dir, _)) = path.rsplit_once('/') else {
-                continue;
-            };
-            if dir != top && glob.matches(dir) && !any(except, dir) {
-                found.insert(dir.to_owned());
-            }
-        }
-    }
-    found.into_iter().collect()
+    let found = include.iter().flat_map(|glob| {
+        let under = glob.dir();
+        let files = fs::walk(root, &under, &keep).into_iter();
+        let dirs = files.filter_map(|path| Some(path.rsplit_once('/')?.0.to_owned()));
+        dirs.filter(move |dir| *dir != under && glob.matches(dir) && !any(except, dir))
+    });
+    let found: BTreeSet<String> = found.collect();
+    let dirs = found.into_iter().chain(top.then(|| ".".to_owned()));
+    dirs.map(|dir| read(&dir, &root.join(&dir).join(manifest)))
+        .collect()
 }
 
 /// # Errors

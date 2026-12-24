@@ -1,4 +1,5 @@
 use super::count::{self, Side};
+use crate::text::{ext, within, word};
 use gatekeeper_model::{Changed, TestsConfig};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
@@ -34,12 +35,8 @@ fn is_test_attr(line: &str) -> bool {
 }
 
 fn fn_name(line: &str) -> Option<String> {
-    let (_, rest) = line.split_once("fn ")?;
-    let name: String = rest
-        .chars()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .collect();
-    Some(name).filter(|n| !n.is_empty())
+    let name = word(line.split_once("fn ")?.1);
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// A Rust file's test functions: each name with its lines, from its test attribute to its closing brace.
@@ -96,10 +93,9 @@ fn wiring(text: &str) -> BTreeMap<u32, Wiring> {
     let mut in_use = false;
     for (at, line) in (1u32..).zip(text.lines()) {
         let item = item(line);
-        if in_use || item.starts_with("use ") {
-            in_use = !line.trim_end().ends_with(';');
-            out.insert(at, Wiring::Inert);
-        } else if item.is_empty() {
+        let using = in_use || item.starts_with("use ");
+        in_use = using && !line.trim_end().ends_with(';');
+        if using || item.is_empty() {
             out.insert(at, Wiring::Inert);
         } else if let Some(name) = item.strip_prefix("mod ").and_then(|r| r.strip_suffix(';')) {
             out.insert(at, Wiring::Mod(name.trim().to_owned()));
@@ -116,45 +112,30 @@ fn owner(rel: &str, krate: &str) -> Option<(String, String)> {
         } else {
             path.trim_end_matches("/mod")
         };
-        let mut m = path.replace('/', "::");
-        if !m.is_empty() && !m.ends_with("::") {
-            m.push_str("::");
-        }
-        m
+        let m = path.replace('/', "::");
+        let open = !m.is_empty() && !m.ends_with("::");
+        if open { m + "::" } else { m }
     };
     if let Some(rest) = rel.strip_prefix("tests/") {
         let (target, inner) = rest.split_once('/').unwrap_or((rest, "main.rs"));
         let inner = if inner == "main.rs" { "" } else { inner };
-        return Some((
-            format!("{krate}::{}", target.trim_end_matches(".rs")),
-            module(inner),
-        ));
+        let target = target.trim_end_matches(".rs");
+        return Some((format!("{krate}::{target}"), module(inner)));
     }
+    let bin = |name: &str| (format!("{krate}::bin/{name}"), String::new());
     let rest = rel.strip_prefix("src/")?;
-    Some(match rest {
-        "main.rs" => (format!("{krate}::bin/{krate}"), String::new()),
-        "lib.rs" => (krate.to_owned(), String::new()),
-        _ => match rest.strip_prefix("bin/") {
-            Some(bin) => (
-                format!("{krate}::bin/{}", bin.trim_end_matches(".rs")),
-                String::new(),
-            ),
-            None => (krate.to_owned(), module(rest)),
-        },
+    Some(match (rest, rest.strip_prefix("bin/")) {
+        ("main.rs", _) => bin(krate),
+        ("lib.rs", _) => (krate.to_owned(), String::new()),
+        (_, Some(file)) => bin(file.trim_end_matches(".rs")),
+        _ => (krate.to_owned(), module(rest)),
     })
 }
 
 fn crate_of<'a>(path: &'a str, krates: &'a BTreeMap<String, String>) -> Option<(&'a str, &'a str)> {
-    krates
-        .iter()
-        .filter_map(|(dir, name)| {
-            let rel = match dir.as_str() {
-                "" | "." => Some(path),
-                dir => path.strip_prefix(dir)?.strip_prefix('/'),
-            };
-            rel.map(|r| (r, name.as_str()))
-        })
-        .min_by_key(|(rel, _)| rel.len())
+    let homes = krates.iter();
+    let homes = homes.filter_map(|(dir, name)| Some((within(dir, path)?, name.as_str())));
+    homes.min_by_key(|(rel, _)| rel.len())
 }
 
 /// The nextest binary id of a Rust file: `<crate>` for `src/`, `<crate>::<target>` for `tests/<target>…`.
@@ -171,16 +152,13 @@ fn rust(
     side: Side,
     krates: &BTreeMap<String, String>,
 ) -> Vec<Changed> {
+    let mut lines = (1u32..).zip(count::tagged(side, text));
     let from = match side {
-        Side::Test => 1,
-        Side::Src => return Vec::new(),
-        Side::SrcThenTestTail => match (1u32..)
-            .zip(text.lines())
-            .find(|(_, l)| count::starts_tail(l))
-        {
-            Some((at, _)) => at,
-            None => return Vec::new(),
-        },
+        Side::Test => Some(1),
+        Side::Src | Side::SrcThenTestTail => lines.find_map(|(at, (test, _))| test.then_some(at)),
+    };
+    let Some(from) = from else {
+        return Vec::new();
     };
     let Some((binary, module)) = crate_of(path, krates).and_then(|(rel, k)| owner(rel, k)) else {
         return Vec::new();
@@ -218,10 +196,9 @@ pub fn changed(
         let (Some(side), Some(text)) = (count::side(path, config), texts.get(path)) else {
             continue;
         };
-        let ext = path.rsplit_once('.').map(|(_, x)| x);
-        if ext == Some("rs") {
+        if ext(path) == "rs" {
             out.extend(rust(path, text, lines, side, krates));
-        } else if matches!(side, Side::Test) && ext != Some("swift") {
+        } else if matches!(side, Side::Test) && ext(path) != "swift" {
             out.insert(Changed::TsFile(path.clone()));
         }
     }

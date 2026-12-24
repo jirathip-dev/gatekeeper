@@ -1,5 +1,12 @@
 use std::fmt;
 
+/// Whether `text` holds `needle` with no `inside` character touching it on either side.
+#[must_use]
+pub fn stands_alone(text: &str, needle: &str, inside: fn(char) -> bool) -> bool {
+    text.match_indices(needle)
+        .any(|(i, _)| !text[..i].ends_with(inside) && !text[i + needle.len()..].starts_with(inside))
+}
+
 /// The fleet's private names for one run; no Display or Serialize, and Debug prints only the count.
 pub struct PrivateNames(Vec<String>);
 
@@ -7,12 +14,8 @@ impl PrivateNames {
     /// One name a line, trimmed; `None` when no name is left.
     #[must_use]
     pub fn parse(text: &str) -> Option<PrivateNames> {
-        let names: Vec<String> = text
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_owned)
-            .collect();
+        let names = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let names: Vec<String> = names.map(str::to_owned).collect();
         (!names.is_empty()).then_some(PrivateNames(names))
     }
 
@@ -20,13 +23,7 @@ impl PrivateNames {
     #[must_use]
     pub fn hit(&self, line: &str) -> Option<usize> {
         let low = line.to_lowercase();
-        let edge = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
-        let word = |name: &String| {
-            let name = name.to_lowercase();
-            low.match_indices(&name).any(|(i, _)| {
-                edge(low[..i].chars().next_back()) && edge(low[i + name.len()..].chars().next())
-            })
-        };
+        let word = |name: &String| stands_alone(&low, &name.to_lowercase(), char::is_alphanumeric);
         self.0.iter().position(word).map(|i| i + 1)
     }
 

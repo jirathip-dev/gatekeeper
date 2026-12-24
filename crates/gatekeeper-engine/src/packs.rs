@@ -1,4 +1,4 @@
-use crate::{Error, Result, check, fetch, fs, kept};
+use crate::{Error, Result, check, fetch, fs, kept, refuse};
 use gatekeeper_model::{Config, Gate, GateFile, GateId, PackFile, PackId, Platform, Step, is_name};
 use serde::de::DeserializeOwned;
 use std::collections::BTreeSet;
@@ -22,7 +22,7 @@ pub(crate) fn text(path: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn data<T: DeserializeOwned>(path: &str, what: &str) -> Result<T> {
-    toml::from_str(text(path).unwrap_or_default()).map_err(|e| Error(format!("{what}: {e}")))
+    parsed(what, text(path).unwrap_or_default())
 }
 
 pub(crate) fn tool_files() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
@@ -58,43 +58,40 @@ pub(crate) fn materialize(prefix: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn parse_gate(id: GateId, path: &str, text: &str, pack: &PackFile) -> Result<Gate> {
-    let file: GateFile = toml::from_str(text).map_err(|e| Error(format!("{path}: {e}")))?;
-    let gate = Gate::from_file(id, file, pack).map_err(|e| Error(format!("{path}: {e}")))?;
-    if gate.law.as_ref().is_some_and(|l| l.holds.is_empty()) {
-        return Err(Error(format!(
-            "{path}: [law] needs `holds`: the files the law's proof lives in"
-        )));
-    }
-    for (i, upload) in gate.uploads.iter().enumerate() {
-        let twice = gate
-            .uploads
-            .iter()
-            .skip(i + 1)
-            .any(|u| u.name == upload.name);
-        if !is_name(&upload.name) || twice || upload.paths.is_empty() {
-            return Err(Error(format!(
-                "{path}: [[upload]] `{}` needs a unique name of lowercase letters, digits and dashes, and paths",
-                upload.name
-            )));
+fn parsed<T: DeserializeOwned>(path: &str, text: &str) -> Result<T> {
+    toml::from_str(text).map_err(|e| Error(format!("{path}: {e}")))
+}
+
+fn parse_gate(pack: PackId, path: &str, text: &str, meta: &PackFile) -> Result<Gate> {
+    let file: GateFile = parsed(path, text)?;
+    let gate = Gate::from_file(gate_id(pack, path)?, file, meta);
+    let gate = gate.map_err(|e| Error(format!("{path}: {e}")))?;
+    let names: Vec<&String> = gate.uploads.iter().map(|u| &u.name).collect();
+    let bad = gate.uploads.iter().zip(1..).find(|(u, next)| {
+        let mut later = names.iter().skip(*next);
+        !is_name(&u.name) || later.any(|n| **n == u.name) || u.paths.is_empty()
+    });
+    refuse(bad, |(u, _)| {
+        format!(
+            "{path}: [[upload]] `{}` needs a unique name of lowercase letters, digits and dashes, and paths",
+            u.name
+        )
+    })?;
+    let unknown = |tool: &&str| tool_file(tool).is_none();
+    let bad = gate.steps.iter().find_map(|step| match step {
+        Step::Check { check } => {
+            let known = check::RUN.iter().any(|(n, _)| n == check);
+            (!known).then(|| format!("no built-in check `{check}`"))
         }
-    }
-    for step in &gate.steps {
-        match step {
-            Step::Check { check } if !check::RUN.iter().any(|(n, _)| n == check) => {
-                return Err(Error(format!("{path}: no built-in check `{check}`")));
-            }
-            Step::Tool { tool, .. } if tool_file(tool).is_none() => {
-                return Err(Error(format!("{path}: no pinned tool `{tool}`")));
-            }
-            Step::Run { run } => {
-                if let Some(tool) = fetch::named_in(run).find(|t| tool_file(t).is_none()) {
-                    return Err(Error(format!("{path}: {{tool:{tool}}} is no pinned tool")));
-                }
-            }
-            _ => {}
+        Step::Tool { tool, .. } => {
+            unknown(&tool.as_str()).then(|| format!("no pinned tool `{tool}`"))
         }
-    }
+        Step::Run { run } => {
+            let tool = fetch::named_in(run).find(unknown)?;
+            Some(format!("{{tool:{tool}}} is no pinned tool"))
+        }
+    });
+    refuse(bad, |why| format!("{path}: {why}"))?;
     Ok(gate)
 }
 
@@ -109,24 +106,23 @@ fn gate_id(pack: PackId, path: &str) -> Result<GateId> {
 pub(crate) fn pack_file(pack: PackId) -> Result<PackFile> {
     let meta = format!("{pack}/pack.toml");
     let file = text(&meta).ok_or_else(|| Error(format!("no pack `{pack}`")))?;
-    toml::from_str(file).map_err(|e| Error(format!("{meta}: {e}")))
+    parsed(&meta, file)
 }
 
 pub(crate) fn pack_gates(pack: PackId) -> Result<Vec<Gate>> {
-    let pack_file = pack_file(pack)?;
+    let meta = pack_file(pack)?;
     let prefix = format!("{pack}/gates/");
-    under(&prefix)
-        .filter(|(rel, _)| !rel.contains('/') && fs::has_ext(Path::new(rel), "toml"))
-        .map(|(rel, bytes)| {
-            let path = format!("{prefix}{rel}");
-            let text = std::str::from_utf8(bytes).map_err(|e| Error(format!("{path}: {e}")))?;
-            parse_gate(gate_id(pack, rel)?, &path, text, &pack_file)
-        })
-        .collect()
+    let files = under(&prefix).map(|(rel, _)| rel);
+    let files = files.filter(|rel| !rel.contains('/') && fs::has_ext(Path::new(rel), "toml"));
+    let gates = files.map(|rel| {
+        let path = format!("{prefix}{rel}");
+        parse_gate(pack, &path, text(&path).unwrap_or_default(), &meta)
+    });
+    gates.collect()
 }
 
 pub(crate) fn local_gates(root: &Path) -> Result<Vec<Gate>> {
-    let pack = PackFile {
+    let meta = PackFile {
         about: "the repo's own gates".into(),
         platform: Platform::Linux,
         setup: BTreeSet::new(),
@@ -134,30 +130,26 @@ pub(crate) fn local_gates(root: &Path) -> Result<Vec<Gate>> {
     let paths = fs::named(&root.join(".gatekeeper/gates"), "toml");
     let gates = paths.iter().map(|path| {
         let shown = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
-        let id = gate_id(PackId::Local, &shown)?;
-        parse_gate(id, &shown, &fs::read(path)?, &pack)
+        parse_gate(PackId::Local, &shown, &fs::read(path)?, &meta)
     });
     let gates: Vec<Gate> = gates.collect::<Result<_>>()?;
-    for gate in &gates {
-        for glob in gate.law.iter().flat_map(|l| &l.holds) {
-            if kept::matching(root, glob, &root.join(".git")).is_empty() {
-                return Err(Error(format!(
-                    ".gatekeeper/gates/{}.toml: [law] holds `{glob}`, which matches no file",
-                    gate.id.name()
-                )));
-            }
-        }
-    }
+    let mut held = gates.iter().flat_map(|gate| {
+        let laws = gate.law.iter().flat_map(|l| &l.holds);
+        laws.map(move |glob| (gate.id.name(), glob))
+    });
+    let git = root.join(".git");
+    let loose = held.find(|(_, glob)| kept::matching(root, glob, &git).is_empty());
+    refuse(loose, |(name, glob)| {
+        format!(".gatekeeper/gates/{name}.toml: [law] holds `{glob}`, which matches no file")
+    })?;
     Ok(gates)
 }
 
 /// # Errors
 pub fn configured(config: &Config, root: &Path) -> Result<Vec<Gate>> {
-    if config.packs.contains(&PackId::Local) {
-        return Err(Error(
-            "`local` is not a pack to list: .gatekeeper/gates/ is always read".into(),
-        ));
-    }
+    refuse(config.packs.get(&PackId::Local), |local| {
+        format!("`{local}` is not a pack to list: .gatekeeper/gates/ is always read")
+    })?;
     configured_packs(config.packs.iter().copied(), config, root)
 }
 

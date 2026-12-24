@@ -41,13 +41,15 @@ impl Runs {
     }
 }
 
-pub(crate) fn script<'a>(root: &Path, words: &[&'a str]) -> Option<(&'a str, String)> {
+pub(crate) fn program<'a>(words: &[&'a str], starters: &[&str]) -> Option<&'a str> {
     let mut rest = words.iter().skip_while(|w| w.contains('='));
     let first = rest.next()?;
-    let path = match *first {
-        "bash" | "sh" | "zsh" | "source" | "." => rest.next()?,
-        w => w,
-    };
+    let through = starters.contains(first);
+    (if through { rest.next() } else { Some(first) }).copied()
+}
+
+pub(crate) fn script<'a>(root: &Path, words: &[&'a str]) -> Option<(&'a str, String)> {
+    let path = program(words, &["bash", "sh", "zsh", "source", "."])?;
     let path = path.trim_start_matches("./");
     let local =
         path.contains('/') && !path.starts_with(['/', '~', '-', '.']) && !path.contains(['$', '{']);
@@ -102,15 +104,8 @@ fn gates(cx: &Cx) -> Result<Vec<Gate>> {
 }
 
 fn rs_files(dir: &Path) -> Vec<PathBuf> {
-    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    let each = entries.map(|e| e.path()).flat_map(|path| {
-        if path.is_dir() {
-            return rs_files(&path);
-        }
-        let file = fs::has_ext(&path, "rs").then_some(path);
-        file.into_iter().collect()
-    });
-    each.collect()
+    let below = fs::dirs(dir).into_iter().flat_map(|d| rs_files(&d));
+    fs::named(dir, "rs").into_iter().chain(below).collect()
 }
 
 fn is_test_attr(line: &str) -> bool {
@@ -137,24 +132,10 @@ fn runs_as_doctest(info: &str) -> bool {
 }
 
 fn has_doctest(text: &str) -> bool {
-    let mut open = false;
-    let docs = text.lines().filter_map(|l| {
-        let l = l.trim_start();
-        l.strip_prefix("///").or_else(|| l.strip_prefix("//!"))
-    });
-    for doc in docs {
-        let Some(info) = doc.trim().strip_prefix("```") else {
-            continue;
-        };
-        if open {
-            open = false;
-        } else if runs_as_doctest(info) {
-            return true;
-        } else {
-            open = true;
-        }
-    }
-    false
+    let docs = text.lines().map(str::trim_start);
+    let docs = docs.filter_map(|l| l.strip_prefix("///").or_else(|| l.strip_prefix("//!")));
+    let fences = docs.filter_map(|doc| doc.trim().strip_prefix("```"));
+    fences.step_by(2).any(runs_as_doctest)
 }
 
 fn lib_src(root: &Path, manifest: &Value) -> Option<PathBuf> {

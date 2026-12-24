@@ -5,28 +5,21 @@ use std::path::Path;
 
 pub(crate) const PATH: &str = ".drover/arch.toml";
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct Arch {
-    #[serde(default)]
     pub layer: Vec<Layer>,
-    #[serde(default)]
     pub ban: Vec<Ban>,
-    #[serde(default)]
     pub size: Vec<Size>,
     pub baseline: Option<String>,
     pub comments: Option<Comments>,
     docs: Option<toml::Table>,
-    #[serde(default, rename = "frozen")]
+    #[serde(rename = "frozen")]
     _frozen: Vec<Glob>,
-    #[serde(default)]
     pub collect: Vec<Collect>,
-    #[serde(default)]
     pub generated: Vec<Glob>,
     pub generate: Option<String>,
-    #[serde(default)]
     pub shared: Vec<Glob>,
-    #[serde(default)]
     pub seam: Vec<super::seam::Seam>,
 }
 

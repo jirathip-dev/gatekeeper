@@ -11,7 +11,7 @@ mod gate;
 mod line;
 
 pub use cx::{CheckCx, RunCtx, default_base, head_ref, out_dir, platform};
-pub(crate) use gate::{gate, held, said};
+pub(crate) use gate::{gate, held, killed_after, said};
 pub use line::script;
 pub(crate) use line::{Vars, filled};
 

@@ -1,5 +1,4 @@
 use crate::cli::{self, say};
-use gatekeeper_engine::run::RunCtx;
 use gatekeeper_engine::{Error, Result, baseline, config, packs};
 use gatekeeper_model::GateId;
 use std::process::ExitCode;
@@ -17,11 +16,7 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
     let gates = packs::configured(&config, &root)?;
     let gate = gates.iter().find(|g| g.id == id);
     let gate = gate.ok_or_else(|| Error(format!("{id}: no such gate")))?;
-    let mut cx = RunCtx::lane(&root, &cli::cache());
-    cx.facts = cli::facts(&root)?;
-    cx.tools = config::tools(&config, &root);
-    cx.config = config;
-    let written = baseline::write(gate, &cx)?;
+    let written = baseline::write(gate, &cli::lane(&root, config)?)?;
     let path = written.path.strip_prefix(&root).unwrap_or(&written.path);
     let said = written.note.unwrap_or_else(|| match written.lines {
         0 => "no findings listed, no file".to_owned(),

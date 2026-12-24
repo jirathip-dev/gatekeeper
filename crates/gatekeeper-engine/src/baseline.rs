@@ -89,10 +89,17 @@ pub struct Written {
 impl Written {
     pub(crate) fn note(path: PathBuf, note: impl Into<String>) -> Written {
         Written {
-            path,
-            lines: 0,
-            unlisted: Vec::new(),
             note: Some(note.into()),
+            ..Written::listed(path, 0, Vec::new())
+        }
+    }
+
+    pub(crate) fn listed(path: PathBuf, lines: usize, unlisted: Vec<String>) -> Written {
+        Written {
+            path,
+            lines,
+            unlisted,
+            note: None,
         }
     }
 
@@ -164,10 +171,5 @@ pub(crate) fn shrink(root: &Path, id: &GateId, now: BTreeSet<String>) -> Result<
         ),
     };
     let lines = save(&path, keep.into_iter())?;
-    Ok(Written {
-        path,
-        lines,
-        unlisted,
-        note: None,
-    })
+    Ok(Written::listed(path, lines, unlisted))
 }

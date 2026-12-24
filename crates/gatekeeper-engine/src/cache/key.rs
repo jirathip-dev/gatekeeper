@@ -5,10 +5,7 @@ use gatekeeper_model::{Gate, Key, KeyParts, Shard, Unkeyed, Workspace};
 use std::path::Path;
 
 /// A gate's key and its parts, or why it has none.
-pub enum Keyed {
-    Key(Key, Box<KeyParts>),
-    No(Unkeyed),
-}
+pub type Keyed = std::result::Result<(Key, Box<KeyParts>), Unkeyed>;
 
 /// # Errors
 pub fn keyed(
@@ -19,7 +16,7 @@ pub fn keyed(
     root: &Path,
 ) -> Result<Keyed> {
     if let Some(why) = Unkeyed::of(gate) {
-        return Ok(Keyed::No(why));
+        return Ok(Err(why));
     }
     let file = serde_json::to_string(gate)?;
     let parts = KeyParts {
@@ -36,8 +33,5 @@ pub fn keyed(
         files: files.map(str::to_owned),
     };
     let json = serde_json::to_string(&parts)?;
-    Ok(Keyed::Key(
-        Key(sha256_hex(json.as_bytes())),
-        Box::new(parts),
-    ))
+    Ok(Ok((Key(sha256_hex(json.as_bytes())), Box::new(parts))))
 }
