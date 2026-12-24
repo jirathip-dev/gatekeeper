@@ -118,6 +118,10 @@ pub(crate) fn files(dir: &Path) -> Vec<PathBuf> {
     listed(dir, Path::is_file)
 }
 
+pub(crate) fn dirs(dir: &Path) -> Vec<PathBuf> {
+    listed(dir, Path::is_dir)
+}
+
 pub(crate) fn named(dir: &Path, ext: &str) -> Vec<PathBuf> {
     listed(dir, |p| has_ext(p, ext))
 }

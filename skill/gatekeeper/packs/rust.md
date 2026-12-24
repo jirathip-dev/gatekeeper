@@ -92,10 +92,10 @@ cargo fmt --check under the repo's rustfmt.toml
 nightly only, off until the repo's config has [rust.fuzz]: every committed crash input replays clean, then one cargo-fuzz target a night, picked by date over the sorted list, fuzzes from its committed corpus with a fixed seed for cap_secs (default 300)
 
 1. Turn it on in `.gatekeeper/config.toml` with `[rust.fuzz]`: optional `dir` (the cargo-fuzz folder, default `fuzz`), `targets` (default the stems of `<dir>/fuzz_targets/*.rs`) and `cap_secs` (default 300; a longer cap needs `[budgets] "rust/fuzz"`); it runs only with `check --nightly`.
-2. Commit the seed corpus under `<dir>/corpus/<target>/` (read only: new entries go to scratch) and each minimized crash input under `<dir>/crashes/<target>/`; every one replays first and one that still crashes is red; a new crash is minimized with `cargo fuzz tmin`, kept as the gate file `target/fuzz-crashes/<target>/<name>`, and is red.
+2. Commit the seed corpus under `<dir>/corpus/<target>/` (read only: new entries go to scratch) and each minimized crash input under `<dir>/crashes/<target>/`; every one replays first and one that still crashes is red; a folder under `<dir>/crashes/` that holds inputs (a `.gitkeep` is not one) but matches no target (renamed, removed, or left out of `targets`) is red: move the inputs to the target's new name, or delete them on purpose with the target; a new crash is minimized with `cargo fuzz tmin`, kept as the gate file `target/fuzz-crashes/<target>/<name>`, and is red.
 3. The gate installs nothing: the host's owner runs `rustup toolchain install nightly --profile minimal` and `cargo install cargo-fuzz --locked`; a missing one is a finding naming its command.
 
-- fix: a crash input that still crashes, or a new one kept under target/fuzz-crashes/<target>/, names the bug: fix it and commit the minimized input under <dir>/crashes/<target>/ so every night replays it; a missing tool is installed on the host by its owner with the command the log names, never by the gate
+- fix: a crash input that still crashes, or a new one kept under target/fuzz-crashes/<target>/, names the bug: fix it and commit the minimized input under <dir>/crashes/<target>/ so every night replays it; a crash folder that matches no target never replays: move its inputs to the target's new name, or delete them on purpose with the target; a missing tool is installed on the host by its owner with the command the log names, never by the gate
 - budget: 600s
 - cached: no, keeps files
 - rerun: `./.gatekeeper/run check --gate rust/fuzz`

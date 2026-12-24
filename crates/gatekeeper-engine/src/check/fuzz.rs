@@ -8,6 +8,7 @@ const NIGHTLY_INSTALL: &str = "rustup toolchain install nightly --profile minima
 const FUZZ_INSTALL: &str = "cargo install cargo-fuzz --locked";
 const KEPT: &str = "target/fuzz-crashes";
 const SEED: &str = "-seed=1";
+const EMPTY_MARK: &str = ".gitkeep";
 
 fn cargo(cx: &Cx, args: &[&str]) -> Result<Output> {
     let mut all = vec!["+nightly"];
@@ -45,8 +46,26 @@ fn targets(cx: &Cx, fuzz: &RustFuzz) -> Vec<String> {
     names
 }
 
-fn replay(cx: &Cx, fuzz: &RustFuzz, targets: &[String]) -> Result<Vec<String>> {
+fn orphans(cx: &Cx, fuzz: &RustFuzz, targets: &[String]) -> Vec<String> {
+    let crashes = format!("{}/crashes", fuzz.dir);
     let mut red = Vec::new();
+    for folder in fs::dirs(&cx.root.join(&crashes)) {
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        if targets.iter().any(|t| *t == name) {
+            continue;
+        }
+        let inputs = fs::walk(&folder, "", &|e, _| e.file_name() != EMPTY_MARK).len();
+        if inputs > 0 {
+            red.push(format!(
+                "{crashes}/{name}/: no fuzz target is named {name}, so its committed crash inputs ({inputs}) never replay: move them to {crashes}/<target>/ under the target's new name, or delete them on purpose with the target"
+            ));
+        }
+    }
+    red
+}
+
+fn replay(cx: &Cx, fuzz: &RustFuzz, targets: &[String]) -> Result<Vec<String>> {
+    let mut red = orphans(cx, fuzz, targets);
     for target in targets {
         let rel = format!("{}/crashes/{target}", fuzz.dir);
         for file in fs::files(&cx.root.join(&rel)) {
@@ -125,7 +144,7 @@ fn fuzz_one(cx: &Cx, fuzz: &RustFuzz, target: &str) -> Result<Vec<String>> {
     )])
 }
 
-/// `[rust.fuzz]` on: every committed crash under `<dir>/crashes/<target>/` replays clean, then one target a night, picked by date over the sorted list, fuzzes `cap_secs` from its committed corpus; a new crash is minimized into `target/fuzz-crashes/<target>/`.
+/// `[rust.fuzz]` on: every committed crash under `<dir>/crashes/<target>/` replays clean and no folder there holds inputs without a target of its name, then one target a night, picked by date over the sorted list, fuzzes `cap_secs` from its committed corpus; a new crash is minimized into `target/fuzz-crashes/<target>/`.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let Some(fuzz) = &cx.config.rust.fuzz else {
         cx.say("off: no [rust.fuzz] in .gatekeeper/config.toml");
