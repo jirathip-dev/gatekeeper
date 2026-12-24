@@ -9,7 +9,13 @@ the same locally and in CI. It is not a build orchestrator (see README "Non-goal
 - `packs/` the gate packs (`packs/core/gates/` and so on); `.gatekeeper/` this repo's own config, baselines and
   local gates (`.gatekeeper/gates/`).
 - `docs/` user docs (`docs/commands.md`, `docs/pinning.md`, `docs/upgrading/`); `docs/architecture/` design records.
-- `skill/gatekeeper/` the shipped skill; `scripts/gen.sh` regenerates version-stamped fixtures (`just gen`).
+- `skill/gatekeeper/` the shipped skill; `scripts/gen.sh` regenerates version-stamped fixtures and the lists of files
+  the binary embeds, `crates/gatekeeper-engine/src/embedded/` (`just gen`).
+- `scripts/rustc.sh` (cargo's `rustc-wrapper` here): a library with no incremental state comes from the host's `sccache`,
+  shared by every checkout, with the state of its last cached compile, so its first edit is incremental too. Sharing the
+  state needs `-Zremap-cwd-prefix`, so `RUSTC_BOOTSTRAP` is set there; `-Zallow-features=` keeps unstable features off.
+  A hit needs every dependency's bytes to be the same in each checkout, so the checkout's path is taken out of a crate
+  with an `OUT_DIR`.
 - `ci/` ratchet and CI tests.
 - `crates/*/tests/proofs/` Kani proofs of private functions, each held by a `[law]` gate `.gatekeeper/gates/law-*.toml`:
   changing one needs the owner's decision. Run one with `./.gatekeeper/run check --gate local/law-glob`.
@@ -28,6 +34,7 @@ the same locally and in CI. It is not a build orchestrator (see README "Non-goal
   and the repo in memory to the same answers. An engine unit test gets its folder, repo and stand-ins from
   `crates/gatekeeper-engine/src/testing/tests.rs`.
 - Format: `cargo fmt`. The full set (`just check`) is CI's job; lanes run targeted tests only.
+- After adding, moving or deleting a file in `packs/` or a skill topic, run `just gen`: the binary embeds the listed files.
 - After touching CLI flags or config keys, run `just gen` and update `docs/` (the docs gate watches them).
 
 ## Rules and references

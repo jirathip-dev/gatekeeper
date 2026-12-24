@@ -1,6 +1,8 @@
 mod bugs;
+mod checkouts;
 mod mutants;
 mod release;
+mod rustc;
 mod tools;
 
 use crate::common;
@@ -265,6 +267,20 @@ fn the_wrapper_caches_a_clean_checkout_build_across_worktrees() {
     let (code, out) = run_checkout(&wt, &tools, &cache);
     assert_eq!((code, out.trim()), (0, "checkout v1: setup --json"));
     assert_eq!(build_count(&tools), 1);
+}
+
+#[test]
+fn the_wrapper_names_the_checkout_it_built_from() {
+    let (repo, tools, cache) = checkout_repo("wrapper-checkout-names");
+    let body = FAKE_CARGO.replace("$*", "$GATEKEEPER_CHECKOUT");
+    fs::write(tools.join("cargo"), body).expect("cargo");
+    let want = format!("checkout v1: {}", repo.display());
+    let inherited = [("GATEKEEPER_CHECKOUT", "/elsewhere")];
+    for _ in ["built", "cached"] {
+        let (code, out) = run_checkout_env(&repo, &tools, &cache, &inherited);
+        assert_eq!((code, out.trim()), (0, want.as_str()));
+        assert_eq!(build_count(&tools), 1);
+    }
 }
 
 #[test]

@@ -2,13 +2,20 @@
 set -eu
 export LC_ALL=C
 cd "$(dirname "$0")/.."
+mkdir -p target
+
+put() {
+    cat > "target/gen.$$"
+    [ -s "target/gen.$$" ] || { echo "gen.sh: nothing to write to $1" >&2; exit 1; }
+    if cmp -s "target/gen.$$" "$1"; then rm -f "target/gen.$$"; else mv -f "target/gen.$$" "$1"; fi
+}
 
 cargo update --workspace --offline --quiet
 
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
 zeros=0000000000000000000000000000000000000000000000000000000000000000
 for case in list-grew-with-pin-moved law-changed-with-pin-moved; do
-    cat > "packs/core/fixtures/ratchet/$case/.gatekeeper/config.toml" <<EOF
+    put "packs/core/fixtures/ratchet/$case/.gatekeeper/config.toml" <<EOF
 packs = ["core"]
 integration = "main"
 
@@ -18,6 +25,24 @@ aarch64-apple-darwin = "$zeros"
 x86_64-unknown-linux-gnu = "$zeros"
 EOF
 done
+
+listed() {
+    git ls-files --cached --others --exclude-standard -- "$1" | while IFS= read -r f; do
+        [ ! -f "$f" ] || printf '%s\n' "$f"
+    done | tr / '\001' | sort | tr '\001' /
+}
+
+embed() {
+    {
+        echo '&['
+        listed "$2" | sed -n "$3"
+        echo ']'
+    } | put "crates/gatekeeper-engine/src/embedded/$1"
+}
+
+embed packs.in packs '\|^packs/swift/anti-slop/|d; s|^packs/\(.*\)|    ("\1", include_bytes!("../../../../packs/\1")),|p'
+embed topics.in crates/gatekeeper-engine/src/skill/topics \
+    's|.*/\(.*\)\.md$|    ("\1", include_str!("../skill/topics/\1.md")),|p'
 
 names() {
     for f in "$1"/*.rs; do
@@ -47,8 +72,7 @@ module() {
             table "$dir" "$1" "$2" "$3"
             shift 3
         done
-    } > "$dir/mod.rs"
-    rustfmt --edition 2024 "$dir/mod.rs"
+    } | rustfmt --edition 2024 | put "$dir/mod.rs"
 }
 
 index() {
@@ -57,7 +81,7 @@ index() {
         for n in $(names "$dir"); do [ "$n" = lib ] || echo "mod $n;"; done
         echo
         for n in $(names "$dir"); do [ "$n" = lib ] || echo "pub use $n::*;"; done
-    } > "$dir/lib.rs"
+    } | put "$dir/lib.rs"
 }
 
 tests() {
@@ -65,8 +89,7 @@ tests() {
     {
         printf '%s\n\n' "$shared"
         for n in $(names "$dir"); do [ "$n" = main ] || echo "mod $n;"; done
-    } > "$dir/main.rs"
-    rustfmt --edition 2024 "$dir/main.rs"
+    } | rustfmt --edition 2024 | put "$dir/main.rs"
 }
 
 index crates/gatekeeper-model/src

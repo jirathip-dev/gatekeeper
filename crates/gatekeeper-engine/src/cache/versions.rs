@@ -1,6 +1,6 @@
 use crate::fetch::{self, sha256_hex};
 use crate::programs::Programs;
-use crate::{BUILD, Result, SOURCE, VERSION, runner};
+use crate::{BUILD, Error, Result, VERSION, runner};
 use gatekeeper_model::{Gate, Step};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -16,13 +16,23 @@ pub struct Ident {
     pub probes: RefCell<BTreeMap<String, String>>,
 }
 
+fn program() -> Result<String> {
+    let exe = std::env::current_exe().map_err(|e| Error(format!("this program: {e}")))?;
+    let bytes = std::fs::read(&exe).map_err(|e| Error::at(&exe, e))?;
+    Ok(format!("program {}", sha256_hex(&bytes)))
+}
+
 impl Ident {
-    /// This build and the repo-built tools on this host, and its `uname -sr`.
-    #[must_use]
-    pub fn current(root: &Path, own: &BTreeMap<String, PathBuf>, programs: &dyn Programs) -> Ident {
+    /// # Errors
+    pub fn current(
+        root: &Path,
+        own: &BTreeMap<String, PathBuf>,
+        source: Option<String>,
+        programs: &dyn Programs,
+    ) -> Result<Ident> {
         let mut engine = match BUILD {
             Some(build) => format!("release {VERSION} {build}"),
-            None => format!("checkout {SOURCE}"),
+            None => format!("checkout {}", source.map_or_else(program, Ok)?),
         };
         for (tool, path) in own {
             let sum = std::fs::read(path).map_or_else(|e| e.to_string(), |b| sha256_hex(&b));
@@ -35,7 +45,7 @@ impl Ident {
         };
         let os = ident.probe("uname -sr", (root, programs));
         ident.platform.extend([" ", &os]);
-        ident
+        Ok(ident)
     }
 
     fn probe(&self, command: &str, (root, programs): On) -> String {

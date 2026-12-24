@@ -5,8 +5,9 @@ use gatekeeper_engine::{Result, config, plan};
 use gatekeeper_model::{Config, Decision, Host, Plan, Planned, Shard};
 
 fn keys(plan: &Plan, config: &Config, caller: &Caller) -> Result<Vec<String>> {
-    let (root, ident) = (&*caller.root, caller.ident(config));
-    let (inputs, ws) = (inputs::read(root, &*caller.repo)?, &plan.workspace);
+    let (root, ws) = (&*caller.root, &plan.workspace);
+    let inputs = inputs::read(root, &*caller.repo)?;
+    let ident = caller.ident(config, &inputs)?;
     let on = (root, &*caller.programs);
     let line = |shard: Shard, p: &Planned, unit: &[String]| {
         let each = cache::per_project(p, shard);

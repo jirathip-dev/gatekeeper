@@ -1,4 +1,4 @@
-generated = ["crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs", "crates/gatekeeper/tests/check/main.rs", "crates/gatekeeper-engine/tests/engine/main.rs", "crates/gatekeeper-model/tests/model/main.rs", "packs/core/fixtures/ratchet/list-grew-with-pin-moved/.gatekeeper/config.toml", "packs/core/fixtures/ratchet/law-changed-with-pin-moved/.gatekeeper/config.toml"]
+generated = ["crates/gatekeeper-engine/src/embedded/packs.in", "crates/gatekeeper-engine/src/embedded/topics.in", "crates/gatekeeper/src/cmd/mod.rs", "crates/gatekeeper-engine/src/check/mod.rs", "skill/gatekeeper/**", "Cargo.lock", "crates/gatekeeper-model/src/lib.rs", "crates/gatekeeper/tests/check/main.rs", "crates/gatekeeper-engine/tests/engine/main.rs", "crates/gatekeeper-model/tests/model/main.rs", "packs/core/fixtures/ratchet/list-grew-with-pin-moved/.gatekeeper/config.toml", "packs/core/fixtures/ratchet/law-changed-with-pin-moved/.gatekeeper/config.toml"]
 generate = "sh scripts/gen.sh"
 frozen = ["crates/gatekeeper-engine/src/skill.rs", "README.md", "docs/architecture/**", "crates/gatekeeper/tests/check/check.rs"]
 shared = ["crates/gatekeeper-engine/src/run.rs", "Cargo.toml", ".drover/arch.toml", ".gatekeeper/config.toml", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/src/run/gate.rs", "crates/gatekeeper-model/src/config.rs", "crates/gatekeeper-model/src/gate.rs", "crates/gatekeeper-model/src/report.rs", "crates/gatekeeper-engine/src/health/timed.rs", "crates/gatekeeper-engine/src/run/cx.rs", "crates/gatekeeper/src/cli.rs"]
@@ -230,3 +230,8 @@ reason = "the survivor keys are pure: cargo-mutants' lines in, keys out; check/m
 pattern = "fs::"
 paths = ["crates/gatekeeper-engine/src/check/mutants/**"]
 reason = "the survivor keys are pure: cargo-mutants' lines in, keys out; check/mutants.rs reads its files"
+
+[[ban]]
+pattern = "CARGO_MANIFEST_DIR"
+paths = ["crates/*/src/**"]
+reason = "scripts/rustc.sh shares compiled libraries between checkouts; the path would be another checkout's"

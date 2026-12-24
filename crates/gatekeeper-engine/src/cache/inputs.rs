@@ -1,6 +1,6 @@
-use crate::Result;
 use crate::fetch::sha256_hex;
 use crate::repo::Repo;
+use crate::{Error, Result};
 use gatekeeper_model::{Gate, Workspace};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -26,7 +26,25 @@ pub fn read(root: &Path, repo: &dyn Repo) -> Result<Inputs> {
     Ok(Inputs { files, commit })
 }
 
+fn is_source(path: &str) -> bool {
+    let in_crate = path.strip_prefix("crates/").and_then(|p| p.split_once('/'));
+    path.starts_with("packs/")
+        || matches!(path, "Cargo.toml" | "Cargo.lock")
+        || in_crate.is_some_and(|(_, p)| p == "Cargo.toml" || p.starts_with("src/"))
+}
+
 impl Inputs {
+    /// # Errors
+    pub fn source(&self, root: &Path) -> Result<String> {
+        let mut all = String::new();
+        for path in self.files.keys().filter(|p| is_source(p)) {
+            let at = root.join(path);
+            let bytes = std::fs::read(&at).map_err(|e| Error::at(&at, e))?;
+            all.extend([&sha256_hex(&bytes), " ", path, "\n"]);
+        }
+        Ok(sha256_hex(all.as_bytes()))
+    }
+
     /// How many files a gate reads over `projects` and the sha256 of their sorted `id path` lines.
     #[must_use]
     pub fn of(&self, gate: &Gate, projects: &[String], ws: &Workspace) -> (usize, String) {

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 mod embedded {
-    include!(concat!(env!("OUT_DIR"), "/packs.rs"));
+    pub(crate) static FILES: &[(&str, &[u8])] = include!("embedded/packs.in");
 }
 
 pub(crate) fn under(prefix: &str) -> impl Iterator<Item = (&'static str, &'static [u8])> + '_ {

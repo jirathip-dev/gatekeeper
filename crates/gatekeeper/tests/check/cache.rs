@@ -1,4 +1,4 @@
-use crate::support::{Root, executable, folder, git, gk};
+use crate::support::{Root, executable, folder, git, gk, write};
 use std::fs;
 
 const CONFIG: &str = "packs = []\nintegration = \"staging\"\npin = \"checkout\"\n\n[cache]\n";
@@ -256,4 +256,26 @@ fn cached_laws_keep_provenance_without_claiming_fresh_execution() {
             assert_eq!(gate["proof"]["harnesses"], serde_json::json!([]));
         }
     }
+}
+
+#[test]
+fn a_checkouts_key_follows_the_sources_it_was_built_from() {
+    let narrow = format!("{KEYED}paths = [\"docs/**\"]\n");
+    let root = repo("cache-checkout-source", CONFIG, &[("keyed", &narrow)]);
+    let key = |built: &str| {
+        let at = root.join(built).display().to_string();
+        let (code, out) = gk(&root, &["list"], &[("GATEKEEPER_CHECKOUT", &at)]);
+        assert_eq!(code, 0, "{out}");
+        let (_, key) = out.split_once("key ").expect("a key");
+        key.split('…').next().expect("short").to_owned()
+    };
+    write(&root, "crates/a/src/lib.rs", "one");
+    let (first, program) = (key(""), key("crates"));
+    assert_ne!(first, program);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "sources"]);
+    assert_eq!(key(""), first);
+    write(&root, "crates/a/src/lib.rs", "two");
+    assert_ne!(key(""), first);
+    assert_eq!((key("crates"), key("none")), (program.clone(), program));
 }

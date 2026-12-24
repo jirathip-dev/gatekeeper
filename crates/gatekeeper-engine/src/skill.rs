@@ -10,7 +10,7 @@ mod pack;
 mod tools;
 
 mod embedded {
-    include!(concat!(env!("OUT_DIR"), "/topics.rs"));
+    pub(crate) static TOPICS: &[(&str, &str)] = include!("embedded/topics.in");
 }
 
 /// One file of the skill: its path under the skills folder and its text.

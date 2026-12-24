@@ -72,3 +72,24 @@ fn a_gate_s_inputs_are_the_files_it_reads() {
     let one = of("paths = [\"a/**\"]\n");
     assert_eq!(one, (1, sha256_hex(line("a/x").as_bytes())));
 }
+
+#[test]
+fn a_checkout_s_source_is_its_manifests_packs_and_crates_src() {
+    let manifests = ["Cargo.lock", "Cargo.toml", "crates/a/Cargo.toml"];
+    let built = [&manifests[..], &["crates/a/src/lib.rs", "packs/p"]].concat();
+    let all = [&built[..], &["a/Cargo.toml", "crates/a/tests/t.rs"]].concat();
+    let all: Vec<_> = all.into_iter().map(|p| (p, p)).collect();
+    let dir = Dir::of("inputs-source", &all);
+    dir.commit("one");
+    let source = || {
+        let inputs = read(dir.path(), &*dir.repo).expect("inputs");
+        inputs.source(dir.path()).expect("source")
+    };
+    let line = |p: &&str| format!("{} {p}\n", sha256_hex(p.as_bytes()));
+    let want = sha256_hex(built.iter().map(line).collect::<String>().as_bytes());
+    assert_eq!(source(), want);
+    dir.write("a/Cargo.toml", "66");
+    assert_eq!(source(), want);
+    dir.write("packs/p", "55");
+    assert_ne!(source(), want);
+}

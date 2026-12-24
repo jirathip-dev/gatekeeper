@@ -1,4 +1,4 @@
-use gatekeeper_engine::cache::{self, Ident, Results};
+use gatekeeper_engine::cache::{self, Ident, Results, inputs::Inputs};
 use gatekeeper_engine::programs::Programs;
 use gatekeeper_engine::repo::Repo;
 use gatekeeper_engine::run::{self, RunCtx};
@@ -175,9 +175,13 @@ impl Caller<'_> {
         base.join("gatekeeper")
     }
 
-    pub(crate) fn ident(&self, config: &Config) -> Ident {
-        let own = gatekeeper_engine::config::tools(config, &self.root);
-        Ident::current(&self.root, &own, &*self.programs)
+    pub(crate) fn ident(&self, config: &Config, inputs: &Inputs) -> Result<Ident, Error> {
+        let real = |p: &Path| p.canonicalize().ok();
+        let built = (self.var)("GATEKEEPER_CHECKOUT").and_then(|p| real(Path::new(&p)));
+        let here = built.is_some() && built == real(&self.root);
+        let source = here.then(|| inputs.source(&self.root)).transpose()?;
+        let own = config::tools(config, &self.root);
+        Ident::current(&self.root, &own, source, &*self.programs)
     }
 }
 
@@ -204,6 +208,8 @@ pub fn results(
     let (CacheMode::Use { read, write }, Some(cfg)) = (&mode, &config.cache) else {
         return Ok((mode, None));
     };
+    let inputs = cache::inputs::read(&caller.root, &*caller.repo)?;
+    let ident = caller.ident(config, &inputs)?;
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let now = now.map_or(0, |d| d.as_secs());
     let results = Results {
@@ -213,8 +219,8 @@ pub fn results(
         config: cfg.clone(),
         now,
         salt: (now / 60).to_string(),
-        ident: caller.ident(config),
-        inputs: cache::inputs::read(&caller.root, &*caller.repo)?,
+        ident,
+        inputs,
     };
     Ok((mode, Some(results)))
 }

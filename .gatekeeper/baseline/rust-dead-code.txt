@@ -1,6 +1,5 @@
 crates/gatekeeper-engine/src/health/flaky.rs: pub fn quarantined: no other crate names it
 crates/gatekeeper-engine/src/health/judge.rs: pub const SLOW: no other crate names it
-crates/gatekeeper-engine/src/lib.rs: pub const SOURCE: no other crate names it
 crates/gatekeeper-engine/src/pin.rs: pub const REPO: no other crate names it
 crates/gatekeeper-engine/src/run/cx.rs: pub fn gate_env: no other crate names it
 crates/gatekeeper-model/src/health.rs: pub const QUARANTINE_DAYS: no other crate names it
