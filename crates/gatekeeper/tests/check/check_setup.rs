@@ -70,7 +70,7 @@ fn setup_json_prints_nothing_in_a_repo_that_does_not_use_gatekeeper() {
 }
 
 #[test]
-fn setup_json_asks_no_benchmark_of_a_repo_with_no_app() {
+fn bug_381_setup_json_asks_no_benchmark_of_a_repo_with_no_app() {
     let config = "packs = []\nintegration = \"main\"\npin = \"checkout\"\n";
     let root = repo("setup-no-app", config, &[]);
     let (code, out) = gk(&root, &["setup", "--json"], &[]);

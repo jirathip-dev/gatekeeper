@@ -3,10 +3,19 @@ use std::hash::{DefaultHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
+fn is_ignored(path: &Path) -> bool {
+    let fixture_lock = path.ends_with("Cargo.lock")
+        && path
+            .ancestors()
+            .nth(2)
+            .is_some_and(|cases| cases.ends_with("rust/fixtures/dead-code"));
+    fixture_lock || path.ends_with("swift/anti-slop")
+}
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
-        if path.ends_with("swift/anti-slop") {
+        if is_ignored(&path) {
             continue;
         }
         if path.is_dir() {

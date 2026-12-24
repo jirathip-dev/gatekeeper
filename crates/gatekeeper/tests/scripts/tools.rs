@@ -223,7 +223,7 @@ echo "root=$REPO_ROOT version=$VERSION"
 "#;
 
 #[test]
-fn a_build_script_gets_the_checkout_root_in_repo_root_with_no_forge_variable_set() {
+fn bug_335_a_build_script_gets_the_checkout_root_in_repo_root_with_no_forge_variable_set() {
     let t = checkout("tools-repo-root", "probe.toml", PROBE, false);
     let out = build(&t);
     let text = String::from_utf8_lossy(&out.stdout);

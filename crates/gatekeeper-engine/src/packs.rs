@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn materialize_twice_leaves_unchanged_mtime_alone() {
+    fn bug_393_materialize_twice_leaves_unchanged_mtime_alone() {
         let dir = scratch("unchanged-mtime");
         materialize("rust/files/", &dir).expect("first materialize");
         let clippy = dir.join("clippy.toml");

@@ -163,7 +163,7 @@ fn head(r: &Path) -> String {
 }
 
 #[test]
-fn a_release_without_its_linux_binary_is_neither_signed_nor_staged_and_says_why() {
+fn bug_363_a_release_without_its_linux_binary_is_neither_signed_nor_staged_and_says_why() {
     let t = scratch("release-no-linux");
     let r = local_repo(&t, true);
     fs::remove_file(r.join("dist").join(LINUX)).expect("rm");

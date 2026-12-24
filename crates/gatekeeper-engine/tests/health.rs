@@ -3,14 +3,17 @@ use gatekeeper_engine::health::{junit, rerun, spans};
 use gatekeeper_engine::run::{self, RunCtx};
 use gatekeeper_engine::{baseline, ci, plan};
 use gatekeeper_model::{
-    Case, Config, Date, Filter, Flaky, Glob, Host, Plan, Report, RunKind, Runner, Secs, Sighting,
-    TestId, TestsConfig, artifact,
+    Case, Changed, Config, Date, Ended, Filter, Flaky, Glob, Host, Millis, Plan, Report, RunKind,
+    Runner, Secs, Sighting, TestId, TestsConfig, artifact,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "support/rng.rs"]
+mod rng;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -157,15 +160,241 @@ fn each_pure_case_reruns_and_judges_as_its_folder_expects() {
 }
 
 #[test]
+fn bug_378_for_any_times_a_slow_test_the_pull_request_did_not_touch_never_fails_it() {
+    let mut next = rng::rng();
+    for _ in 0..500 {
+        let (mut changed, mut slow) = (BTreeSet::new(), BTreeSet::new());
+        let (mut first, mut again, mut want) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..next(8) {
+            let mut run = || {
+                let ms = [0, 1999, 2000, 2001, 5000][usize::try_from(next(5)).expect("usize")];
+                passed("app", &format!("tests::t{i}"), ms)
+            };
+            let (one, two) = (run(), run());
+            if next(3) == 0 {
+                slow.insert(one.id());
+            }
+            if next(2) == 0 {
+                let name = format!("t{i}");
+                changed.insert(Changed::RustFn {
+                    binary: "app".into(),
+                    module: String::new(),
+                    name,
+                });
+                if one.took.min(two.took) > Millis(2000) {
+                    want.push(one.id());
+                }
+            }
+            first.push(one);
+            again.push(two);
+        }
+        let runs = [first, again];
+        let e = Evidence {
+            runs: &runs,
+            changed: &changed,
+            slow: &slow,
+            flaky: &[],
+            soak: &BTreeMap::new(),
+            budget: Secs(2),
+            kind: RunKind::PullRequest,
+            root: ".",
+            today: today().parse().expect("today"),
+        };
+        let found = judge::verdict(&e).findings;
+        assert_eq!(found.len(), want.len(), "{runs:?} {changed:?}: {found:?}");
+        for (line, id) in found.iter().zip(&want) {
+            assert!(line.starts_with(&format!("over 2 s: {id} took ")), "{line}");
+        }
+    }
+}
+
+#[test]
+fn bug_180_for_any_wiring_lines_only_the_wired_module_counts_as_changed() {
+    let mut next = rng::rng();
+    let krates = BTreeMap::from([("crates/app".to_owned(), "app".to_owned())]);
+    let path = "crates/app/tests/it/main.rs".to_owned();
+    for _ in 0..500 {
+        let (mut wiring, mut want) = (Vec::new(), BTreeSet::new());
+        for i in 0..next(8) {
+            let vis = ["", "pub ", "pub(crate) "][usize::try_from(next(3)).expect("usize")];
+            wiring.push(match next(4) {
+                0 => "\n".to_owned(),
+                1 => format!("{vis}use a::b{i};\n"),
+                2 => format!("{vis}use a::{{\n    b{i},\n    c,\n}};\n"),
+                _ => {
+                    want.insert(Changed::RustFile {
+                        binary: "app::it".into(),
+                        module: format!("m{i}::"),
+                    });
+                    format!("{vis}mod m{i};\n")
+                }
+            });
+        }
+        let text = wiring.concat();
+        let lines = u32::try_from(text.lines().count()).expect("u32");
+        let text = text + "#[test]\nfn runs() {\n    b();\n}\n";
+        let touched = BTreeMap::from([(path.clone(), (1..=lines).collect())]);
+        let texts = BTreeMap::from([(path.clone(), text)]);
+        let got = spans::changed(&touched, &texts, &krates, &TestsConfig::default());
+        assert_eq!(got, want, "{texts:?}");
+    }
+}
+
+#[test]
+fn a_test_function_spans_its_attribute_to_its_own_closing_brace() {
+    let text = "#[test]\nfn a(\n) {\n    b();\n}\nfn helper() {}\n#[test]\nfn c() {}\n";
+    assert_eq!(
+        spans::test_fns(text),
+        [("a".to_owned(), 1..=5), ("c".to_owned(), 7..=8)]
+    );
+}
+
+fn passed(class: &str, name: &str, ms: u64) -> Case {
+    Case {
+        class: class.into(),
+        name: name.into(),
+        took: Millis(ms),
+        ended: Ended::Passed,
+    }
+}
+
+#[test]
+fn a_listed_test_stays_listed_down_to_half_the_budget() {
+    let runs = [vec![
+        passed("app", "half", 1000),
+        passed("app", "faster", 999),
+    ]];
+    let slow: BTreeSet<TestId> = runs[0].iter().map(Case::id).collect();
+    let e = Evidence {
+        runs: &runs,
+        changed: &BTreeSet::new(),
+        slow: &slow,
+        flaky: &[],
+        soak: &BTreeMap::new(),
+        budget: Secs(2),
+        kind: RunKind::Lane,
+        root: ".",
+        today: today().parse().expect("today"),
+    };
+    assert_eq!(
+        judge::verdict(&e).kept,
+        BTreeSet::from([TestId("app half".into())])
+    );
+}
+
+#[test]
+fn a_rerun_names_its_files_once_and_runs_the_whole_line_past_200_tests() {
+    let cases = [
+        passed("src/b.test.ts", "one", 1),
+        passed("src/a.test.ts", "one", 1),
+        passed("src/b.test.ts", "two", 1),
+    ];
+    let again: Vec<&Case> = cases.iter().collect();
+    assert_eq!(
+        rerun::files(&again, "web/"),
+        ["web/src/a.test.ts", "web/src/b.test.ts"]
+    );
+    let one = &cases[0];
+    assert_eq!(
+        rerun::only(Runner::Vitest, &vec![one; rerun::MOST]),
+        "'src/b.test.ts'"
+    );
+    assert_eq!(rerun::only(Runner::Vitest, &vec![one; rerun::MOST + 1]), "");
+}
+
+#[test]
+fn a_changed_file_is_the_binary_and_module_nextest_names() {
+    let krates = BTreeMap::from([("crates/app".to_owned(), "app".to_owned())]);
+    for (path, binary, module) in [
+        ("src/lib.rs", "app", ""),
+        ("src/main.rs", "app::bin/app", ""),
+        ("src/bin/tool.rs", "app::bin/tool", ""),
+        ("src/a/b.rs", "app", "a::b::"),
+        ("tests/it.rs", "app::it", ""),
+        ("tests/it/main.rs", "app::it", ""),
+        ("tests/it/sub.rs", "app::it", "sub::"),
+        ("tests/it/sub/mod.rs", "app::it", "sub::"),
+    ] {
+        let path = format!("crates/app/{path}");
+        assert_eq!(spans::binary(&path, &krates).as_deref(), Some(binary));
+        let text = "#[cfg(test)]\nmod tests {\n    const N: u32 = 1;\n}\n";
+        let touched = BTreeMap::from([(path.clone(), BTreeSet::from([3]))]);
+        let texts = BTreeMap::from([(path.clone(), text.to_owned())]);
+        let want = Changed::RustFile {
+            binary: binary.into(),
+            module: module.into(),
+        };
+        let got = spans::changed(&touched, &texts, &krates, &TestsConfig::default());
+        assert_eq!(got, BTreeSet::from([want]), "{path}");
+    }
+    assert_eq!(spans::binary("web/src/a.ts", &krates), None);
+}
+
+#[test]
+fn a_changed_ts_test_file_counts_and_a_ts_source_or_swift_test_does_not() {
+    let at = |path: &str| {
+        let touched = BTreeMap::from([(path.to_owned(), BTreeSet::from([1]))]);
+        let texts = BTreeMap::from([(path.to_owned(), "line\n".to_owned())]);
+        spans::changed(&touched, &texts, &BTreeMap::new(), &TestsConfig::default())
+    };
+    assert_eq!(
+        at("src/a.test.ts"),
+        BTreeSet::from([Changed::TsFile("src/a.test.ts".into())])
+    );
+    assert_eq!(at("src/a.ts"), BTreeSet::new());
+    assert_eq!(at("Tests/AppTests/ATests.swift"), BTreeSet::new());
+}
+
+#[test]
+fn a_soak_file_of_either_runner_is_never_rerun_and_always_a_finding() {
+    let soak = BTreeMap::from([
+        ("app::perf".to_owned(), "tests/perf.rs".to_owned()),
+        (
+            "web/src/a.test.ts".to_owned(),
+            "web/src/a.test.ts".to_owned(),
+        ),
+    ]);
+    let changed = BTreeSet::from([
+        Changed::RustFile {
+            binary: "app::perf".into(),
+            module: String::new(),
+        },
+        Changed::TsFile("web/src/a.test.ts".into()),
+    ]);
+    for (class, file) in [
+        ("app::perf", "tests/perf.rs"),
+        ("src/a.test.ts", "web/src/a.test.ts"),
+    ] {
+        let runs = [vec![passed(class, "runs", 1)]];
+        let e = Evidence {
+            runs: &runs,
+            changed: &changed,
+            slow: &BTreeSet::new(),
+            flaky: &[],
+            soak: &soak,
+            budget: Secs(2),
+            kind: RunKind::Lane,
+            root: "web",
+            today: today().parse().expect("today"),
+        };
+        assert_eq!(ids(&judge::rerun_set(&runs[0], &e)), []);
+        assert_eq!(
+            judge::verdict(&e).findings,
+            [format!(
+                "soak: {class} runs ran here, but {file} is a [tests] soak file: it runs in a nightly gate only"
+            )]
+        );
+    }
+}
+
+#[test]
 fn junit_files_of_both_runners_read_every_case() {
     let nextest = junit_file("nextest.xml");
     let vitest = junit_file("vitest.xml");
     assert_eq!(nextest.len(), 4);
     assert_eq!(vitest.len(), 4);
     let failed = |cases: &[Case]| {
-        let f = cases
-            .iter()
-            .filter(|c| c.ended == gatekeeper_model::Ended::Failed);
+        let f = cases.iter().filter(|c| c.ended == Ended::Failed);
         f.map(Case::id).collect::<Vec<_>>()
     };
     assert_eq!(

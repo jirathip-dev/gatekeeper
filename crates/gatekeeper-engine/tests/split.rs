@@ -6,6 +6,9 @@ use std::fs;
 use std::num::NonZeroU32;
 use std::path::Path;
 
+#[path = "support/rng.rs"]
+mod rng;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Case {
@@ -47,18 +50,12 @@ fn each_split_case_slices_exactly_as_its_folder_expects() {
         assert_eq!(got, case.slices, "{name}");
         seen += 1;
     }
-    assert_eq!(seen, 5);
+    assert_eq!(seen, 6);
 }
 
 #[test]
 fn for_any_timings_the_shards_are_a_partition() {
-    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
-    let mut next = move |n: u64| {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        state % n
-    };
+    let mut next = rng::rng();
     for _ in 0..500 {
         let files: BTreeSet<TestFile> = (0..next(40))
             .map(|i| TestFile(format!("t{i}.test.ts")))

@@ -71,7 +71,7 @@ fn a_projects_gate_runs_over_the_affected_projects_and_a_file_outside_them_widen
 const LISTED: &str = "about = \"builds per project\"\nfix = \"none\"\nbudget_secs = 5\nprojects = [\"crates/*\"]\npaths = [\"ci/**\"]\nrun = \"echo built {projects}\"\n";
 
 #[test]
-fn a_projects_gate_widens_only_on_the_outside_files_its_paths_list() {
+fn bug_302_a_projects_gate_widens_only_on_the_outside_files_its_paths_list() {
     let config = format!("{CONFIG}\n[scope]\ngraphs = [\"cargo\"]\n");
     let root = repo("listed", &config, &[("unit", UNIT), ("build", LISTED)]);
     workspace(&root);
@@ -327,7 +327,7 @@ fn without_scope_a_projects_gate_runs_over_the_whole_workspace() {
 const MACHETE: &str = "#!/bin/sh\necho \"$@\" > bin/args\nfor a in \"$@\"; do\n  case $a in --*) ;; *) [ -f \"$a/Cargo.toml\" ] || { echo \"found no Cargo.toml in $a\" >&2; exit 2; } ;; esac\ndone\n";
 
 #[test]
-fn dead_code_gives_cargo_machete_only_the_cargo_projects_of_a_mixed_workspace() {
+fn bug_322_dead_code_gives_cargo_machete_only_the_cargo_projects_of_a_mixed_workspace() {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("machete-mixed");
     let to = root.to_string_lossy().into_owned();
     let case = "rust/dead-code/mixed-workspace";

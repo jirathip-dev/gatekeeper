@@ -88,8 +88,8 @@ fn generated() -> Vec<String> {
 }
 
 #[test]
-fn a_patch_bump_of_the_release_targets_leaves_no_generated_file_or_fixture_pin_on_the_old_version()
-{
+fn bug_368_a_patch_bump_of_the_release_targets_leaves_no_generated_file_or_fixture_pin_on_the_old_version()
+ {
     let new = next_patch(OLD);
     let files = bumped(&new);
     let stale: Vec<String> = generated()

@@ -69,3 +69,19 @@ pub(crate) fn parse_shrink_list(text: &str) -> ShrinkEntries {
         invalid,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shrink_list_reads_its_paths_and_names_each_double_and_each_bad_one() {
+        let got = parse_shrink_list("# old UI\n\n  src/a.rs \nsrc/b.rs\nsrc/a.rs\n/abs\n../up\n");
+        assert_eq!(
+            got.entries,
+            BTreeSet::from(["src/a.rs".to_owned(), "src/b.rs".to_owned()])
+        );
+        assert_eq!(got.dupes, ["src/a.rs"]);
+        assert_eq!(got.invalid, ["/abs", "../up"]);
+    }
+}

@@ -52,3 +52,27 @@ pub(crate) fn laws(bodies: &str) -> Vec<String> {
     };
     bodies.lines().filter_map(parse).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::laws;
+
+    #[test]
+    fn a_law_trailer_names_pack_gate_issue_and_ask_or_is_no_trailer() {
+        let good = "a change\n\n  Law: local/kani (#12, q3)\nLaw: rust/fmt (#1, q20)\n";
+        assert_eq!(laws(good), ["local/kani", "rust/fmt"]);
+        for bad in [
+            "Law: kani (#12, q3)",
+            "Law: /kani (#12, q3)",
+            "Law: local/ (#12, q3)",
+            "Law: local/a b (#12, q3)",
+            "Law: local/kani (#, q3)",
+            "Law: local/kani (#x, q3)",
+            "Law: local/kani (#12, q)",
+            "Law: local/kani (#12, qx)",
+            "Law: local/kani (#12, q3",
+        ] {
+            assert_eq!(laws(bad), Vec::<String>::new(), "{bad}");
+        }
+    }
+}

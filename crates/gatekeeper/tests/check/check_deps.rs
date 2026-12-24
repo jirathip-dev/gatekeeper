@@ -67,7 +67,7 @@ fn deps_fails_lockfile_growth_alike_on_a_lane_and_in_ci_checks_only_the_list_on_
 }
 
 #[test]
-fn deps_passes_a_release_pr_of_growth_already_on_the_integration_branch_and_still_fails_a_feature_pr()
+fn bug_97_deps_passes_a_release_pr_of_growth_already_on_the_integration_branch_and_still_fails_a_feature_pr()
  {
     let (root, main) = grown_deps_repo("deps-release");
     git(&root, &["update-ref", "refs/remotes/origin/main", &main]);

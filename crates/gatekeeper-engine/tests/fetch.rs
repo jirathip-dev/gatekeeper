@@ -189,7 +189,7 @@ fn a_built_tools_archive_is_fetched_by_its_pin_and_refused_with_a_wrong_checksum
 }
 
 #[test]
-fn a_failed_setup_caches_nothing_and_the_next_fetch_runs_setup_again() {
+fn bug_380_a_failed_setup_caches_nothing_and_the_next_fetch_runs_setup_again() {
     let dir = scratch("fetch-setup-retry");
     let (url, bytes) = built_archive(&dir);
     let cache = dir.join("cache");

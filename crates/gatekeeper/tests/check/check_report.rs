@@ -21,7 +21,7 @@ fn more(n: usize) -> String {
 }
 
 #[test]
-fn a_failed_gate_prints_every_log_line_by_default() {
+fn bug_347_a_failed_gate_prints_every_log_line_by_default() {
     let root = loud("report-default", "");
     let (code, out) = gk(&root, &["check"], &[]);
     assert_eq!(code, 1, "{out}");

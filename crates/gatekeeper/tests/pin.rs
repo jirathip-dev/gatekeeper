@@ -216,7 +216,7 @@ fn pin_refuses_a_signature_whose_trusted_comment_names_another_tag() {
 }
 
 #[test]
-fn pin_fetches_farrier_from_its_pinned_asset_and_refuses_one_whose_sha256_differs() {
+fn bug_41_pin_fetches_farrier_from_its_pinned_asset_and_refuses_one_whose_sha256_differs() {
     let (root, release) = setup(
         "pin-farrier-asset",
         &format!("jirathip-dev/gatekeeper v1.2.3 {SHA}"),
@@ -302,7 +302,7 @@ fn pinned_below_two_releases(name: &str, pinned: &str) -> (PathBuf, PathBuf) {
 }
 
 #[test]
-fn outdated_fails_naming_a_newer_release_whose_signature_is_refused() {
+fn bug_390_outdated_fails_naming_a_newer_release_whose_signature_is_refused() {
     let (root, release) = pinned_below_two_releases("pin-outdated-refused", "1.1.0");
     fs::write(release.join("v1.2.0/refuse"), "").expect("refuse");
     let (code, out) = gatekeeper(&root, &release, "--outdated");
@@ -436,12 +436,13 @@ fn gitlab_era(name: &str) -> (PathBuf, PathBuf, String) {
     let config = read(&root, ".gatekeeper/config.toml").replace("1.0.0", "1.12.0");
     fs::write(root.join(".gatekeeper/config.toml"), &config).expect("config");
     script(&root.join(WRAPPER), GITLAB_ERA);
+    let sum = sha256(Path::new(env!("CARGO_BIN_EXE_gatekeeper")));
     let mut sums: Vec<String> = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
         .iter()
         .map(|target| {
             let asset = release.join(format!("gatekeeper-{target}"));
             fs::copy(env!("CARGO_BIN_EXE_gatekeeper"), &asset).expect("binary");
-            format!("{}  gatekeeper-{target}\n", sha256(&asset))
+            format!("{sum}  gatekeeper-{target}\n")
         })
         .collect();
     sums.push(format!("{}  run\n", sha256(&release.join("run"))));
@@ -476,7 +477,7 @@ fn upgrade(root: &Path, release: &Path) -> (i32, String) {
 }
 
 #[test]
-fn the_documented_upgrade_moves_a_gitlab_era_pin_to_a_github_release() {
+fn bug_367_the_documented_upgrade_moves_a_gitlab_era_pin_to_a_github_release() {
     let (root, release, _) = gitlab_era("pin-upgrade");
     let (code, out) = upgrade(&root, &release);
     assert_eq!(code, 0, "{out}");

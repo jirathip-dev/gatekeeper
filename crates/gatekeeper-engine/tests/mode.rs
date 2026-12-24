@@ -85,3 +85,23 @@ fn a_pull_request_reads_integration_then_its_own_and_unconfigured_is_off() {
         }
     );
 }
+
+#[test]
+fn only_a_push_to_the_integration_branch_writes_its_tier() {
+    let push = |branch: &str| {
+        let branch = branch.into();
+        mode(
+            Some(&config("own")),
+            &Event::Push { branch },
+            false,
+            false,
+            "staging",
+        )
+    };
+    let writes = CacheMode::Use {
+        read: Vec::new(),
+        write: Some(Tier::Integration),
+    };
+    assert_eq!(push("staging"), writes);
+    assert_eq!(push("main"), CacheMode::Off(Off::NotAPullRequest));
+}

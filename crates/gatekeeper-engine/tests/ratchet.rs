@@ -1,10 +1,13 @@
 use gatekeeper_engine::ratchet::pubs::{self, Member};
 use gatekeeper_engine::ratchet::{judge, reports, trailer};
-use gatekeeper_model::Glob;
+use gatekeeper_model::{CountName, Counted, Glob};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+
+#[path = "support/rng.rs"]
+mod rng;
 
 #[derive(Deserialize)]
 struct Dir {
@@ -94,4 +97,65 @@ fn each_ratchet_case_reads_its_input_into_exactly_its_lines() {
         seen += 1;
     }
     assert_eq!(seen, 14);
+}
+
+#[test]
+fn bug_186_for_any_list_an_entry_that_only_moved_is_never_new() {
+    let mut next = rng::rng();
+    for _ in 0..500 {
+        let (mut before, mut after, mut new) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..next(12) {
+            let line = format!("src/a{}.rs: fn f{i}: over 60 lines", next(3));
+            let moved = format!("src/moved{}.rs: fn f{i}: over 60 lines", next(3));
+            match next(4) {
+                0 => {
+                    new.push(line.clone());
+                    after.push(line);
+                }
+                1 => before.push(line),
+                2 => {
+                    before.push(line.clone());
+                    after.push(line);
+                }
+                _ => {
+                    before.push(line);
+                    after.push(moved);
+                }
+            }
+        }
+        before.reverse();
+        let (before, after) = (before.join("\n"), after.join("\n"));
+        assert_eq!(judge::added(&before, &after), new, "{before}\n->\n{after}");
+    }
+}
+
+#[test]
+fn a_ceiling_is_met_from_its_top_down_to_one_line_over_a_whole_step_under_it() {
+    let at = |n: u32, lowest: Option<u32>| {
+        let c = Counted {
+            name: CountName::duplication(),
+            n,
+            step: 5,
+            unit: "lines",
+            gate: "core/duplication",
+        };
+        judge::ceiling(&c, lowest)
+    };
+    let lower = "./.gatekeeper/run baseline core/duplication";
+    assert_eq!(at(3, None), [format!("duplication: no ceiling: {lower}")]);
+    assert_eq!(
+        at(11, Some(10)),
+        ["duplication: 11 lines, over the ceiling 10"]
+    );
+    assert_eq!(at(10, Some(10)), Vec::<String>::new());
+    assert_eq!(at(6, Some(10)), Vec::<String>::new());
+    assert_eq!(
+        at(5, Some(10)),
+        [format!(
+            "duplication: 5 lines, a step under the ceiling 10: {lower}"
+        )]
+    );
+    for (n, step, want) in [(0, 5, 0), (1, 5, 5), (5, 5, 5), (6, 5, 10), (7, 0, 7)] {
+        assert_eq!(judge::fits(n, step), want, "{n} by {step}");
+    }
 }
