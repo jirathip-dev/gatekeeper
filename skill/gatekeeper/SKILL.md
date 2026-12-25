@@ -1,9 +1,9 @@
 ---
 name: gatekeeper
-description: Read, fix and rerun a failing gatekeeper gate (gatekeeper 1.15.0).
+description: Read, fix and rerun a failing gatekeeper gate (gatekeeper 1.16.0).
 ---
 
-# gatekeeper 1.15.0
+# gatekeeper 1.16.0
 
 `./.gatekeeper/run check` is what CI runs and what a lane runs. A failing gate prints `FAIL  <pack>/<gate>`, its log (every non-empty line, or the first `[report] fail_lines = <n>` of `.gatekeeper/config.toml` then `… <count> more lines: <log>`; `check --fail-lines <n|all>` overrides it for one run), its `fix:` line, its log path and the command that reruns it alone.
 
