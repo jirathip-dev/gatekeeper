@@ -45,6 +45,10 @@ fn pack() -> impl Strategy<Value = PackId> {
     prop::sample::select(every)
 }
 
+fn part() -> impl Strategy<Value = String> {
+    "[a-z.é]{1,6}".prop_filter("not a name", |p| p != "." && p != "..")
+}
+
 fn number() -> impl Strategy<Value = NonZeroU32> {
     (1..=u32::MAX).prop_filter_map("zero", NonZeroU32::new)
 }
@@ -160,7 +164,7 @@ proptest! {
 
     #[test]
     fn prop_a_path_matches_itself_and_every_wildcard_over_it(
-        parts in prop::collection::vec("[a-z.é]{1,6}", 1..5),
+        parts in prop::collection::vec(part(), 1..5),
         at in any::<prop::sample::Index>(),
     ) {
         let path = parts.join("/");
@@ -170,7 +174,6 @@ proptest! {
             parts[at] = wild.to_owned();
             Glob::try_from(parts.join("/")).expect("glob").matches(&path)
         };
-        prop_assume!(!parts.iter().any(|p| p == "." || p == ".."));
         prop_assert!(Glob::try_from(path.clone()).expect("glob").matches(&path));
         prop_assert!(with("*") && with("**"));
     }
