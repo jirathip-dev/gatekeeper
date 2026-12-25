@@ -99,3 +99,11 @@ fn a_raised_ceiling_only_falls_until_the_next_raise() {
     assert_eq!(found(&promoted, &new, &format!("{first}{second}")), none);
     assert_eq!(found(&promoted, &new, &first).len(), 1);
 }
+
+#[test]
+fn each_refused_file_is_told_its_own_ceiling() {
+    let files = [("old", "1.00", 0), ("one", "1.20", 0), ("two", "1.30", 0)];
+    let said = found(&files, &["one", "two"], "");
+    let own = |said: &String, ceiling| said.contains(&format!(": ceiling {ceiling} is not under"));
+    assert!(own(&said[0], "1.20") && own(&said[1], "1.30"), "{said:?}");
+}
