@@ -2,23 +2,37 @@ use super::judge;
 use crate::baseline::Written;
 use crate::{Error, Result, fs};
 use gatekeeper_model::{Counted, Date};
+use serde_json::Value;
 use std::fmt::Display;
 use std::path::Path;
 use std::str::FromStr;
+
+pub(crate) fn ceiling<T: FromStr<Err: Display>>(file: &Value) -> std::result::Result<T, String> {
+    let value = file.get("ceiling").map(ToString::to_string);
+    let ceiling = value.unwrap_or_default().parse();
+    ceiling.map_err(|e: T::Err| e.to_string())
+}
 
 pub(crate) fn read<T>(root: &Path, dir: &str) -> Result<Vec<(String, T)>>
 where
     T: FromStr<Err: Display>,
 {
+    read_as(root, dir, ceiling)
+}
+
+pub(crate) fn read_as<T>(
+    root: &Path,
+    dir: &str,
+    parse: impl Fn(&Value) -> std::result::Result<T, String>,
+) -> Result<Vec<(String, T)>> {
     let files = fs::named(&root.join(dir), "toml").into_iter();
     let each = files.map(|path| {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let at = format!("{dir}/{name}");
-        let value = fs::toml(&path)?.get("ceiling").map(ToString::to_string);
-        let ceiling = value.unwrap_or_default().parse();
-        ceiling
-            .map(|c| (at.clone(), c))
-            .map_err(|e| Error(format!("{at}: {e}")))
+        match parse(&fs::toml(&path)?) {
+            Ok(c) => Ok((at, c)),
+            Err(e) => Err(Error(format!("{at}: {e}"))),
+        }
     });
     each.collect()
 }
@@ -68,16 +82,26 @@ pub(crate) fn broken<T: Ord + Display>(
 
 pub(crate) fn write<T>(
     root: &Path,
-    (dir, what): (&str, &str),
+    named: (&str, &str),
     today: Date,
     (fits, stem): (T, impl Display),
 ) -> Result<Written>
 where
     T: FromStr<Err: Display> + Ord + Display,
 {
-    let files = read::<T>(root, dir)?;
+    let files = read::<T>(root, named.0)?;
+    let text = format!("ceiling = {fits}\n");
+    add(root, named, &files, (fits, format!("{today}-{stem}"), text))
+}
+
+pub(crate) fn add<T: Ord + Display>(
+    root: &Path,
+    (dir, what): (&str, &str),
+    files: &[(String, T)],
+    (fits, stem, text): (T, String, String),
+) -> Result<Written> {
     let path = root.join(dir);
-    let note = match lowest(&files) {
+    let note = match lowest(files) {
         Some((at, c)) if fits >= *c => {
             let note = format!("{what} fits {fits}, the ceiling is {c} ({at}): nothing written");
             return Ok(Written::note(path, note));
@@ -85,8 +109,8 @@ where
         Some((_, c)) => format!("ceiling {fits} (was {c})"),
         None => format!("ceiling {fits} (the first)"),
     };
-    let file = path.join(format!("{today}-{stem}.toml"));
-    fs::write(&file, format!("ceiling = {fits}\n"))?;
+    let file = path.join(format!("{stem}.toml"));
+    fs::write(&file, text)?;
     Ok(Written {
         lines: 1,
         ..Written::note(file, note)

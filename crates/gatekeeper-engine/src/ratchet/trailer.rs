@@ -2,10 +2,10 @@ use gatekeeper_model::number;
 
 /// One `<word>: [<record>] <old> → <new> (#<issue>, q<N>)` line of a commit body.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Trailer {
+pub struct Trailer<T = u32> {
     pub record: Option<String>,
-    pub old: u32,
-    pub new: u32,
+    pub old: T,
+    pub new: T,
     pub issue: u32,
     pub ask: u32,
 }
@@ -15,7 +15,7 @@ pub(crate) fn asked(refs: &str) -> Option<(u32, u32)> {
     Some((number(issue)?, number(ask)?))
 }
 
-fn parse(line: &str, word: &str) -> Option<Trailer> {
+fn parse<T>(line: &str, word: &str, value: impl Fn(&str) -> Option<T>) -> Option<Trailer<T>> {
     let rest = line.trim().strip_prefix(word)?.strip_prefix(": ")?;
     let (left, rest) = rest.split_once(" → ")?;
     let (record, old) = match left.rsplit_once(' ') {
@@ -27,8 +27,8 @@ fn parse(line: &str, word: &str) -> Option<Trailer> {
     let (issue, ask) = asked(refs)?;
     Some(Trailer {
         record,
-        old: number(old)?,
-        new: number(new)?,
+        old: value(old)?,
+        new: value(new)?,
         issue,
         ask,
     })
@@ -37,7 +37,16 @@ fn parse(line: &str, word: &str) -> Option<Trailer> {
 /// Every well-formed `<word>:` trailer in the commit bodies, in order.
 #[must_use]
 pub fn find(bodies: &str, word: &str) -> Vec<Trailer> {
-    bodies.lines().filter_map(|l| parse(l, word)).collect()
+    find_as(bodies, word, number)
+}
+
+pub(crate) fn find_as<T>(
+    bodies: &str,
+    word: &str,
+    value: impl Fn(&str) -> Option<T>,
+) -> Vec<Trailer<T>> {
+    let each = bodies.lines();
+    each.filter_map(|l| parse(l, word, &value)).collect()
 }
 
 #[must_use]

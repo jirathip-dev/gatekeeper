@@ -1,12 +1,11 @@
 use crate::Result;
 use crate::baseline::Written;
-use crate::health::{self, flaky, ratchet};
-use crate::ratchet::folder;
+use crate::health::ratchet::{self, LOWER};
+use crate::health::{self, flaky};
+use crate::ratchet::{change, folder};
 use crate::repo::{Files, Side};
 use crate::run::CheckCx as Cx;
 use gatekeeper_model::{Ceiling, Flaky, Lines, TestId};
-
-const LOWER: &str = "./.gatekeeper/run baseline core/test-health";
 
 pub(crate) fn lines(cx: &Cx) -> Result<Lines> {
     let files = cx.repo.files(Files::Tracked)?;
@@ -83,14 +82,19 @@ fn flaky(cx: &Cx) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// The test-to-src line ratio under the lowest ceiling in `ci/tests/ratio.d/`, no ceiling file edited, deleted or raised; each flaky entry with its issue, in its 7 days.
+/// The test-to-src line ratio under the ceiling in `ci/tests/ratio.d/` (the lowest file of the newest raise), no ceiling file edited or deleted, none raised unless a commit carries its `Ratchet: test-health` trailer; each flaky entry with its issue, in its 7 days.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let lines = lines(cx)?;
     let files = ratchet::read(cx.root)?;
     let mut out = Vec::new();
     if let Some(base) = cx.base {
         let changes = cx.repo.changes(base, Side::Head, ratchet::DIR)?;
-        let broken = folder::broken(&files, &changes, &format!(" ({LOWER})"));
+        let bodies = if changes.is_empty() {
+            String::new()
+        } else {
+            change::bodies(cx, base)?
+        };
+        let broken = ratchet::broken(&files, &changes, &bodies);
         out.extend(broken.into_iter().map(|(p, why)| format!("{p}: {why}")));
     }
     out.extend(flaky(cx)?);
@@ -100,10 +104,10 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
             "no ceiling in {}: start it ({LOWER})",
             ratchet::DIR
         )),
-        Some((at, c)) if !c.holds(lines) => {
+        Some((at, c)) if !c.ceiling.holds(lines) => {
             Some(format!("ratio {now} is over the ceiling {c} ({at})"))
         }
-        Some((_, c)) if Ceiling::fits(lines) < *c => Some(format!(
+        Some((_, c)) if Ceiling::fits(lines) < c.ceiling => Some(format!(
             "ratio {now} is a step under the ceiling {c}: lower it ({LOWER})"
         )),
         Some(_) => None,

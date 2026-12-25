@@ -157,7 +157,7 @@ fn a_repo_s_ceilings_and_line_totals_are_read_from_its_files() {
     let ceilings = super::super::ratchet::read(dir.path()).expect("ceilings");
     let ceilings: Vec<_> = ceilings
         .iter()
-        .map(|(f, c)| (f.as_str(), c.hundredths()))
+        .map(|(f, c)| (f.as_str(), c.ceiling.hundredths()))
         .collect();
     assert_eq!(
         ceilings,
