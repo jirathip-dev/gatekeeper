@@ -1,10 +1,8 @@
 use crate::run::{self, CheckCx, RunCtx};
-use crate::{Error, Result, check};
+use crate::{Error, Result, check, fs};
 use gatekeeper_model::{Gate, GateId, Step};
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
-use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 #[must_use]
@@ -21,16 +19,27 @@ fn lines(text: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 pub(crate) fn findings(name: &str, cx: &CheckCx) -> Vec<String> {
-    let found = check::run(name, cx).unwrap_or_else(|e| vec![e.0]);
+    let run = check::RUN.iter().find(|(n, _)| *n == name);
+    let found = run.map_or_else(
+        || Err(Error(format!("no built-in check `{name}`"))),
+        |(_, run)| run(cx),
+    );
+    let found = found.unwrap_or_else(|e| vec![e.0]);
     found.iter().flat_map(|f| lines(f)).collect()
 }
 
 fn read(path: &Path) -> Result<Option<BTreeSet<String>>> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(lines(&text).collect())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Error::at(path, e)),
+    Ok(fs::read_opt(path)?.map(|text| lines(&text).collect()))
+}
+
+pub(crate) fn save(path: &Path, lines: impl Iterator<Item = String>) -> Result<usize> {
+    let text: String = lines.map(|l| l + "\n").collect();
+    if text.is_empty() {
+        fs::remove_file(path)?;
+    } else {
+        fs::write(path, &text)?;
     }
+    Ok(text.lines().count())
 }
 
 pub(crate) struct Baseline {
@@ -77,6 +86,43 @@ pub struct Written {
     pub note: Option<String>,
 }
 
+impl Written {
+    pub(crate) fn note(path: PathBuf, note: impl Into<String>) -> Written {
+        Written {
+            note: Some(note.into()),
+            ..Written::listed(path, 0, Vec::new())
+        }
+    }
+
+    pub(crate) fn listed(path: PathBuf, lines: usize, unlisted: Vec<String>) -> Written {
+        Written {
+            path,
+            lines,
+            unlisted,
+            note: None,
+        }
+    }
+
+    pub(crate) fn join(root: &Path, at: &str, mut each: Vec<Written>, none: &str) -> Written {
+        if each.len() == 1 {
+            return each.remove(0);
+        }
+        let notes = each.iter().map(|w| {
+            let path = w.path.strip_prefix(root).unwrap_or(&w.path).display();
+            format!("{path}: {}", w.note.as_deref().unwrap_or_default())
+        });
+        let mut notes = notes.collect::<Vec<String>>().join("; ");
+        if notes.is_empty() {
+            none.clone_into(&mut notes);
+        }
+        Written {
+            lines: each.iter().map(|w| w.lines).sum(),
+            unlisted: each.into_iter().flat_map(|w| w.unlisted).collect(),
+            ..Written::note(root.join(at), notes)
+        }
+    }
+}
+
 fn check_steps(gate: &Gate) -> Vec<&String> {
     let checks = gate.steps.iter().filter_map(|s| match s {
         Step::Check { check } => Some(check),
@@ -98,10 +144,9 @@ pub fn write(gate: &Gate, cx: &RunCtx) -> Result<Written> {
     let checks = check_steps(gate);
     let scratch = run::out_dir(&cx.root).join("check");
     if let [name] = checks[..]
-        && let Some(written) =
-            check::baseline(name, &cx.check(&scratch.join(name), &OnceCell::new(), &[]))
+        && let Some((_, write)) = check::BASELINE.iter().find(|(n, _)| n == name)
     {
-        return written;
+        return write(&cx.check(&scratch.join(name), &OnceCell::new(), &[]));
     }
     let now = match &gate.timed {
         Some(timed) => crate::health::timed::slow(gate, timed, cx)?,
@@ -125,21 +170,9 @@ pub(crate) fn shrink(root: &Path, id: &GateId, now: BTreeSet<String>) -> Result<
             now.difference(&old).cloned().collect(),
         ),
     };
-    if keep.is_empty() {
-        if path.exists() {
-            fs::remove_file(&path).map_err(|e| Error::at(&path, e))?;
-        }
-    } else {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
-        }
-        let text = keep.iter().fold(String::new(), |t, l| t + l + "\n");
-        fs::write(&path, text).map_err(|e| Error::at(&path, e))?;
-    }
-    Ok(Written {
-        path,
-        lines: keep.len(),
-        unlisted,
-        note: None,
-    })
+    let lines = save(&path, keep.into_iter())?;
+    Ok(Written::listed(path, lines, unlisted))
 }
+
+#[cfg(test)]
+mod tests;

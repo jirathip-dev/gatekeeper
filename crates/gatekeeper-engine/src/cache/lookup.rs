@@ -2,11 +2,11 @@ use super::Results;
 use gatekeeper_model::{Key, KeyParts, Record, Refusal, Tier};
 use sha2::{Digest, Sha256};
 
-pub(crate) enum Lookup {
+pub(crate) enum Lookup<R = Record> {
     Miss,
     Refused(Tier, Refusal),
-    Hit(Record),
-    Recheck(Tier, Record),
+    Hit(R),
+    Recheck(Tier, R),
 }
 
 fn judge(
@@ -17,17 +17,14 @@ fn judge(
     res: &Results,
 ) -> Option<Refusal> {
     let max_age = u64::from(res.config.max_age_days.get()) * 86_400;
-    [
-        (record.parts != *parts, Refusal::PartsDiffer),
-        (record.key != *key, Refusal::KeyMismatch),
-        (record.proof.tier != tier, Refusal::WrongTier),
-        (
-            res.now.saturating_sub(record.proof.at) > max_age,
-            Refusal::Expired,
-        ),
-    ]
-    .into_iter()
-    .find_map(|(bad, why)| bad.then_some(why))
+    let age = res.now.saturating_sub(record.proof.at);
+    match () {
+        () if record.parts != *parts => Some(Refusal::PartsDiffer),
+        () if record.key != *key => Some(Refusal::KeyMismatch),
+        () if record.proof.tier != tier => Some(Refusal::WrongTier),
+        () if age > max_age => Some(Refusal::Expired),
+        () => None,
+    }
 }
 
 fn sampled(key: &Key, res: &Results) -> bool {
@@ -37,25 +34,42 @@ fn sampled(key: &Key, res: &Results) -> bool {
     u32::from_be_bytes(word) % res.config.recheck == 0
 }
 
-pub(crate) fn lookup(
+pub(super) fn lookup(
     key: &Key,
     parts: &KeyParts,
-    found: Vec<(Tier, Option<Record>)>,
+    found: impl Iterator<Item = (Tier, Option<Record>)>,
     res: &Results,
 ) -> Lookup {
-    let mut refused = None;
+    let refusal = |tier, record: &Record| judge(tier, key, parts, record, res);
+    choose(found, refusal, || sampled(key, res))
+}
+
+fn choose<R>(
+    found: impl IntoIterator<Item = (Tier, Option<R>)>,
+    refusal: impl Fn(Tier, &R) -> Option<Refusal>,
+    recheck: impl Fn() -> bool,
+) -> Lookup<R> {
+    let mut refused = Lookup::Miss;
     for (tier, record) in found {
-        let why = record.as_ref().map_or(Some(Refusal::Unreadable), |r| {
-            judge(tier, key, parts, r, res)
-        });
-        match (why, record) {
-            (Some(why), _) => {
-                refused.get_or_insert((tier, why));
-            }
-            (None, Some(record)) if sampled(key, res) => return Lookup::Recheck(tier, record),
-            (None, Some(record)) => return Lookup::Hit(record),
-            (None, None) => {}
+        let why = match record {
+            None => Refusal::Unreadable,
+            Some(record) => match refusal(tier, &record) {
+                Some(why) => why,
+                None if recheck() => return Lookup::Recheck(tier, record),
+                None => return Lookup::Hit(record),
+            },
+        };
+        if matches!(refused, Lookup::Miss) {
+            refused = Lookup::Refused(tier, why);
         }
     }
-    refused.map_or(Lookup::Miss, |(tier, why)| Lookup::Refused(tier, why))
+    refused
 }
+
+#[cfg(kani)]
+#[path = "../../tests/proofs/lookup.rs"]
+mod proofs;
+
+#[cfg(kani)]
+#[path = "../../tests/proofs/choose.rs"]
+mod choice;

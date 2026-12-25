@@ -5,7 +5,7 @@ use std::process::Command;
 pub fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
-        .args(["-c", "commit.gpgsign=false"])
+        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
         .args(args)
         .current_dir(root)
         .output()

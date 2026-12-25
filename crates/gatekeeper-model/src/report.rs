@@ -26,14 +26,6 @@ pub enum Host {
 
 impl Host {
     #[must_use]
-    pub fn budget_mode(self) -> BudgetMode {
-        match self {
-            Host::Ci { warm_cache: true } => BudgetMode::Enforce,
-            _ => BudgetMode::Report,
-        }
-    }
-
-    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Host::Ci { warm_cache: true } => "ci",
@@ -41,12 +33,6 @@ impl Host {
             Host::Lane => "lane",
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BudgetMode {
-    Enforce,
-    Report,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,15 +76,43 @@ pub enum Failure {
     CannotRunHere(Platform),
 }
 
-/// A finished gate's outcome: its steps' result, its time against its budget on this host.
+/// A finished gate's outcome: its steps' result, its time against its budget, which only warm CI enforces.
 #[must_use]
 pub fn judge(steps: Result<(), Failure>, took: Millis, budget: Secs, host: Host) -> Outcome {
     let over = took.0 > u64::from(budget.0).saturating_mul(1000);
-    match (steps, over, host.budget_mode()) {
-        (Err(f), _, _) => Outcome::Failed(f),
-        (Ok(()), true, BudgetMode::Enforce) => Outcome::OverBudget,
-        (Ok(()), slow, _) => Outcome::Passed { slow },
+    match steps {
+        Err(f) => Outcome::Failed(f),
+        Ok(()) if over && host == (Host::Ci { warm_cache: true }) => Outcome::OverBudget,
+        Ok(()) => Outcome::Passed { slow: over },
     }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ProofSource {
+    pub schema: u8,
+    pub head: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProofStatus {
+    Passed,
+    Verified,
+    Empty,
+    Incomplete,
+    Cached,
+    Skipped,
+    Disabled,
+    Failed,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ProofRun {
+    pub law: bool,
+    pub kani: bool,
+    pub nightly: bool,
+    pub status: ProofStatus,
+    pub harnesses: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -106,6 +120,8 @@ pub struct Report {
     pub version: String,
     #[serde(default)]
     pub affected: Option<Affected>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proofs: Option<ProofSource>,
     pub jobs: Vec<JobReport>,
 }
 
@@ -123,6 +139,8 @@ pub struct JobReport {
 pub struct GateReport {
     pub id: GateId,
     pub outcome: Outcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<ProofRun>,
     pub took: Millis,
     pub budget: Secs,
     pub log: String,
@@ -155,6 +173,7 @@ impl GateReport {
         GateReport {
             id: gate.id.clone(),
             outcome,
+            proof: None,
             took: Millis(0),
             budget: gate.budget,
             log: String::new(),
@@ -166,6 +185,15 @@ impl GateReport {
             files: BTreeMap::new(),
             coverage: None,
             flaky: Vec::new(),
+        }
+    }
+
+    fn lone_note(&self) -> ProjectCache {
+        match (&self.outcome, &self.cache) {
+            (Outcome::Cached(hit), _) => ProjectCache::Cached(hit.clone()),
+            (_, Some(CacheNote::Rechecked(proof))) => ProjectCache::Rechecked(proof.clone()),
+            (_, Some(CacheNote::Refused(why))) => ProjectCache::Refused(*why),
+            _ => ProjectCache::Ran,
         }
     }
 }
@@ -187,44 +215,31 @@ impl CacheTotals {
     pub fn of<'a>(gates: impl IntoIterator<Item = &'a GateReport>) -> CacheTotals {
         let mut t = CacheTotals::default();
         for g in gates {
-            if let Some(CacheNote::Projects(p)) = &g.cache {
-                t.add_projects(g, p.values());
-                continue;
+            let rechecked = t.rechecked;
+            match &g.cache {
+                Some(CacheNote::Projects(p)) => p.values().for_each(|note| t.add(note)),
+                _ => t.add(&g.lone_note()),
             }
-            t.gates += 1;
-            match &g.outcome {
-                Outcome::Cached(hit) => {
-                    (t.cached, t.saved.0) = (t.cached + 1, t.saved.0 + hit.took.0);
-                }
-                _ => t.ran.0 += g.took.0,
+            if !matches!(g.outcome, Outcome::Cached(_)) {
+                t.ran.0 += g.took.0;
             }
-            let differed = matches!(g.outcome, Outcome::Failed(Failure::CacheMismatch(_)));
-            t.differed += u32::from(differed);
-            t.rechecked += u32::from(matches!(g.cache, Some(CacheNote::Rechecked(_))));
-            t.refused += u32::from(matches!(g.cache, Some(CacheNote::Refused(_))));
+            if matches!(g.outcome, Outcome::Failed(Failure::CacheMismatch(_))) {
+                t.differed += t.rechecked - rechecked;
+            }
         }
         t
     }
 
-    fn add_projects<'a>(&mut self, g: &GateReport, p: impl Iterator<Item = &'a ProjectCache>) {
-        let mut rechecked = 0;
-        for note in p {
-            self.gates += 1;
-            match note {
-                ProjectCache::Cached(hit) => {
-                    (self.cached, self.saved.0) = (self.cached + 1, self.saved.0 + hit.took.0);
-                }
-                ProjectCache::Rechecked(_) => rechecked += 1,
-                ProjectCache::Refused(_) => self.refused += 1,
-                ProjectCache::Ran => {}
+    fn add(&mut self, note: &ProjectCache) {
+        self.gates += 1;
+        match note {
+            ProjectCache::Cached(hit) => {
+                self.cached += 1;
+                self.saved.0 += hit.took.0;
             }
-        }
-        self.rechecked += rechecked;
-        if !matches!(g.outcome, Outcome::Cached(_)) {
-            self.ran.0 += g.took.0;
-        }
-        if matches!(g.outcome, Outcome::Failed(Failure::CacheMismatch(_))) {
-            self.differed += rechecked;
+            ProjectCache::Rechecked(_) => self.rechecked += 1,
+            ProjectCache::Refused(_) => self.refused += 1,
+            ProjectCache::Ran => {}
         }
     }
 }
@@ -235,3 +250,10 @@ pub struct Kept {
     pub name: String,
     pub files: Vec<String>,
 }
+
+#[cfg(kani)]
+#[path = "../tests/proofs/report.rs"]
+mod proofs;
+
+#[cfg(test)]
+mod tests;

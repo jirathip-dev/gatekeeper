@@ -1,0 +1,10 @@
+#381 without its fix: a repo with no app is asked for a benchmark
+Run: -p gatekeeper --test check
+
+--- a/crates/gatekeeper-engine/src/setup.rs
++++ b/crates/gatekeeper-engine/src/setup.rs
+@@ -162,3 +162,3 @@
+     let mut needs = gates.iter().flat_map(|g| &g.needs);
+-    if has_app && !needs.any(|n| *n == Capability::QuietHost) {
++    if (has_app || !has_app) && !needs.any(|n| *n == Capability::QuietHost) {
+         gaps.push(Gap::repo(

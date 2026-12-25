@@ -1,6 +1,6 @@
 # ADR: per-file test selection for TypeScript (#46)
 
-Note: the line cap this ADR names (`core/cap`, `ci/cap.toml`, `ci/cap.d/`, the `Cap:` trailer) was removed on 2026-11-27 (#133).
+Note: the line cap this ADR names (`core/cap`, `ci/cap.toml`, `ci/cap.d/`, the `Cap:` trailer) was removed on 2026-11-27 (#133). The `replay` command (decision 8, slice S4) was removed on 2026-12-24 (#435).
 
 ## Summary
 

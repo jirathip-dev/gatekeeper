@@ -55,30 +55,26 @@ fn reads(code: &str, walks: bool, own: Option<&str>, change: &Change, ev: &Evide
     let home = ev.graph.owner(path).map(String::as_str);
     let shared = home.filter(|h| own == Some(*h));
     let name = path.rsplit('/').next().unwrap_or(path);
-    let mut whys = Vec::new();
-    if code.contains(path.as_str()) {
-        whys.push(Why::Reads(Read::Path(path.clone())));
-    }
-    if name.trim_start_matches('.').contains('.') && readers::has_token(code, name) {
-        whys.push(Why::Reads(Read::Basename(path.clone())));
-    }
-    if let Some(root) = shared.filter(|_| walks) {
-        whys.push(Why::Reads(Read::Walks(Walk::Project(root.to_owned()))));
-    }
-    if let Some(dir) = readers::named_dir(code, path).filter(|_| walks) {
-        whys.push(Why::Reads(Read::Walks(Walk::Dir(dir))));
-    }
-    if let Some(root) = home.filter(|r| *r != "." && readers::has_token(code, r)) {
-        whys.push(Why::NamesProject(root.to_owned()));
-    }
     let tested = name.contains(".test.") || name.contains(".spec.");
-    if change.kind == ChangeKind::Deleted && !tested {
-        if shared.is_some() {
-            whys.push(Why::Widened(Widen::FormerProject(path.clone())));
-        }
-        if readers::imports(code, path) {
-            whys.push(Why::Widened(Widen::Specifier(path.clone())));
-        }
-    }
-    whys
+    let deleted = change.kind == ChangeKind::Deleted && !tested;
+    let has_ext = name.trim_start_matches('.').contains('.');
+    let project = home.filter(|root| *root != "." && readers::has_token(code, root));
+    let rules = [
+        (code.contains(path.as_str())).then(|| Why::Reads(Read::Path(path.clone()))),
+        (has_ext && readers::has_token(code, name))
+            .then(|| Why::Reads(Read::Basename(path.clone()))),
+        (shared.filter(|_| walks))
+            .map(|root| Why::Reads(Read::Walks(Walk::Project(root.to_owned())))),
+        (readers::named_dir(code, path).filter(|_| walks))
+            .map(|dir| Why::Reads(Read::Walks(Walk::Dir(dir)))),
+        project.map(|root| Why::NamesProject(root.to_owned())),
+        (deleted && shared.is_some()).then(|| Why::Widened(Widen::FormerProject(path.clone()))),
+        (deleted && readers::imports(code, path))
+            .then(|| Why::Widened(Widen::Specifier(path.clone()))),
+    ];
+    rules.into_iter().flatten().collect()
 }
+
+#[cfg(test)]
+#[path = "../../tests/props/select.rs"]
+mod props;

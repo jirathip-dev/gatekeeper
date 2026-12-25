@@ -1,4 +1,6 @@
-use gatekeeper_model::{Glob, Lines, TestsConfig};
+use crate::arch::any;
+use crate::text::{ext, starts_tail};
+use gatekeeper_model::{Lines, TestsConfig};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Side {
@@ -7,16 +9,10 @@ pub(crate) enum Side {
     SrcThenTestTail,
 }
 
-pub(crate) fn starts_tail(line: &str) -> bool {
-    line.trim_start().starts_with("#[cfg(test)]")
-}
-
 pub(crate) fn side(path: &str, config: &TestsConfig) -> Option<Side> {
     let (dirs, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let ext = name.rsplit_once('.').map(|(_, x)| x)?;
     let dir = |f: &dyn Fn(&str) -> bool| dirs.split('/').any(f);
-    let rust = ext == "rs";
-    let test = match ext {
+    let test = match ext(path) {
         "rs" => name == "tests.rs" || dir(&|d| d == "tests" || d == "benches"),
         "ts" | "tsx" | "mts" | "cts" if !name.ends_with(".d.ts") => {
             name.contains(".test.")
@@ -26,14 +22,13 @@ pub(crate) fn side(path: &str, config: &TestsConfig) -> Option<Side> {
         "swift" => dir(&|d| d.ends_with("Tests")),
         _ => return None,
     };
-    let hit = |globs: &[Glob]| globs.iter().any(|g| g.matches(path));
-    if hit(&config.exclude) {
+    if any(&config.exclude, path) {
         return None;
     }
     Some(match () {
-        () if hit(&config.src) => Side::Src,
-        () if test || hit(&config.test) => Side::Test,
-        () if rust => Side::SrcThenTestTail,
+        () if any(&config.src, path) => Side::Src,
+        () if test || any(&config.test, path) => Side::Test,
+        () if ext(path) == "rs" => Side::SrcThenTestTail,
         () => Side::Src,
     })
 }
@@ -48,12 +43,15 @@ pub(crate) fn tagged(side: Side, text: &str) -> impl Iterator<Item = (bool, &str
 
 pub(crate) fn lines(side: Side, text: &str) -> Lines {
     let mut out = Lines::default();
-    for (test, line) in tagged(side, text) {
-        match () {
-            () if line.trim().is_empty() => {}
-            () if test => out.test += 1,
-            () => out.src += 1,
+    for (test, _) in tagged(side, text).filter(|(_, l)| !l.trim().is_empty()) {
+        if test {
+            out.test += 1;
+        } else {
+            out.src += 1;
         }
     }
     out
 }
+
+#[cfg(test)]
+mod tests;

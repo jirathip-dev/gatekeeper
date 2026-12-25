@@ -1,0 +1,9 @@
+about = "a pull request writes only its own cache tier and reads only it and integration, a lane uses only its host tier, only a push to integration writes integration and it reads nothing"
+fix = "Kani found a run with a tier it is not trusted with: fix mode in crates/gatekeeper-engine/src/cache/mode.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/cache/mode.rs", "crates/gatekeeper-engine/tests/proofs/mode.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani --exact --harness cache::mode::proofs::each_run_uses_only_the_tiers_it_is_trusted_with"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/mode.rs"]

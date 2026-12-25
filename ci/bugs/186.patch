@@ -1,0 +1,10 @@
+#186 without its fix: a moved baseline entry counts as new
+Run: -p gatekeeper-engine --test engine
+
+--- a/crates/gatekeeper-engine/src/ratchet/judge.rs
++++ b/crates/gatekeeper-engine/src/ratchet/judge.rs
+@@ -39,3 +39,3 @@
+         .into_iter()
+-        .filter(|l| !moved(l))
++        .filter(|l| !moved(l) || !l.is_empty())
+         .map(str::to_owned)

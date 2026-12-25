@@ -38,98 +38,53 @@ const LANGUAGES: [(&str, Option<PackId>, &[&str]); 7] = [
     ),
 ];
 
-#[derive(Clone, Copy)]
-enum Ratchet {
-    BuildTime,
-    Coverage,
-    Proptest,
-    Mutants,
-    Law,
-}
+type On = fn(&Config, &[Gate]) -> bool;
 
-impl Ratchet {
-    const ALL: [Ratchet; 5] = [
-        Ratchet::BuildTime,
-        Ratchet::Coverage,
-        Ratchet::Proptest,
-        Ratchet::Mutants,
-        Ratchet::Law,
-    ];
+const RATCHETS: [(&str, &str); 5] = [
+    ("build-time", "build and test time"),
+    ("coverage", "line coverage"),
+    ("proptest", "property tests"),
+    ("mutants", "mutation testing"),
+    ("law", "proven invariants"),
+];
 
-    fn name(self) -> &'static str {
-        match self {
-            Ratchet::BuildTime => "build-time",
-            Ratchet::Coverage => "coverage",
-            Ratchet::Proptest => "proptest",
-            Ratchet::Mutants => "mutants",
-            Ratchet::Law => "law",
-        }
-    }
+const RECIPES: [(PackId, &str, On, &str); 6] = [
+    (PackId::Rust, "build-time", |_, _| true, ""),
+    (
+        PackId::Rust,
+        "coverage",
+        |_, gates| covers(gates, CoverageTool::LlvmCov),
+        "add .gatekeeper/gates/coverage.toml: when = \"nightly\", a cargo llvm-cov run writing a JSON summary, and [coverage] tool = \"llvm-cov\" with that summary",
+    ),
+    (
+        PackId::Ts,
+        "coverage",
+        |_, gates| covers(gates, CoverageTool::Vitest),
+        "add .gatekeeper/gates/coverage.toml: when = \"nightly\", a vitest --coverage run writing a JSON summary, and [coverage] tool = \"vitest\" with that summary",
+    ),
+    (
+        PackId::Rust,
+        "proptest",
+        |config, _| config.rust.proptest.is_some(),
+        "add [rust.proptest] paths = [...] to .gatekeeper/config.toml, proptest as a dev-dependency, and property tests whose names hold prop",
+    ),
+    (
+        PackId::Rust,
+        "mutants",
+        |config, _| config.rust.mutants.is_some(),
+        "add [rust.mutants] paths = [...] to .gatekeeper/config.toml; the host's owner runs cargo install cargo-mutants --locked --version 27.1.0",
+    ),
+    (
+        PackId::Rust,
+        "law",
+        |_, gates| gates.iter().any(|g| g.law.is_some()),
+        "add .gatekeeper/gates/law-<name>.toml running {tool:kani} on a #[kani::proof] beside the code, with [law] holds = [the proof's files], on the owner's decision",
+    ),
+];
 
-    fn what(self) -> &'static str {
-        match self {
-            Ratchet::BuildTime => "build and test time",
-            Ratchet::Coverage => "line coverage",
-            Ratchet::Proptest => "property tests",
-            Ratchet::Mutants => "mutation testing",
-            Ratchet::Law => "proven invariants",
-        }
-    }
-
-    fn recipe(self, pack: PackId) -> Option<Recipe> {
-        match (pack, self) {
-            (PackId::Rust, Ratchet::BuildTime) => Some(Recipe::BuiltIn),
-            (PackId::Rust, Ratchet::Coverage) => Some(Recipe::Coverage(CoverageTool::LlvmCov)),
-            (PackId::Ts, Ratchet::Coverage) => Some(Recipe::Coverage(CoverageTool::Vitest)),
-            (PackId::Rust, Ratchet::Proptest) => Some(Recipe::Proptest),
-            (PackId::Rust, Ratchet::Mutants) => Some(Recipe::Mutants),
-            (PackId::Rust, Ratchet::Law) => Some(Recipe::Law),
-            _ => None,
-        }
-    }
-}
-
-enum Recipe {
-    BuiltIn,
-    Coverage(CoverageTool),
-    Proptest,
-    Mutants,
-    Law,
-}
-
-impl Recipe {
-    fn on(&self, config: &Config, gates: &[Gate]) -> bool {
-        match self {
-            Recipe::BuiltIn => true,
-            Recipe::Coverage(tool) => gates
-                .iter()
-                .any(|g| g.coverage.as_ref().is_some_and(|c| c.tool == *tool)),
-            Recipe::Proptest => config.rust.proptest.is_some(),
-            Recipe::Mutants => config.rust.mutants.is_some(),
-            Recipe::Law => gates.iter().any(|g| g.law.is_some()),
-        }
-    }
-
-    fn fix(&self) -> &'static str {
-        match self {
-            Recipe::BuiltIn => "",
-            Recipe::Coverage(CoverageTool::LlvmCov) => {
-                "add .gatekeeper/gates/coverage.toml: when = \"nightly\", a cargo llvm-cov run writing a JSON summary, and [coverage] tool = \"llvm-cov\" with that summary"
-            }
-            Recipe::Coverage(CoverageTool::Vitest) => {
-                "add .gatekeeper/gates/coverage.toml: when = \"nightly\", a vitest --coverage run writing a JSON summary, and [coverage] tool = \"vitest\" with that summary"
-            }
-            Recipe::Proptest => {
-                "add [rust.proptest] paths = [...] to .gatekeeper/config.toml, proptest as a dev-dependency, and property tests whose names hold prop"
-            }
-            Recipe::Mutants => {
-                "add [rust.mutants] paths = [...] to .gatekeeper/config.toml; the host's owner runs cargo install cargo-mutants --locked --version 27.1.0"
-            }
-            Recipe::Law => {
-                "add .gatekeeper/gates/law-<name>.toml running {tool:kani} on a #[kani::proof] beside the code, with [law] holds = [the proof's files], on the owner's decision"
-            }
-        }
-    }
+fn covers(gates: &[Gate], tool: CoverageTool) -> bool {
+    let mut coverage = gates.iter().filter_map(|g| g.coverage.as_ref());
+    coverage.any(|c| c.tool == tool)
 }
 
 impl Gap {
@@ -185,17 +140,17 @@ pub fn gaps(root: &Path) -> Result<Vec<Gap>> {
                 pack_fix(p),
             )),
             (Some(p), _) if on => {
-                for r in Ratchet::ALL {
-                    let gap = format!("{lang}/{}", r.name());
-                    match r.recipe(p) {
+                for (name, what) in RATCHETS {
+                    let gap = format!("{lang}/{name}");
+                    match RECIPES.iter().find(|r| (r.0, r.1) == (p, name)) {
                         None => gaps.push(Gap::tool(
                             gap,
-                            format!("gatekeeper has no {lang} recipe for {}", r.what()),
+                            format!("gatekeeper has no {lang} recipe for {what}"),
                         )),
-                        Some(recipe) if !recipe.on(&config, &gates) => gaps.push(Gap::repo(
+                        Some((_, _, on, fix)) if !on(&config, &gates) => gaps.push(Gap::repo(
                             gap,
-                            format!("{lang} has no {} set up", r.what()),
-                            recipe.fix().to_owned(),
+                            format!("{lang} has no {what} set up"),
+                            (*fix).to_owned(),
                         )),
                         Some(_) => {}
                     }
@@ -204,11 +159,8 @@ pub fn gaps(root: &Path) -> Result<Vec<Gap>> {
             _ => {}
         }
     }
-    if has_app
-        && !gates
-            .iter()
-            .any(|g| g.needs.contains(&Capability::QuietHost))
-    {
+    let mut needs = gates.iter().flat_map(|g| &g.needs);
+    if has_app && !needs.any(|n| *n == Capability::QuietHost) {
         gaps.push(Gap::repo(
             "bench".into(),
             "no benchmark gate measures the app's speed".into(),

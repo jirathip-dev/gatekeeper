@@ -1,7 +1,5 @@
-use crate::common::git;
-use crate::support::{CONFIG, gk, repo};
+use crate::support::{CONFIG, Root, git, gk, repo};
 use std::fs;
-use std::path::PathBuf;
 
 const DEPS: &str =
     "about = \"deps\"\nfix = \"list it\"\nbudget_secs = 5\n\n[[step]]\ncheck = \"deps\"\n";
@@ -12,7 +10,7 @@ fn cargo_lock(sourced: usize) -> String {
     })
 }
 
-fn grown_deps_repo(name: &str) -> (PathBuf, String) {
+fn grown_deps_repo(name: &str) -> (Root, String) {
     let root = repo(name, CONFIG, &[("deps", DEPS)]);
     fs::write(
         root.join("Cargo.toml"),
@@ -67,7 +65,7 @@ fn deps_fails_lockfile_growth_alike_on_a_lane_and_in_ci_checks_only_the_list_on_
 }
 
 #[test]
-fn deps_passes_a_release_pr_of_growth_already_on_the_integration_branch_and_still_fails_a_feature_pr()
+fn bug_97_deps_passes_a_release_pr_of_growth_already_on_the_integration_branch_and_still_fails_a_feature_pr()
  {
     let (root, main) = grown_deps_repo("deps-release");
     git(&root, &["update-ref", "refs/remotes/origin/main", &main]);

@@ -1,0 +1,10 @@
+#335 without its fix: a [build] script gets no REPO_ROOT
+Run: -p gatekeeper --test check
+
+--- a/scripts/tools.sh
++++ b/scripts/tools.sh
+@@ -87,3 +87,3 @@
+     "$py" -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["build"]["script"])' "$path" > "$dir/$tag/build.sh"
+-    (cd "$dir/$tag/work" && OUT="$out" VERSION="$version" REPO_ROOT="$root" bash -euo pipefail "$dir/$tag/build.sh")
++    (cd "$dir/$tag/work" && OUT="$out" VERSION="$version" bash -euo pipefail "$dir/$tag/build.sh")
+     tar -czf "dist/$tag/$name-$version-$host.tar.gz" -C "$out" .

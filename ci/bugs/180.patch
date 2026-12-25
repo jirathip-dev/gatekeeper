@@ -1,0 +1,10 @@
+#180 without its fix: a module wiring line counts as a change to its whole file
+Run: -p gatekeeper-engine --test engine
+
+--- a/crates/gatekeeper-engine/src/health/spans.rs
++++ b/crates/gatekeeper-engine/src/health/spans.rs
+@@ -199,3 +199,3 @@
+             }),
+-            (None, Some(Wiring::Inert)) => None,
++            (None, Some(Wiring::Inert)) => Some(file(module.clone())),
+             (None, Some(Wiring::Mod(name))) => Some(file(format!("{module}{name}::"))),

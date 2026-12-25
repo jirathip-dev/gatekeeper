@@ -1,0 +1,12 @@
+#347 without its fix: a failed gate prints five log lines by default
+Run: -p gatekeeper --test check
+
+--- a/crates/gatekeeper/src/cmd/check.rs
++++ b/crates/gatekeeper/src/cmd/check.rs
+@@ -15,2 +15,6 @@ fn log_lines(root: &Path, log: &str, limit: FailLines) -> Vec<String> {
+     let mut lines: Vec<String> = lines.map(str::to_owned).collect();
++    let limit = match limit {
++        FailLines::All => FailLines::First(5),
++        first @ FailLines::First(_) => first,
++    };
+     if let FailLines::First(n) = limit

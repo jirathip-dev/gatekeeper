@@ -1,0 +1,10 @@
+#429 without its fix: a written ceiling is held against zero src lines
+Run: -p gatekeeper --test check
+
+--- a/crates/gatekeeper-model/src/health.rs
++++ b/crates/gatekeeper-model/src/health.rs
+@@ -71,3 +71,3 @@
+     pub fn holds(self, lines: Lines) -> bool {
+-        lines.ratio() <= self.0
++        lines.test * 100 <= self.0 * lines.src
+     }

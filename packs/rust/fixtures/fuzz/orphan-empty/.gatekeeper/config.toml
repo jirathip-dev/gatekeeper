@@ -1,0 +1,5 @@
+packs = ["rust"]
+integration = "main"
+pin = "checkout"
+
+[rust.fuzz]

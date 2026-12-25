@@ -1,0 +1,9 @@
+about = "a gate whose cache record reads a changed file runs, unless every changed file is in [scope] ignore and it is no cheap core gate; a projects gate with no paths does not see a .gatekeeper/ file that ignore lists (2000 random plans, fixed seed)"
+fix = "the log names the smallest change that skipped its gate: fix decide in crates/gatekeeper-engine/src/plan.rs, not the property; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/arch/mod.rs", "crates/gatekeeper-engine/src/plan.rs", "crates/gatekeeper-engine/src/scope.rs", "crates/gatekeeper-engine/tests/props/plan.rs"]
+run = "PROPTEST_CASES=2000 PROPTEST_RNG_SEED=0 {tool:cargo-nextest} nextest run -p gatekeeper-engine --lib --all-features --locked -E 'test(/^plan::props::/)'"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/props/plan.rs"]

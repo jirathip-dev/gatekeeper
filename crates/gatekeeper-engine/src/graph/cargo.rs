@@ -1,61 +1,40 @@
-use super::{Named, members};
-use crate::config::read_toml;
-use crate::{Error, Result};
+use super::{Named, projects};
+use crate::{Error, Result, fs};
 use gatekeeper_model::Glob;
+use serde_json::Value;
 use std::path::Path;
-use toml::{Table, Value};
 
-fn globs(top: &Table, key: &str) -> Result<Vec<Glob>> {
-    let list = top.get("workspace").and_then(|w| w.get(key));
-    list.and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(|v| {
-            let s = v.as_str().unwrap_or_default().to_owned();
-            Glob::try_from(s).map_err(|e| Error(format!("Cargo.toml: workspace.{key}: {e}")))
+pub(crate) const KINDS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+
+fn globs(top: &Value, key: &str) -> Result<Vec<Glob>> {
+    fs::strings(top.pointer(&format!("/workspace/{key}")))
+        .map(|s| {
+            Glob::try_from(s.to_owned())
+                .map_err(|e| Error(format!("Cargo.toml: workspace.{key}: {e}")))
         })
         .collect()
 }
 
-fn package(root: &Path, dir: &str) -> Result<Named> {
-    let path = root.join(dir).join("Cargo.toml");
-    let manifest = read_toml(&path)?;
-    let name = manifest.get("package").and_then(|p| p.get("name"));
-    let name = name
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::at(&path, "no package.name"))?;
-    let needs = ["dependencies", "dev-dependencies", "build-dependencies"]
-        .iter()
-        .filter_map(|k| manifest.get(*k).and_then(Value::as_table))
-        .flatten()
-        .map(|(key, dep)| dep.get("package").and_then(Value::as_str).unwrap_or(key));
-    Ok(Named {
-        name: name.to_owned(),
-        root: dir.to_owned(),
-        needs: needs.map(str::to_owned).collect(),
-    })
+pub(crate) fn name(manifest: &Value) -> Option<&str> {
+    manifest.pointer("/package/name")?.as_str()
 }
 
 pub(crate) fn read(root: &Path) -> Result<Vec<Named>> {
-    let top = read_toml(&root.join("Cargo.toml"))?;
+    let top = fs::toml(&root.join("Cargo.toml"))?;
     let (include, except) = (globs(&top, "members")?, globs(&top, "exclude")?);
-    let mut dirs = members(root, &include, &except, "Cargo.toml")?;
-    if top.contains_key("package") {
-        dirs.push(".".to_owned());
-    }
-    dirs.iter().map(|d| package(root, d)).collect()
+    let members = (&include[..], &except[..], top.get("package").is_some());
+    projects((root, "Cargo.toml"), members, |dir, path| {
+        let manifest = fs::toml(path)?;
+        let name = name(&manifest).ok_or_else(|| Error::at(path, "no package.name"))?;
+        Ok(Named::of(name, dir, &manifest, &KINDS))
+    })
 }
 
 pub(crate) fn package_args(root: &Path, projects: &[String]) -> Result<Vec<String>> {
     let mut args = Vec::new();
-    for dir in projects {
-        let path = root.join(dir).join("Cargo.toml");
-        if !path.is_file() {
-            continue;
-        }
-        let manifest = read_toml(&path)?;
-        let name = manifest.get("package").and_then(|p| p.get("name"));
-        if let Some(name) = name.and_then(Value::as_str) {
+    let manifests = projects.iter().map(|d| root.join(d).join("Cargo.toml"));
+    for path in manifests.filter(|p| p.is_file()) {
+        if let Some(name) = name(&fs::toml(&path)?) {
             args.extend(["-p".to_owned(), name.to_owned()]);
         }
     }

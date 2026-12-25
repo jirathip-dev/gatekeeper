@@ -138,3 +138,18 @@ pub struct Selected {
     pub digest: String,
     pub took: Millis,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_selection_of_no_file_is_the_full_run() {
+        assert_eq!(Selection::of(BTreeMap::new()), Selection::Full(Full::Empty));
+        let one = BTreeMap::from([(TestFile("a".into()), BTreeSet::from([Why::Closure]))]);
+        let Selection::Files(files) = Selection::of(one.clone()) else {
+            panic!("a file is selected");
+        };
+        assert_eq!(files.reasons(), &one);
+    }
+}

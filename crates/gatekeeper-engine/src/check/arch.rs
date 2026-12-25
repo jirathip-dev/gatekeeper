@@ -6,15 +6,13 @@ use crate::run::CheckCx as Cx;
 /// `.drover/arch.toml`'s layers, bans, seams, sizes, frozen, generated and shared files and comments; sizes and crossings in its baseline pass.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let Some(a) = config::load(cx.root)? else {
-        cx.note
-            .set(format!("no {}: nothing to check", config::PATH))
-            .ok();
+        cx.say(format!("no {}: nothing to check", config::PATH));
         return Ok(Vec::new());
     };
     let listed = baseline::read(cx.root, a.baseline());
     let scan = scan::scan(cx.root, &a, &listed);
     let (diff, was) = match cx.base {
-        Some(b) => (frozen::diff(cx.root, b)?, frozen::at_base(cx.root, b)?),
+        Some(b) => (frozen::diff(cx.repo, b)?, frozen::at_base(cx.repo, b)?),
         None => (Vec::new(), Vec::new()),
     };
     let added = cx.base.map(|_| diff.as_slice());
@@ -23,14 +21,12 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     bad.extend(seams.gate);
     bad.extend(frozen::adds(&a, &was, &diff));
     bad.extend(generated::unsized_shared(&a));
-    bad.extend(generated::stale(cx.root, &a)?);
+    bad.extend(generated::stale(cx, &a)?);
     bad.extend(comments::found(cx.root, &a, &diff, &scan.files));
     let files = scan.files.len();
-    let mut note = format!("arch: {files} files, {} findings", bad.len());
-    for s in &seams.shadow {
-        note = format!("{note}; {s}");
-    }
-    cx.note.set(note).ok();
+    let note = format!("arch: {files} files, {} findings", bad.len());
+    let shadow = seams.shadow.iter();
+    cx.say(shadow.fold(note, |note, s| note + "; " + s));
     Ok(bad)
 }
 

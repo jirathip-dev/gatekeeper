@@ -17,16 +17,7 @@ pub enum Weekday {
 
 impl fmt::Display for Weekday {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = match self {
-            Weekday::Monday => "monday",
-            Weekday::Tuesday => "tuesday",
-            Weekday::Wednesday => "wednesday",
-            Weekday::Thursday => "thursday",
-            Weekday::Friday => "friday",
-            Weekday::Saturday => "saturday",
-            Weekday::Sunday => "sunday",
-        };
-        f.write_str(name)
+        self.serialize(f)
     }
 }
 
@@ -45,5 +36,31 @@ impl Date {
         ];
         let at = usize::try_from(self.days().rem_euclid(7)).unwrap_or(0);
         WEEK.get(at).copied().unwrap_or(Weekday::Thursday)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_days_run_from_the_thursday_of_1970_both_ways() {
+        let first: Date = "1970-01-01".parse().expect("date");
+        let days: Vec<String> = (-1..7)
+            .map(|i| first.plus(i).weekday().to_string())
+            .collect();
+        assert_eq!(
+            days,
+            [
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday",
+                "monday",
+                "tuesday",
+                "wednesday"
+            ]
+        );
     }
 }

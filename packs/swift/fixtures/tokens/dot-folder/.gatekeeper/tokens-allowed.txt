@@ -1,0 +1,2 @@
+swift 44 the 44 pt tap minimum
+file ./Sources/App/Badge.swift the brand mark

@@ -15,29 +15,22 @@ pub fn mode(
     if no_cache {
         return CacheMode::Off(Off::Flag);
     }
-    let reads = |tiers: Vec<Tier>| if full { Vec::new() } else { tiers };
-    match event {
-        Event::Lane => CacheMode::Use {
-            read: reads(vec![Tier::Host]),
-            write: Some(Tier::Host),
-        },
+    let (read, write) = match event {
+        Event::Lane => (vec![Tier::Host], Some(Tier::Host)),
         Event::PullRequest { number } => {
             let own = Tier::PullRequest(*number);
             match config.pull_requests {
-                PullRequests::Own => CacheMode::Use {
-                    read: reads(vec![Tier::Integration, own]),
-                    write: Some(own),
-                },
-                PullRequests::Read => CacheMode::Use {
-                    read: reads(vec![Tier::Integration]),
-                    write: None,
-                },
+                PullRequests::Own => (vec![Tier::Integration, own], Some(own)),
+                PullRequests::Read => (vec![Tier::Integration], None),
             }
         }
-        Event::Push { branch } if branch == integration => CacheMode::Use {
-            read: Vec::new(),
-            write: Some(Tier::Integration),
-        },
-        Event::Push { .. } | Event::Other => CacheMode::Off(Off::NotAPullRequest),
-    }
+        Event::Push { branch } if branch == integration => (Vec::new(), Some(Tier::Integration)),
+        Event::Push { .. } | Event::Other => return CacheMode::Off(Off::NotAPullRequest),
+    };
+    let read = if full { Vec::new() } else { read };
+    CacheMode::Use { read, write }
 }
+
+#[cfg(kani)]
+#[path = "../../tests/proofs/mode.rs"]
+mod proofs;

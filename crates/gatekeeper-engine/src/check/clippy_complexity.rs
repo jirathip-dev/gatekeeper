@@ -1,8 +1,8 @@
-use super::machete::{at, workspace};
+use super::machete::workspace;
 use crate::graph::cargo;
 use crate::ratchet::reports;
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, packs, runner};
+use crate::{Result, fs, packs, runner};
 
 /// One more clippy pass with `too_many_lines` and `cognitive_complexity` forced on through every `allow`; each function over a threshold is a finding.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
@@ -27,14 +27,10 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         "--force-warn",
         "clippy::cognitive_complexity",
     ]);
-    let out = runner::capture("env", &args, &dir)?;
+    let out = cx.programs.capture("env", &args, (&dir, &[]))?;
     if !out.status.success() {
-        return Err(Error(format!(
-            "cargo clippy exited {}: {}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
+        return Err(runner::failed("cargo clippy", &out));
     }
-    let found = reports::clippy(&String::from_utf8_lossy(&out.stdout));
-    Ok(found.into_iter().map(|f| at(&prefix, &f)).collect())
+    let found = reports::clippy(&runner::stdout(&out));
+    Ok(found.into_iter().map(|f| fs::join(&prefix, &f)).collect())
 }

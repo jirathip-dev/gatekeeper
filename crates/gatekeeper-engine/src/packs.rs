@@ -1,11 +1,11 @@
-use crate::{Error, Result, check, fetch, kept};
+use crate::{Error, Result, check, fetch, fs, kept, refuse};
 use gatekeeper_model::{Config, Gate, GateFile, GateId, PackFile, PackId, Platform, Step, is_name};
+use serde::de::DeserializeOwned;
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
 
 mod embedded {
-    include!(concat!(env!("OUT_DIR"), "/packs.rs"));
+    pub(crate) static FILES: &[(&str, &[u8])] = include!("embedded/packs.in");
 }
 
 pub(crate) fn under(prefix: &str) -> impl Iterator<Item = (&'static str, &'static [u8])> + '_ {
@@ -20,12 +20,19 @@ pub(crate) fn text(path: &str) -> Option<&'static str> {
     std::str::from_utf8(bytes).ok()
 }
 
+fn tool_name(path: &str) -> Option<&str> {
+    let (pack, file) = path.split_once("/tools/")?;
+    let name = file.strip_suffix(".toml")?;
+    (!pack.contains('/') && !name.contains('/')).then_some(name)
+}
+
+pub(crate) fn data<T: DeserializeOwned>(path: &str, what: &str) -> Result<T> {
+    parsed(what, text(path).unwrap_or_default())
+}
+
 pub(crate) fn tool_files() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    embedded::FILES.iter().filter_map(|(path, _)| {
-        let (pack_dir, file) = path.split_once("/tools/")?;
-        let name = file.strip_suffix(".toml")?;
-        (!pack_dir.contains('/') && !name.contains('/')).then_some((name, *path, text(path)?))
-    })
+    let named = |(path, _): &(&'static str, _)| Some((tool_name(path)?, *path, text(path)?));
+    embedded::FILES.iter().filter_map(named)
 }
 
 #[must_use]
@@ -35,30 +42,12 @@ pub(crate) fn tool_file(name: &str) -> Option<(&'static str, &'static str)> {
         .map(|(_, path, text)| (path, text))
 }
 
-#[cfg(unix)]
-fn ensure_exec(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let mode = fs::metadata(path)
-        .map_err(|e| Error::at(path, e))?
-        .permissions()
-        .mode();
-    if mode & 0o777 != 0o755 {
-        let perms = fs::Permissions::from_mode(0o755);
-        fs::set_permissions(path, perms).map_err(|e| Error::at(path, e))?;
-    }
-    Ok(())
-}
-
 pub(crate) fn lay(path: &Path, bytes: &[u8]) -> Result<()> {
-    if fs::read(path).ok().as_deref() != Some(bytes) {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
-        }
-        fs::write(path, bytes).map_err(|e| Error::at(path, e))?;
+    if std::fs::read(path).ok().as_deref() != Some(bytes) {
+        fs::write(path, bytes)?;
     }
-    #[cfg(unix)]
     if bytes.starts_with(b"#!") {
-        ensure_exec(path)?;
+        fs::executable(path)?;
     }
     Ok(())
 }
@@ -70,43 +59,40 @@ pub(crate) fn materialize(prefix: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn parse_gate(id: GateId, path: &str, text: &str, pack: &PackFile) -> Result<Gate> {
-    let file: GateFile = toml::from_str(text).map_err(|e| Error(format!("{path}: {e}")))?;
-    let gate = Gate::from_file(id, file, pack).map_err(|e| Error(format!("{path}: {e}")))?;
-    if gate.law.as_ref().is_some_and(|l| l.holds.is_empty()) {
-        return Err(Error(format!(
-            "{path}: [law] needs `holds`: the files the law's proof lives in"
-        )));
-    }
-    for (i, upload) in gate.uploads.iter().enumerate() {
-        let twice = gate
-            .uploads
-            .iter()
-            .skip(i + 1)
-            .any(|u| u.name == upload.name);
-        if !is_name(&upload.name) || twice || upload.paths.is_empty() {
-            return Err(Error(format!(
-                "{path}: [[upload]] `{}` needs a unique name of lowercase letters, digits and dashes, and paths",
-                upload.name
-            )));
+fn parsed<T: DeserializeOwned>(path: &str, text: &str) -> Result<T> {
+    toml::from_str(text).map_err(|e| Error(format!("{path}: {e}")))
+}
+
+fn parse_gate(pack: PackId, path: &str, text: &str, meta: &PackFile) -> Result<Gate> {
+    let file: GateFile = parsed(path, text)?;
+    let gate = Gate::from_file(gate_id(pack, path)?, file, meta);
+    let gate = gate.map_err(|e| Error(format!("{path}: {e}")))?;
+    let names: Vec<&String> = gate.uploads.iter().map(|u| &u.name).collect();
+    let bad = gate.uploads.iter().zip(1..).find(|(u, next)| {
+        let mut later = names.iter().skip(*next);
+        !is_name(&u.name) || later.any(|n| **n == u.name) || u.paths.is_empty()
+    });
+    refuse(bad, |(u, _)| {
+        format!(
+            "{path}: [[upload]] `{}` needs a unique name of lowercase letters, digits and dashes, and paths",
+            u.name
+        )
+    })?;
+    let unknown = |tool: &&str| tool_file(tool).is_none();
+    let bad = gate.steps.iter().find_map(|step| match step {
+        Step::Check { check } => {
+            let known = check::RUN.iter().any(|(n, _)| n == check);
+            (!known).then(|| format!("no built-in check `{check}`"))
         }
-    }
-    for step in &gate.steps {
-        match step {
-            Step::Check { check } if !check::NAMES.contains(&check.as_str()) => {
-                return Err(Error(format!("{path}: no built-in check `{check}`")));
-            }
-            Step::Tool { tool, .. } if tool_file(tool).is_none() => {
-                return Err(Error(format!("{path}: no pinned tool `{tool}`")));
-            }
-            Step::Run { run } => {
-                if let Some(tool) = fetch::named_in(run).find(|t| tool_file(t).is_none()) {
-                    return Err(Error(format!("{path}: {{tool:{tool}}} is no pinned tool")));
-                }
-            }
-            _ => {}
+        Step::Tool { tool, .. } => {
+            unknown(&tool.as_str()).then(|| format!("no pinned tool `{tool}`"))
         }
-    }
+        Step::Run { run } => {
+            let tool = fetch::named_in(run).find(unknown)?;
+            Some(format!("{{tool:{tool}}} is no pinned tool"))
+        }
+    });
+    refuse(bad, |why| format!("{path}: {why}"))?;
     Ok(gate)
 }
 
@@ -121,70 +107,50 @@ fn gate_id(pack: PackId, path: &str) -> Result<GateId> {
 pub(crate) fn pack_file(pack: PackId) -> Result<PackFile> {
     let meta = format!("{pack}/pack.toml");
     let file = text(&meta).ok_or_else(|| Error(format!("no pack `{pack}`")))?;
-    toml::from_str(file).map_err(|e| Error(format!("{meta}: {e}")))
+    parsed(&meta, file)
 }
 
 pub(crate) fn pack_gates(pack: PackId) -> Result<Vec<Gate>> {
-    let pack_file = pack_file(pack)?;
+    let meta = pack_file(pack)?;
     let prefix = format!("{pack}/gates/");
-    under(&prefix)
-        .filter(|(rel, _)| {
-            !rel.contains('/') && Path::new(rel).extension().is_some_and(|x| x == "toml")
-        })
-        .map(|(rel, bytes)| {
-            let path = format!("{prefix}{rel}");
-            let text = std::str::from_utf8(bytes).map_err(|e| Error(format!("{path}: {e}")))?;
-            parse_gate(gate_id(pack, rel)?, &path, text, &pack_file)
-        })
-        .collect()
+    let files = under(&prefix).map(|(rel, _)| rel);
+    let files = files.filter(|rel| fs::has_ext(Path::new(rel), "toml"));
+    let gates = files.map(|rel| {
+        let path = format!("{prefix}{rel}");
+        parse_gate(pack, &path, text(&path).unwrap_or_default(), &meta)
+    });
+    gates.collect()
 }
 
 pub(crate) fn local_gates(root: &Path) -> Result<Vec<Gate>> {
-    let dir = root.join(".gatekeeper/gates");
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Ok(Vec::new());
-    };
-    let pack = PackFile {
+    let meta = PackFile {
         about: "the repo's own gates".into(),
         platform: Platform::Linux,
         setup: BTreeSet::new(),
     };
-    let mut paths: Vec<_> = entries
-        .filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
-        .collect();
-    paths.sort();
-    let gates: Vec<Gate> = paths
-        .iter()
-        .map(|path| {
-            let text = fs::read_to_string(path).map_err(|e| Error::at(path, e))?;
-            let shown = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
-            parse_gate(gate_id(PackId::Local, &shown)?, &shown, &text, &pack)
-        })
-        .collect::<Result<_>>()?;
-    for gate in &gates {
-        for glob in gate.law.iter().flat_map(|l| &l.holds) {
-            let dir = glob.dir();
-            let mut found = Vec::new();
-            kept::walk(&root.join(&dir), &dir, &root.join(".git"), &mut found)?;
-            if !found.iter().any(|f| glob.matches(f)) {
-                return Err(Error(format!(
-                    ".gatekeeper/gates/{}.toml: [law] holds `{glob}`, which matches no file",
-                    gate.id.name()
-                )));
-            }
-        }
-    }
+    let paths = fs::named(&root.join(".gatekeeper/gates"), "toml");
+    let gates = paths.iter().map(|path| {
+        let shown = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+        parse_gate(PackId::Local, &shown, &fs::read(path)?, &meta)
+    });
+    let gates: Vec<Gate> = gates.collect::<Result<_>>()?;
+    let mut held = gates.iter().flat_map(|gate| {
+        let laws = gate.law.iter().flat_map(|l| &l.holds);
+        laws.map(move |glob| (gate.id.name(), glob))
+    });
+    let git = root.join(".git");
+    let loose = held.find(|(_, glob)| kept::matching(root, glob, &git).is_empty());
+    refuse(loose, |(name, glob)| {
+        format!(".gatekeeper/gates/{name}.toml: [law] holds `{glob}`, which matches no file")
+    })?;
     Ok(gates)
 }
 
 /// # Errors
 pub fn configured(config: &Config, root: &Path) -> Result<Vec<Gate>> {
-    if config.packs.contains(&PackId::Local) {
-        return Err(Error(
-            "`local` is not a pack to list: .gatekeeper/gates/ is always read".into(),
-        ));
-    }
+    refuse(config.packs.get(&PackId::Local), |local| {
+        format!("`{local}` is not a pack to list: .gatekeeper/gates/ is always read")
+    })?;
     configured_packs(config.packs.iter().copied(), config, root)
 }
 
@@ -216,107 +182,4 @@ pub(crate) fn configured_packs(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::PathBuf;
-    use std::time::{Duration, SystemTime};
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("gatekeeper-packs-{name}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        dir
-    }
-
-    fn set_past_mtime(path: &Path) -> SystemTime {
-        let past = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
-        fs::File::options()
-            .write(true)
-            .open(path)
-            .expect("open")
-            .set_modified(past)
-            .expect("set_modified");
-        fs::metadata(path)
-            .expect("metadata")
-            .modified()
-            .expect("mtime")
-    }
-
-    #[test]
-    fn materialize_twice_leaves_unchanged_mtime_alone() {
-        let dir = scratch("unchanged-mtime");
-        materialize("rust/files/", &dir).expect("first materialize");
-        let clippy = dir.join("clippy.toml");
-        let before = set_past_mtime(&clippy);
-
-        materialize("rust/files/", &dir).expect("second materialize");
-
-        let after = fs::metadata(&clippy)
-            .expect("metadata")
-            .modified()
-            .expect("mtime");
-        assert_eq!(after, before);
-        fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn materialize_rewrites_changed_file() {
-        let dir = scratch("rewrites-changed");
-        materialize("rust/files/", &dir).expect("first materialize");
-        let clippy = dir.join("clippy.toml");
-        let expected = fs::read(&clippy).expect("expected bytes");
-        fs::write(&clippy, b"stale = true\n").expect("corrupt");
-        let before = set_past_mtime(&clippy);
-
-        materialize("rust/files/", &dir).expect("second materialize");
-
-        assert_eq!(fs::read(&clippy).expect("rewritten bytes"), expected);
-        let after = fs::metadata(&clippy)
-            .expect("metadata")
-            .modified()
-            .expect("mtime");
-        assert_ne!(after, before);
-        fs::remove_dir_all(&dir).ok();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn lay_keeps_script_mtime_and_restores_exec_mode() {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let dir = scratch("script-mode");
-        let script = dir.join("run.sh");
-        let bytes = b"#!/bin/sh\necho ok\n";
-
-        lay(&script, bytes).expect("first lay");
-        assert_eq!(
-            fs::metadata(&script).expect("meta").permissions().mode() & 0o777,
-            0o755
-        );
-        let before = set_past_mtime(&script);
-
-        lay(&script, bytes).expect("second lay");
-        assert_eq!(
-            fs::metadata(&script)
-                .expect("meta")
-                .modified()
-                .expect("mtime"),
-            before
-        );
-
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o644)).expect("chmod 644");
-        lay(&script, bytes).expect("third lay restores mode");
-        assert_eq!(
-            fs::metadata(&script).expect("meta").permissions().mode() & 0o777,
-            0o755
-        );
-        assert_eq!(
-            fs::metadata(&script)
-                .expect("meta")
-                .modified()
-                .expect("mtime"),
-            before
-        );
-        fs::remove_dir_all(&dir).ok();
-    }
-}
+mod tests;

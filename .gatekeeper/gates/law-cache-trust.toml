@@ -1,0 +1,9 @@
+about = "a cache record is trusted exactly when its key, parts and tier are the ones looked up and it is not older than max_age_days"
+fix = "Kani found a record trusted or refused wrongly: fix judge in crates/gatekeeper-engine/src/cache/lookup.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/cache/**", "crates/gatekeeper-engine/tests/proofs/lookup.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani --exact --harness cache::lookup::proofs::only_a_matching_fresh_record_is_trusted"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/lookup.rs"]

@@ -1,8 +1,6 @@
-struct Survivor {
-    key: String,
-    line: u32,
-    col: u32,
-}
+use crate::text::numbered;
+
+type Survivor = (String, u32, u32);
 
 fn number(text: &str) -> Option<u32> {
     let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
@@ -16,38 +14,16 @@ fn parse(line: &str) -> Option<Survivor> {
         let (c, what) = rest.split_once(": ")?;
         let (line, col) = (number(l)?, number(c)?);
         let what = Some(what.trim()).filter(|w| !w.is_empty())?;
-        Some(Survivor {
-            key: format!("{file}: {what}"),
-            line,
-            col,
-        })
+        Some((format!("{file}: {what}"), line, col))
     })
 }
 
 pub(crate) fn keys(missed: &str) -> Result<Vec<String>, String> {
-    let mut survivors = Vec::new();
-    for line in missed.lines().filter(|l| !l.trim().is_empty()) {
-        let read = parse(line.trim());
-        survivors.push(
-            read.ok_or_else(|| {
-                format!("mutants.out/missed.txt: unreadable line: {}", line.trim())
-            })?,
-        );
-    }
-    survivors.sort_by(|a, b| (&a.key, a.line, a.col).cmp(&(&b.key, b.line, b.col)));
-    let mut keys: Vec<String> = Vec::new();
-    let mut twin = 1;
-    for (i, s) in survivors.iter().enumerate() {
-        let after = i.checked_sub(1).and_then(|p| survivors.get(p));
-        twin = if after.is_some_and(|p| p.key == s.key) {
-            twin + 1
-        } else {
-            1
-        };
-        keys.push(match twin {
-            1 => s.key.clone(),
-            n => format!("{} #{n}", s.key),
-        });
-    }
-    Ok(keys)
+    let lines = missed.lines().map(str::trim).filter(|l| !l.is_empty());
+    let read = lines.map(|line| {
+        parse(line).ok_or_else(|| format!("mutants.out/missed.txt: unreadable line: {line}"))
+    });
+    let mut survivors = read.collect::<Result<Vec<Survivor>, String>>()?;
+    survivors.sort();
+    Ok(numbered(survivors.into_iter().map(|(key, ..)| key)))
 }

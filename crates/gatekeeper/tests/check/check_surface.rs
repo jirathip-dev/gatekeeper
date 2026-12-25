@@ -1,5 +1,4 @@
-use crate::common::git;
-use crate::support::{CONFIG, gk, repo};
+use crate::support::{CONFIG, git, gk, repo};
 use std::fs;
 
 const SURFACE: &str =

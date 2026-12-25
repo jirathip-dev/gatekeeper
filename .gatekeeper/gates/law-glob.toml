@@ -1,0 +1,9 @@
+about = "a glob matches as its table says: * any bytes of one name, ? one byte, ** any folders, all else itself, for patterns and texts of up to 2 parts"
+fix = "Kani found a pattern and a path that disagree: fix one or folders in crates/gatekeeper-model/src/glob.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/glob.rs", "crates/gatekeeper-model/tests/proofs/glob.rs"]
+run = "{tool:kani} kani -p gatekeeper-model --target-dir target/kani -Z stubbing --exact --harness glob::proofs::a_name_pattern_agrees_with_its_table --harness glob::proofs::a_folder_pattern_agrees_with_its_table"
+
+[law]
+holds = ["crates/gatekeeper-model/tests/proofs/glob.rs"]

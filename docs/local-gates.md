@@ -36,3 +36,23 @@ setup = ["rust"]
 Other keys: `[[step]]` instead of `run`, `setup` (`rust`, `node`), `needs` (`containers`, `private-names`),
 `platform`, `leg` (whose `[legs.<name>]` may set `after`), `shards` and `cache`. Kept files land in
 `target/gatekeeper/files/<name>/`.
+
+## Law and Kani execution evidence
+
+A check that plans a `[law]` gate or a Kani command adds `proofs.schema = 1` to
+`target/gatekeeper/report.json`. The `proofs.head` field is the full Git commit only when both ends of
+the run see the same clean checkout, including untracked files. A dirty or unavailable checkout gives
+`null`. Older reports and checks without proof gates may omit `proofs`.
+
+Each relevant gate keeps its `id`, `outcome`, cache provenance and job shard. Its `proof` object adds
+`law`, `kani`, `nightly`, `status` and `harnesses`. A successful non-Kani law command is `passed`.
+A Kani run is `verified` only for a successful gate with distinct harness names, a success per harness
+and matching nonempty summaries. `empty` means no harness was seen. `incomplete` covers inconsistent
+or unsupported output, unreadable logs and a mix of fresh and cached projects. `failed`, `skipped`,
+`disabled` and `cached` never establish fresh execution. Names on a failed run describe selection only.
+
+Use `{tool:kani}`, a `kani` tool step, `cargo kani` or `cargo-kani` so the runner can identify the command.
+The runner reads the standard verifier output, retaining only Rust identifiers in evidence. A script that
+hides the tool or its output cannot establish Kani coverage. The evidence is advisory. It changes neither
+the gate exit status nor the approval requirements for a law change. Preserve each report
+before the next check replaces it. Keep fast and nightly runs separate.

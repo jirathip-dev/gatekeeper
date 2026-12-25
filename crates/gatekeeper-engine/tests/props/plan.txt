@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 09aed118eb26ca6876359b88e276601fc31b6f59b4ad64859b3aa2156e9dc0ea # shrinks to graph = Graph { projects: {".": {}, "a": {}} }, (paths, projects) = ([], ["a"]), ignore = Some([".gatekeeper/**"]), files = [".gatekeeper/config.toml"], (core, name) = (true, "docs"), everything = false

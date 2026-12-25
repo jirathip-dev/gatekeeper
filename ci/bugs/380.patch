@@ -1,0 +1,12 @@
+#380 without its fix: a bundle is in the cache before its setup ran
+Run: -p gatekeeper-engine --test engine
+
+--- a/crates/gatekeeper-engine/src/fetch.rs
++++ b/crates/gatekeeper-engine/src/fetch.rs
+@@ -275,3 +275,5 @@
+         setup.map_or(Ok(()), |script| {
+-            programs.ok("sh", &["-euc", script], tree).map(drop)
++            fs::rename(tree, &dir)?;
++            programs.ok("sh", &["-euc", script], &dir)?;
++            fs::rename(&dir, tree)
+         })

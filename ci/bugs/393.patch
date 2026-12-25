@@ -1,0 +1,10 @@
+#393 without its fix: an unchanged pack file is written again
+Run: -p gatekeeper-engine --lib
+
+--- a/crates/gatekeeper-engine/src/packs.rs
++++ b/crates/gatekeeper-engine/src/packs.rs
+@@ -45,3 +45,3 @@
+ pub(crate) fn lay(path: &Path, bytes: &[u8]) -> Result<()> {
+-    if std::fs::read(path).ok().as_deref() != Some(bytes) {
++    if std::fs::read(path).ok().as_deref() != Some(bytes) || path.is_file() {
+         fs::write(path, bytes)?;

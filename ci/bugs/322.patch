@@ -1,0 +1,10 @@
+#322 without its fix: cargo-machete gets every selected project, a cargo one or not
+Run: -p gatekeeper --test check
+
+--- a/crates/gatekeeper-engine/src/check/machete.rs
++++ b/crates/gatekeeper-engine/src/check/machete.rs
+@@ -41,3 +41,3 @@
+     let inside = format!("{prefix}/");
+-    let cargo = (cx.projects.iter()).filter(|p| cx.root.join(p).join("Cargo.toml").is_file());
++    let cargo = cx.projects.iter();
+     let dirs: Vec<&str> = cargo

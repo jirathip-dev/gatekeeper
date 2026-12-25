@@ -1,0 +1,9 @@
+about = "every selected test file is placed in exactly one shard, whatever its timing, for 3 files over 1 to 3 shards"
+fix = "Kani found timings that lose or repeat a file: fix place in crates/gatekeeper-engine/src/select/split.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/select/split.rs", "crates/gatekeeper-engine/tests/proofs/split.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani --exact --harness select::split::proofs::every_selected_file_runs_in_exactly_one_shard"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/split.rs"]

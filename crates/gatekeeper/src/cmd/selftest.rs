@@ -1,67 +1,53 @@
-use crate::cli::{self, Args, say};
+use crate::Caller;
+use crate::cli::{self, Args};
 use gatekeeper_engine::selftest::{self, Bench, GateResult};
-use gatekeeper_engine::{config, run};
+use gatekeeper_engine::{Result, config, run};
 use gatekeeper_model::{Host, PackId};
 use std::collections::BTreeMap;
-use std::process::ExitCode;
+use std::sync::Arc;
 
-fn show(r: &GateResult) {
+fn show(caller: &Caller, r: &GateResult) {
     if let Some(why) = r.skipped {
-        say(&format!("skip  {:<18} {why}", r.id));
+        caller.say_gate("skip", &r.id, why);
         return;
     }
     if r.problems.is_empty() {
-        say(&format!("ok    {:<18} clean and {} cases", r.id, r.cases));
+        caller.say_gate("ok", &r.id, format!("clean and {} cases", r.cases));
         return;
     }
-    say(&format!("FAIL  {}", r.id));
+    caller.say(&format!("FAIL  {}", r.id));
     for line in r.problems.iter().flat_map(|p| p.lines()) {
-        say(&format!("      {line}"));
+        caller.say(&format!("      {line}"));
     }
 }
 
 /// `selftest [--pack P] [--ci]`: every gate on its pack's base and on each of its cases.
-pub fn run(args: &[String]) -> ExitCode {
-    let (filter, ci) = match Args::parse(args, &["--pack"], &["--ci"])
-        .and_then(|a| Ok((a.filter()?, a.has("--ci"))))
-    {
-        Ok(f) => f,
-        Err(e) => return cli::usage_error(&e),
-    };
-    let packs: Vec<PackId> = if filter.packs.is_empty() {
-        PackId::BUILT_IN.to_vec()
+pub fn run(args: &[String], caller: &Caller) -> Result<u8> {
+    let args = Args::parse(args, &["--pack"], &["--ci"])?;
+    let mut packs: Vec<PackId> = args.filter(caller)?.packs.into_iter().collect();
+    if packs.is_empty() {
+        packs = PackId::BUILT_IN.to_vec();
+    }
+    let root = caller.root.clone();
+    let own = root.join(config::PATH).exists();
+    let own = own.then(|| config::load(&root)).transpose()?;
+    let host = if args.has("--ci") {
+        Host::Ci { warm_cache: false }
     } else {
-        filter.packs.into_iter().collect()
-    };
-    let root = match cli::root() {
-        Ok(root) => root,
-        Err(e) => return cli::usage_error(&e),
-    };
-    let own = root
-        .join(config::PATH)
-        .exists()
-        .then(|| config::load(&root));
-    let tools = match own.transpose() {
-        Ok(Some(c)) => config::tools(&c, &root),
-        Ok(None) => BTreeMap::new(),
-        Err(e) => return cli::usage_error(&e),
+        Host::Lane
     };
     let bench = Bench {
-        host: if ci {
-            Host::Ci { warm_cache: false }
-        } else {
-            Host::Lane
-        },
+        host,
         platform: run::platform(),
-        cache: cli::cache(),
-        tools,
+        cache: caller.cache(),
+        tools: own.map_or_else(BTreeMap::new, |c| config::tools(&c, &root)),
+        programs: Arc::clone(&caller.programs),
+        checkout: selftest::checkout,
     };
-    match selftest::run(&packs, &bench, &selftest::out_dir(&root), &mut show) {
-        Ok(results) => {
-            let bad = results.iter().filter(|r| !r.problems.is_empty()).count();
-            say(&format!("{} gates, {bad} failed", results.len()));
-            cli::exit(bad > 0)
-        }
-        Err(e) => cli::usage_error(&e),
-    }
+    let results = selftest::run(&packs, &bench, &selftest::out_dir(&root), &mut |r| {
+        show(caller, r);
+    })?;
+    let bad = results.iter().filter(|r| !r.problems.is_empty()).count();
+    caller.say(&format!("{} gates, {bad} failed", results.len()));
+    Ok(cli::exit(bad > 0))
 }

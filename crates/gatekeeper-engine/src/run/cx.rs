@@ -1,14 +1,20 @@
 use crate::cache::Results;
+use crate::programs::{self, Programs};
+use crate::repo::{Git, Repo};
 use crate::{Error, Result, fetch, runner};
 use gatekeeper_model::{Config, Date, Facts, Host, Platform, SwiftPack, TsPack};
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 /// What a built-in check reads: the repo, its scratch folder, the tool cache, the config, the facts, the base, the PR's body; where it notes a summary.
 pub struct CheckCx<'a> {
     pub root: &'a Path,
+    pub repo: &'a dyn Repo,
+    pub programs: &'a dyn Programs,
     pub scratch: &'a Path,
     pub cache: &'a Path,
     pub tools: &'a BTreeMap<String, PathBuf>,
@@ -33,12 +39,12 @@ impl CheckCx<'_> {
 
     pub(crate) fn ts_installed(&self) -> Result<&TsPack> {
         let ts = self.ts()?;
-        let install = runner::capture("sh", &["-c", &ts.install], self.root)?;
+        let install = self.programs.sh(&ts.install, self.root)?;
         if !install.status.success() {
+            let why = runner::stderr(&install);
             return Err(Error(format!(
-                "[ts] install `{}` failed: {}",
-                ts.install,
-                String::from_utf8_lossy(&install.stderr).trim()
+                "[ts] install `{}` failed: {why}",
+                ts.install
             )));
         }
         Ok(ts)
@@ -53,7 +59,20 @@ impl CheckCx<'_> {
 
     /// # Errors
     pub fn tool(&self, name: &str) -> Result<PathBuf> {
-        fetch::resolve(name, self.cache, self.tools)
+        fetch::resolve(name, (self.cache, self.programs), self.tools)
+    }
+
+    pub(crate) fn capture(&self, tool: &str, args: &[&str]) -> Result<Output> {
+        let tool = self.tool(tool)?;
+        self.output(&tool.to_string_lossy(), args)
+    }
+
+    pub(crate) fn output(&self, program: &str, args: &[&str]) -> Result<Output> {
+        self.programs.capture(program, args, (self.root, &[]))
+    }
+
+    pub(crate) fn say(&self, note: impl Into<String>) {
+        self.note.set(note.into()).ok();
     }
 }
 
@@ -61,6 +80,8 @@ impl CheckCx<'_> {
 #[non_exhaustive]
 pub struct RunCtx {
     pub root: PathBuf,
+    pub repo: Arc<dyn Repo>,
+    pub programs: Arc<dyn Programs>,
     pub out: PathBuf,
     pub cache: PathBuf,
     /// The repo's config, whole.
@@ -96,6 +117,8 @@ impl RunCtx {
     ) -> CheckCx<'a> {
         CheckCx {
             root: &self.root,
+            repo: &*self.repo,
+            programs: &*self.programs,
             scratch,
             cache: &self.cache,
             tools: &self.tools,
@@ -107,6 +130,15 @@ impl RunCtx {
             projects,
             env: self.gate_env(),
         }
+    }
+
+    pub(crate) fn tool(&self, name: &str) -> Result<PathBuf> {
+        fetch::resolve(name, (&self.cache, &*self.programs), &self.tools)
+    }
+
+    pub(crate) fn body(&self) -> Option<String> {
+        let path = self.pr_body.as_ref()?;
+        Some(path.to_string_lossy().into_owned())
     }
 
     /// What every gate command sees: `env` and `GATEKEEPER_HOST`, `lane` or `ci`.
@@ -127,6 +159,8 @@ impl RunCtx {
     pub fn lane(root: &Path, cache: &Path) -> RunCtx {
         RunCtx {
             root: root.to_path_buf(),
+            repo: Arc::new(Git::at(root)),
+            programs: Arc::new(programs::Host),
             out: out_dir(root),
             cache: cache.to_path_buf(),
             config: Config::default(),
@@ -160,17 +194,5 @@ pub fn out_dir(root: &Path) -> PathBuf {
     root.join("target/gatekeeper")
 }
 
-/// The merge base with `origin/<integration>`, when that branch is fetched.
-#[must_use]
-pub fn default_base(root: &Path, integration: &str) -> Option<String> {
-    let branch = format!("origin/{integration}");
-    let out = runner::ok("git", &["merge-base", &branch, "HEAD"], root).ok()?;
-    Some(out.trim().to_owned())
-}
-
-/// The checked-out branch; `None` on a detached head.
-#[must_use]
-pub fn head_ref(root: &Path) -> Option<String> {
-    let out = runner::ok("git", &["symbolic-ref", "--short", "-q", "HEAD"], root).ok()?;
-    Some(out.trim().to_owned()).filter(|b| !b.is_empty())
-}
+#[cfg(test)]
+mod tests;

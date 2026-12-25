@@ -10,7 +10,8 @@ pub mod spans;
 pub(crate) mod timed;
 
 use crate::baseline::Baseline;
-use crate::run::RunCtx;
+use crate::fs;
+use crate::run::{RunCtx, held, said};
 use gatekeeper_model::{Failure, Gate, Lines, Sighting, Tenths, TestsConfig};
 use std::cell::OnceCell;
 use std::fs::File;
@@ -26,21 +27,14 @@ pub(crate) fn coverage(
     let Some(cov) = &gate.coverage else {
         return Ok(());
     };
-    let judged = coverage::judge(&gate.id, cov, cx).map_err(|e| {
-        writeln!(log, "{e}").ok();
-        Failure::Exit(1)
-    })?;
+    let judged = coverage::judge(&gate.id, cov, cx);
+    let judged = judged.map_err(|e| said(log, e, Failure::Exit(1)))?;
     *covered = Some(judged.lines);
-    writeln!(log, "{}", judged.note).ok();
-    note.set(judged.note).ok();
-    for line in &judged.findings {
+    for line in [&judged.note].into_iter().chain(&judged.findings) {
         writeln!(log, "{line}").ok();
     }
-    if judged.findings.is_empty() {
-        Ok(())
-    } else {
-        Err(Failure::Exit(1))
-    }
+    note.set(judged.note).ok();
+    held(judged.findings.is_empty())
 }
 
 pub(crate) fn totals<'a>(
@@ -49,10 +43,7 @@ pub(crate) fn totals<'a>(
     tests: &TestsConfig,
 ) -> Lines {
     let counted = files.filter_map(|p| Some((p, count::side(p, tests)?)));
-    let each = counted.map(|(p, side)| {
-        let text = std::fs::read_to_string(root.join(p)).unwrap_or_default();
-        count::lines(side, &text)
-    });
+    let each = counted.map(|(p, side)| count::lines(side, &fs::text(&root.join(p))));
     each.fold(Lines::default(), |sum, l| sum + l)
 }
 

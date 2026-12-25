@@ -1,5 +1,6 @@
 use super::config::{Arch, PATH};
 use super::{any, walk};
+use crate::run::CheckCx as Cx;
 use crate::{Error, Result, runner};
 use gatekeeper_model::Glob;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,12 +26,13 @@ pub(crate) fn unsized_shared(a: &Arch) -> Vec<String> {
 
 fn matched(root: &Path, globs: &[Glob]) -> Vec<String> {
     let named: Vec<String> = globs.iter().map(ToString::to_string).collect();
-    let mut found = vec![];
-    walk(root, "", &named, &mut found);
-    found.into_iter().filter(|p| any(globs, p)).collect()
+    let mut found = walk(root, &named);
+    found.retain(|p| any(globs, p));
+    found
 }
 
-pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
+pub(crate) fn stale(cx: &Cx, a: &Arch) -> Result<Vec<String>> {
+    let root = cx.root;
     let Some(cmd) = a.generate.as_deref().filter(|_| !a.generated.is_empty()) else {
         return Ok(vec![]);
     };
@@ -39,22 +41,20 @@ pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
         .iter()
         .cloned()
         .partition(|g| g.to_string().contains('*'));
-    let mut before = BTreeMap::<String, Option<Vec<u8>>>::new();
-    for p in files.iter().map(ToString::to_string) {
-        before.insert(p.clone(), fs::read(root.join(&p)).ok());
-    }
-    for p in matched(root, &globs) {
-        let at = root.join(&p);
-        before.insert(p, fs::read(&at).ok());
+    let read = |p: &str| fs::read(root.join(p)).ok();
+    let found = matched(root, &globs);
+    let all = files.iter().map(ToString::to_string).chain(found.clone());
+    let before: BTreeMap<_, _> = all.map(|p| (p.clone(), read(&p))).collect();
+    for at in found.iter().map(|p| root.join(p)) {
         fs::remove_file(&at).map_err(|e| Error::at(&at, e))?;
     }
-    let ran = runner::capture("sh", &["-c", cmd], root);
+    let ran = cx.programs.sh(cmd, root);
     let mut paths: BTreeSet<String> = before.keys().cloned().collect();
     paths.extend(matched(root, &globs));
     let mut bad = vec![];
     for p in paths {
         let (at, was) = (root.join(&p), before.get(&p).cloned().flatten());
-        if fs::read(&at).ok() == was {
+        if read(&p) == was {
             continue;
         }
         bad.push(format!(
@@ -69,8 +69,11 @@ pub(crate) fn stale(root: &Path, a: &Arch) -> Result<Vec<String>> {
     let ran = ran?;
     if !ran.status.success() {
         let code = ran.status.code().unwrap_or(-1);
-        let err = String::from_utf8_lossy(&ran.stderr);
-        return Ok(vec![format!("`{cmd}` exited {code}: {}", err.trim())]);
+        let err = runner::stderr(&ran);
+        return Ok(vec![format!("`{cmd}` exited {code}: {err}")]);
     }
     Ok(bad)
 }
+
+#[cfg(test)]
+mod tests;

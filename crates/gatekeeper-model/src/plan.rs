@@ -110,3 +110,55 @@ impl fmt::Display for Skip {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_names_its_shard_only_when_it_has_more_than_one() {
+        let shard = Shard::try_from("2/3".to_owned()).expect("shard");
+        assert_eq!(job_label("rust", Shard::ONE), "rust");
+        assert_eq!(job_label("rust", shard), "rust 2/3");
+        assert_eq!(artifact("rust", Shard::ONE), "gates-rust");
+        assert_eq!(artifact("rust", shard), "gates-rust-2");
+    }
+
+    #[test]
+    fn a_skipped_gate_says_why() {
+        for (skip, want) in [
+            (Skip::OutOfScope, "no changed file matches its paths"),
+            (
+                Skip::NoAffectedProject,
+                "no affected project matches its projects",
+            ),
+            (
+                Skip::AfterFailed,
+                "the leg it runs after failed or left no report",
+            ),
+            (
+                Skip::CiOnly(Capability::Containers),
+                "CI only on a lane's host: needs containers",
+            ),
+            (Skip::EmptyShard, "no selected test file fell in this shard"),
+            (
+                Skip::Nightly,
+                "a nightly gate: it runs with `check --nightly`",
+            ),
+            (
+                Skip::NotNightly,
+                "a `--nightly` run runs nightly gates only",
+            ),
+            (
+                Skip::IgnoredOnly,
+                "every changed file matches [scope] ignore",
+            ),
+            (
+                Skip::NotItsDay(Weekday::Sunday),
+                "a weekly gate: it runs on sunday (or name it with --gate)",
+            ),
+        ] {
+            assert_eq!(skip.to_string(), want);
+        }
+    }
+}

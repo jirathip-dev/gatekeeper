@@ -1,0 +1,2 @@
+additional_cargo_args = ["--config", "profile.dev.debug=false"]
+additional_cargo_test_args = ["--locked", "--lib", "--test", "engine", "--", "--skip", "affected::", "--skip", "budget::", "--skip", "cache::", "--skip", "docs_config::", "--skip", "fetch::", "--skip", "graph::", "--skip", "kept::", "--skip", "plan::", "--skip", "release_targets::", "--skip", "selftest::", "--skip", "a_timed_gate_runs_through_a_stand_in_runner"]

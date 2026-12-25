@@ -1,9 +1,8 @@
-use crate::support::{CONFIG, gk, repo};
-use std::path::PathBuf;
+use crate::support::{CONFIG, Root, gk, repo};
 
 const LOUD: &str = "about = \"fails loudly\"\nfix = \"quiet it\"\nbudget_secs = 5\nrun = \"seq -f 'line%g' 7; exit 1\"\n";
 
-fn loud(name: &str, report: &str) -> PathBuf {
+fn loud(name: &str, report: &str) -> Root {
     repo(name, &format!("{CONFIG}{report}"), &[("loud", LOUD)])
 }
 
@@ -21,7 +20,7 @@ fn more(n: usize) -> String {
 }
 
 #[test]
-fn a_failed_gate_prints_every_log_line_by_default() {
+fn bug_347_a_failed_gate_prints_every_log_line_by_default() {
     let root = loud("report-default", "");
     let (code, out) = gk(&root, &["check"], &[]);
     assert_eq!(code, 1, "{out}");

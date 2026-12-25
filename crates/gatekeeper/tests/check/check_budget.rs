@@ -4,7 +4,7 @@ use std::fs;
 const OVER_GATE: &str = "about = \"passes slowly\"\nfix = \"fix the type error\"\nbudget_secs = 1\nrun = \"sleep 1.2\"\n";
 
 #[test]
-fn an_over_budget_pass_in_a_warm_ci_run_names_its_budget_not_the_fix() {
+fn bug_188_an_over_budget_pass_in_a_warm_ci_run_names_its_budget_not_the_fix() {
     let root = repo("check-over-warm", CONFIG, &[("slow", OVER_GATE)]);
     fs::create_dir_all(root.join("target/gatekeeper")).expect("an earlier run's output");
     let (code, out) = gk(&root, &["check", "--ci"], &[]);

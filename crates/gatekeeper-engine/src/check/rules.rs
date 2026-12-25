@@ -1,7 +1,6 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, runner};
+use crate::{Result, fs, runner};
 use serde::Serialize;
-use std::fs;
 
 const FILE: &str = ".drover/rules.md";
 const MAX_LINES: usize = 30;
@@ -33,13 +32,11 @@ pub enum CheckState {
 }
 
 fn parse(line: usize, l: &str) -> Option<LessonCheck> {
-    let (state, rest) = (l
-        .split_once("shadow since ")
-        .map(|x| (CheckState::Shadow, x.1)))
-    .or_else(|| {
-        l.split_once("active since ")
-            .map(|x| (CheckState::Active, x.1))
-    })?;
+    let since = |word| l.split_once(word).map(|x| x.1);
+    let (state, rest) = match since("shadow since ") {
+        Some(rest) => (CheckState::Shadow, rest),
+        None => (CheckState::Active, since("active since ")?),
+    };
     let name = l.split_once("enforced by: ")?.1;
     let name = name.split([' ', '`', ',', ')']).next()?;
     let cmd = l.split('`').nth(1).filter(|c| !c.is_empty())?;
@@ -79,23 +76,19 @@ fn malformed(text: &str) -> Vec<String> {
 
 /// The rules file's line format and length; every lesson check runs, an active one that fails fails the gate; writes `checks.json`.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
-    let text = fs::read_to_string(cx.root.join(FILE)).unwrap_or_default();
+    let text = fs::text(&cx.root.join(FILE));
     let mut out = malformed(&text);
     let mut would = Vec::new();
     let mut checks: Vec<LessonCheck> = (text.lines().zip(1..))
         .filter_map(|(l, n)| parse(n, l))
         .collect();
     for c in &mut checks {
-        let o = runner::capture("sh", &["-c", &c.cmd], cx.root)?;
+        let o = cx.programs.sh(&c.cmd, cx.root)?;
         c.passed = o.status.success();
         if c.passed {
             continue;
         }
-        let said = format!(
-            "{}{}",
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr)
-        );
+        let said = runner::said(&o);
         match c.state {
             CheckState::Active => {
                 out.push(format!("FAIL {}: `{}`\n{}", c.name, c.cmd, said.trim_end()));
@@ -107,15 +100,13 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         let n = would.len();
         let s = if n == 1 { "" } else { "s" };
         let line = format!("{n} shadow check{s} would fail: {}", would.join(", "));
-        cx.note.set(line).ok();
+        cx.say(line);
     }
     let report = RulesReport {
         file: FILE.into(),
         checks,
     };
-    let json = serde_json::to_string_pretty(&report).map_err(|e| Error(e.to_string()))?;
-    fs::create_dir_all(cx.scratch).map_err(|e| Error::at(cx.scratch, e))?;
-    let path = cx.scratch.join("checks.json");
-    fs::write(&path, json + "\n").map_err(|e| Error::at(&path, e))?;
+    let json = serde_json::to_string_pretty(&report)?;
+    fs::write(&cx.scratch.join("checks.json"), json + "\n")?;
     Ok(out)
 }

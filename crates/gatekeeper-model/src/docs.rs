@@ -1,4 +1,4 @@
-use crate::Glob;
+use crate::{Glob, is_name};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -96,8 +96,7 @@ impl TryFrom<String> for SetName {
     type Error = String;
 
     fn try_from(s: String) -> Result<SetName, String> {
-        let ok = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-        if s.is_empty() || !s.bytes().all(ok) {
+        if !is_name(&s) {
             return Err(format!(
                 "set `{s}`: lowercase letters, digits and dashes only"
             ));
@@ -133,12 +132,57 @@ impl Prefix {
     #[must_use]
     pub fn claim<'a>(&self, span: &'a str) -> Option<&'a str> {
         let rest = span.strip_prefix(&self.0)?;
-        if !rest.starts_with(|c: char| c.is_alphanumeric()) {
-            return None;
+        let end = |c: char| !(c.is_alphanumeric() || c == '_' || c == '-');
+        let word = rest.split(end).next()?;
+        word.starts_with(char::is_alphanumeric).then_some(word)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_excuse_is_a_glob_with_a_reason() {
+        let read = |glob: &str, why: &str| {
+            Excuses::try_from(BTreeMap::from([(glob.to_owned(), why.to_owned())]))
+        };
+        let good = read("a/**", "vendored").expect("excuse");
+        assert!(good.0.iter().any(|g| g.matches("a/b")));
+        assert_eq!(
+            read("a/**", " ").expect_err("empty"),
+            "`a/**` needs a reason"
+        );
+        assert!(read("/a", "why").is_err());
+    }
+
+    #[test]
+    fn names_come_from_exactly_one_source() {
+        let read = |run: Option<&str>, file: Option<&str>| {
+            Names::try_from(RawNames {
+                run: run.map(str::to_owned),
+                file: file.map(str::to_owned),
+                sets: BTreeMap::new(),
+            })
+            .map(|n| n.source)
+        };
+        assert!(matches!(read(Some("sh n"), None), Ok(Source::Run(c)) if c == "sh n"));
+        assert!(matches!(read(None, Some("n")), Ok(Source::File(f)) if f == "n"));
+        for (run, file) in [(None, None), (Some("a"), Some("b"))] {
+            let err = read(run, file).expect_err("one");
+            assert_eq!(err, "[docs.names] needs exactly one of `run` and `file`");
         }
-        let end = rest
-            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
-            .unwrap_or(rest.len());
-        Some(&rest[..end])
+    }
+
+    #[test]
+    fn a_set_name_is_plain_and_a_prefix_ends_in_its_name() {
+        let set = SetName::try_from("a-1".to_owned()).expect("set");
+        assert_eq!(set.to_string(), "a-1");
+        for bad in ["", "A", "a_b"] {
+            assert!(SetName::try_from(bad.to_owned()).is_err(), "{bad}");
+        }
+        for bad in ["{name}", "a {name} b", "{name} {name}", "a"] {
+            assert!(Prefix::try_from(bad.to_owned()).is_err(), "{bad}");
+        }
     }
 }

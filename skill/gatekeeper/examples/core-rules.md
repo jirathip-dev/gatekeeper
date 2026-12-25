@@ -21,6 +21,20 @@ The gate fails and its log prints `FAIL no-todo`.
 
 Fix: fix what the named check reports, delete the rules a check now enforces, or retire the check in a lesson PR. Rerun: `./.gatekeeper/run check --gate core/rules`
 
+## active-check-keeps-output-lines
+
+Writes `.drover/rules.md`:
+
+```
+- don't add a line to list.txt (enforced by: CI arch-check)
+- don't glue output (enforced by: two-streams `printf out-no-newline; printf '\n  indented err\n' >&2; false`, active since 2026-11-20)
+```
+
+The gate fails and its log prints `out-no-newline
+indented err`.
+
+Fix: fix what the named check reports, delete the rules a check now enforces, or retire the check in a lesson PR. Rerun: `./.gatekeeper/run check --gate core/rules`
+
 ## empty-enforcer
 
 Writes `.drover/rules.md`:

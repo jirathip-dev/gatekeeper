@@ -1,7 +1,7 @@
+use crate::repo::Files;
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, runner};
+use crate::{Result, fs};
 use gatekeeper_model::PrivateNames;
-use std::fs;
 
 fn hits<'a>(names: &'a PrivateNames, text: &'a str, at: &'a str) -> impl Iterator<Item = String> {
     (text.lines().zip(1..))
@@ -16,29 +16,23 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         ]);
     };
     let mut rows = Vec::new();
-    let files = runner::ok("git", &["ls-files", "-z"], cx.root)?;
-    for p in files.split('\0').filter(|p| !p.is_empty()) {
-        let text = fs::read_to_string(cx.root.join(p)).unwrap_or_default();
-        rows.extend(hits(names, &text, p));
+    for p in cx.repo.files(Files::Tracked)? {
+        rows.extend(hits(names, &fs::text(&cx.root.join(&p)), &p));
     }
     if let Some(base) = cx.base {
-        let range = format!("{base}..HEAD");
-        let log = runner::ok("git", &["log", "-z", "--format=%H%n%B", &range], cx.root)?;
-        for commit in log.split('\0') {
-            let (sha, message) = commit.trim_start().split_once('\n').unwrap_or((commit, ""));
-            let found = message.lines().filter_map(|l| names.hit(l));
+        for c in cx.repo.log(base)? {
+            let (sha, found) = (&c.sha, c.body.lines().filter_map(|l| names.hit(l)));
             rows.extend(found.map(|n| format!("private-name #{n} at commit {sha:.7} message")));
         }
     }
     if let Some(file) = cx.pr_body {
-        let text = fs::read_to_string(file).map_err(|e| Error::at(file, e))?;
-        rows.extend(hits(names, &text, "PR body"));
+        rows.extend(hits(names, &fs::read(&cx.root.join(file))?, "PR body"));
     }
-    let names = names.len();
+    let names = names.count();
     let note = format!(
         "{} hit(s) of {names} private name(s); names are never printed",
         rows.len()
     );
-    cx.note.set(note).ok();
+    cx.say(note);
     Ok(rows)
 }

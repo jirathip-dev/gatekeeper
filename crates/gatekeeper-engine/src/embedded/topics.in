@@ -1,0 +1,9 @@
+&[
+    ("cache", include_str!("../skill/topics/cache.md")),
+    ("laws", include_str!("../skill/topics/laws.md")),
+    ("pin-bump", include_str!("../skill/topics/pin-bump.md")),
+    ("ratchets", include_str!("../skill/topics/ratchets.md")),
+    ("select", include_str!("../skill/topics/select.md")),
+    ("tests", include_str!("../skill/topics/tests.md")),
+    ("timing", include_str!("../skill/topics/timing.md")),
+]

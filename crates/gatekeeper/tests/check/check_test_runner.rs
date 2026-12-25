@@ -1,5 +1,6 @@
-use crate::support::{gk, repo};
+use crate::support::{Root, gk, repo};
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
 const RUST: &str = "packs = [\"rust\"]\nintegration = \"staging\"\npin = \"checkout\"\n";
@@ -10,7 +11,7 @@ const TEST_RUNNER: [&str; 3] = ["check", "--gate", "rust/test-runner"];
 const DOC: &str =
     "crate a: its doc comments hold a Rust code block and no gate runs cargo test --doc";
 
-fn baselined_test_runner_repo(name: &str) -> (PathBuf, PathBuf) {
+fn baselined_test_runner_repo(name: &str) -> (Root, PathBuf) {
     let no_doc = OWN_TEST.replace("cargo test --workspace", "true");
     let root = repo(name, RUST, &[("test", OWN_TEST), ("doctest", &no_doc)]);
     fs::write(root.join("Cargo.toml"), "[package]\nname = \"a\"\n").expect("manifest");
@@ -79,4 +80,23 @@ fn test_runner_baseline_entry_drops_once_fixed() {
     assert_eq!(code, 0, "{out}");
     assert!(!file.exists());
     assert_eq!(gk(&root, &TEST_RUNNER, &[]).0, 0);
+}
+
+#[test]
+fn an_unreadable_folder_hides_only_its_own_tests() {
+    let no_test = OWN_TEST.replace("cargo test --workspace", "true");
+    let root = repo("test-runner-unreadable", RUST, &[("test", &no_test)]);
+    fs::write(root.join("Cargo.toml"), "[package]\nname = \"a\"\n").expect("manifest");
+    let locked = root.join("src/locked");
+    fs::create_dir_all(&locked).expect("src");
+    fs::write(root.join("src/lib.rs"), "#[test]\nfn t() {}\n").expect("lib");
+    let mode = |m| fs::set_permissions(&locked, fs::Permissions::from_mode(m)).expect("chmod");
+    mode(0o000);
+    let (code, out) = gk(&root, &TEST_RUNNER, &[]);
+    mode(0o755);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("has tests and no gate runs cargo nextest run"),
+        "{out}"
+    );
 }

@@ -1,0 +1,10 @@
+#390 without its fix: a newer release whose signature is refused reads as up to date
+Run: -p gatekeeper --test check
+
+--- a/crates/gatekeeper-engine/src/pin.rs
++++ b/crates/gatekeeper-engine/src/pin.rs
+@@ -228,3 +228,3 @@
+     refused.retain(|(v, _)| *v > old);
+-    if refused.is_empty() {
++    if refused.is_empty() || semver(&new) == Some(old) {
+         return Ok(None);

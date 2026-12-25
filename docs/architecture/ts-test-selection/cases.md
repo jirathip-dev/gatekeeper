@@ -118,7 +118,7 @@ shard's expected slice.
 
 ## Through the binary
 
-In `crates/gatekeeper/tests/select.rs` and `replay.rs`, with a stub script in place of vitest:
+In `crates/gatekeeper/tests/select.rs`, with a stub script in place of vitest:
 
 | Decision | Test |
 |---|---|
@@ -128,8 +128,6 @@ In `crates/gatekeeper/tests/select.rs` and `replay.rs`, with a stub script in pl
 | a sharded `[select]` gate without `{report}` is refused | `a_sharded_select_gate_needs_a_report` |
 | `ci plan` puts one timings entry in every shard's matrix entry | `ci_plan_names_one_timings_entry` |
 | `ci done` merges the shards' times into one file per gate | `ci_done_merges_the_times` |
-| `replay` prints per-run counts, the totals and each missed failure | `replay_reports_counts_totals_and_missed_failures` |
-| `replay` exits 1 when gatekeeper missed a failure | `replay_exits_1_on_a_missed_failure` |
 
 ## Fixtures and selftest
 

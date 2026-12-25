@@ -140,9 +140,9 @@ each [surface] count, a set of the docs gate's names list or the non-blank lines
 
 ## core/test-health
 
-the test-to-src line ratio under the lowest ceiling in ci/tests/ratio.d, a ceiling that only falls; each flaky entry in ci/tests/flaky.d names its issue and is inside its 7 days
+the test-to-src line ratio under the ceiling in ci/tests/ratio.d, one that only falls unless the owner approves a raise; each flaky entry in ci/tests/flaky.d names its issue and is inside its 7 days
 
-- fix: delete tests or test code; a ratio a whole step under its ceiling turns the ratchet: ./.gatekeeper/run baseline core/test-health adds a lower file. A ceiling file is never edited or deleted
+- fix: delete tests or test code; a ratio a whole step under its ceiling turns the ratchet: ./.gatekeeper/run baseline core/test-health adds a lower file. A ceiling file is never edited or deleted; a raise is the owner's decision: a new file with `ceiling = <new>` and `raise = <n>` (1 for the first raise, then 2), and a commit that carries `Ratchet: test-health <old> → <new> (#issue, q<N>)`
 - budget: 5s
 - cached: no, cache = false
 - rerun: `./.gatekeeper/run check --gate core/test-health`

@@ -1,21 +1,27 @@
-mod cli;
-mod cmd;
-
+use gatekeeper::{Caller, run};
+use gatekeeper_engine::programs::Host;
+use gatekeeper_engine::repo::Git;
+use std::io::Write as _;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = format!("usage: gatekeeper <{}> [options]", cmd::VERBS.join("|"));
-    let Some((verb, rest)) = args.split_first() else {
-        return cli::usage_error(&usage);
+    let err = |line: &str| drop(writeln!(std::io::stderr(), "{line}"));
+    let root = match std::env::current_dir() {
+        Ok(root) => root,
+        Err(e) => {
+            err(&format!("gatekeeper: current directory: {e}"));
+            return ExitCode::from(2);
+        }
     };
-    if verb == "--version" && rest.is_empty() {
-        let build = gatekeeper_engine::BUILD.unwrap_or("unknown");
-        cli::say(&format!(
-            "gatekeeper {} ({build})",
-            gatekeeper_engine::VERSION
-        ));
-        return ExitCode::SUCCESS;
-    }
-    cmd::run(verb, rest).unwrap_or_else(|| cli::usage_error(&usage))
+    let caller = Caller {
+        repo: Arc::new(Git::at(&root)),
+        programs: Arc::new(Host),
+        root,
+        var: &|name| std::env::var_os(name),
+        out: &|line| drop(writeln!(std::io::stdout(), "{line}")),
+        err: &err,
+    };
+    ExitCode::from(run(&args, &caller))
 }

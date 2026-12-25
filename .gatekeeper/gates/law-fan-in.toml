@@ -1,0 +1,9 @@
+about = "ci::done is green only when each planned gate has a result that did not fail, each gate planned to run ran, and a gate's shards chose one list and ran all of it, for 3 shards"
+fix = "Kani found a job that is missing, failed or disagrees and ends green: fix unmet or torn in crates/gatekeeper-engine/src/ci.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/ci.rs", "crates/gatekeeper-engine/tests/proofs/fanin.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani --exact --harness ci::proofs::a_missing_failed_or_unrun_gate_is_never_green --harness ci::proofs::shards_that_disagree_or_do_not_run_the_whole_list_are_never_green"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/fanin.rs"]

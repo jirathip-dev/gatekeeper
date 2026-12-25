@@ -1,6 +1,7 @@
 use crate::{Excuses, Glob, Secs};
 use serde::de::Error as _;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::fmt;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -158,7 +159,7 @@ pub struct SpeedExemption {
     pub why: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SpeedRule {
     Release,
@@ -171,19 +172,55 @@ pub enum SpeedRule {
     PipelineTests,
 }
 
-impl SpeedRule {
-    /// The rule's name as `[core.pr_speed] allow` writes it.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            SpeedRule::Release => "release",
-            SpeedRule::Toolchain => "toolchain",
-            SpeedRule::DocsPaths => "docs-paths",
-            SpeedRule::NpmCi => "npm-ci",
-            SpeedRule::Coverage => "coverage",
-            SpeedRule::MaxBudget => "max-budget",
-            SpeedRule::BrowserScope => "browser-scope",
-            SpeedRule::PipelineTests => "pipeline-tests",
+impl fmt::Display for SpeedRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::de::value::{Error, MapDeserializer};
+
+    fn read<'de, T: Deserialize<'de>>(key: &'de str, value: &'de str) -> Result<T, Error> {
+        T::deserialize(MapDeserializer::new([(key, value)].into_iter()))
+    }
+
+    #[test]
+    fn each_rust_recipe_has_its_defaults() {
+        let paths = [("paths", vec!["src/**"])];
+        let mutants = RustMutants::deserialize(MapDeserializer::<_, Error>::new(paths.into_iter()));
+        assert_eq!(mutants.expect("mutants").cap_secs, Secs(2700));
+        let fuzz: RustFuzz = read("dir", "fuzzing").expect("fuzz");
+        assert_eq!((fuzz.dir.as_str(), fuzz.cap_secs), ("fuzzing", Secs(300)));
+        assert_eq!(fuzz_dir(), "fuzz");
+        let p = Proptest::default();
+        assert_eq!((p.paths, p.cases, p.nightly_cases), (vec![], 256, 10_000));
+        assert_eq!(RustPack::default().manifest, "Cargo.toml");
+    }
+
+    #[test]
+    fn full_dev_debug_needs_a_reason() {
+        let why: RustPack = read("full_dev_debug", "a debugger").expect("reason");
+        assert_eq!(why.full_dev_debug.as_deref(), Some("a debugger"));
+        let err = read::<RustPack>("full_dev_debug", " ").expect_err("empty");
+        assert_eq!(err.to_string(), "`full_dev_debug` needs a reason");
+    }
+
+    #[test]
+    fn a_speed_rule_reads_back_from_its_name() {
+        for (rule, name) in [
+            (SpeedRule::Release, "release"),
+            (SpeedRule::Toolchain, "toolchain"),
+            (SpeedRule::DocsPaths, "docs-paths"),
+            (SpeedRule::NpmCi, "npm-ci"),
+            (SpeedRule::Coverage, "coverage"),
+            (SpeedRule::MaxBudget, "max-budget"),
+            (SpeedRule::BrowserScope, "browser-scope"),
+            (SpeedRule::PipelineTests, "pipeline-tests"),
+        ] {
+            assert_eq!(rule.to_string(), name);
         }
     }
 }

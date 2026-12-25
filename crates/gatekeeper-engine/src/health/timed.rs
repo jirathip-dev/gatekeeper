@@ -1,36 +1,41 @@
 use super::judge::{self, Evidence, SLOW};
 use super::{flaky, junit, rerun, spans};
+use crate::arch::any;
 use crate::baseline::Baseline;
-use crate::run::{RunCtx, Vars, filled};
-use crate::runner::{self, Ended as Exit};
-use crate::{Error, Result, config};
+use crate::graph::cargo;
+use crate::programs::Ended as Exit;
+use crate::repo::Files;
+use crate::run::{RunCtx, Vars, filled, held, said};
+use crate::{Error, Result, fs};
 use gatekeeper_model::{
     Case, Changed, Ended, Failure, Gate, Host, RunKind, Sighting, Step, TestId, Timed,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fmt::Display;
+use std::fs::File;
 use std::io::Write as _;
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 pub(crate) struct Run<'a> {
     pub gate: &'a Gate,
     pub cx: &'a RunCtx,
     pub vars: &'a Vars,
+    pub files: &'a [String],
+    pub projects: &'a [String],
     pub start: Instant,
     pub deadline: Instant,
 }
 
 fn fresh(cx: &RunCtx, timed: &Timed, since: SystemTime) -> Result<Vec<Case>> {
     let path = cx.root.join(&timed.junit);
-    let modified = fs::metadata(&path).and_then(|m| m.modified());
-    match modified {
+    let bad = |e: &dyn Display| Error(format!("{}: {e}", timed.junit));
+    match path.metadata().and_then(|m| m.modified()) {
         Ok(at) if at >= since => {}
-        Ok(_) => return Err(Error(format!("{}: not written by this run", timed.junit))),
-        Err(e) => return Err(Error(format!("{}: no JUnit file: {e}", timed.junit))),
+        Ok(_) => return Err(bad(&"not written by this run")),
+        Err(e) => return Err(bad(&format!("no JUnit file: {e}"))),
     }
-    junit::read(&fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?)
-        .map_err(|e| Error(format!("{}: {e}", timed.junit)))
+    junit::read(&fs::read(&path)?).map_err(|e| bad(&e))
 }
 
 fn kind(cx: &RunCtx) -> RunKind {
@@ -42,65 +47,48 @@ fn kind(cx: &RunCtx) -> RunKind {
 }
 
 fn package(root: &Path, path: &str) -> Option<(String, String)> {
-    let mut dir = Path::new(path).parent();
-    while let Some(d) = dir {
-        let table = config::read_toml(&root.join(d).join("Cargo.toml")).ok();
-        let name = table
-            .as_ref()
-            .and_then(|t| t.get("package")?.get("name")?.as_str());
-        if let Some(name) = name {
-            return Some((d.to_string_lossy().into_owned(), name.to_owned()));
-        }
-        dir = d.parent();
-    }
-    None
+    let dirs = Path::new(path).ancestors().skip(1);
+    let mut named = dirs.filter_map(|d| {
+        let table = fs::toml(&root.join(d).join("Cargo.toml")).ok()?;
+        Some((
+            d.to_string_lossy().into_owned(),
+            cargo::name(&table)?.to_owned(),
+        ))
+    });
+    named.next().filter(|_| fs::has_ext(Path::new(path), "rs"))
 }
 
 fn changed(cx: &RunCtx) -> Result<BTreeSet<Changed>> {
     let Some(base) = &cx.base else {
         return Ok(BTreeSet::new());
     };
-    let args = [
-        "diff",
-        "-U0",
-        "-M",
-        "--no-ext-diff",
-        "--no-color",
-        base.as_str(),
-    ];
-    let touched = spans::hunks(&runner::ok("git", &args, &cx.root)?);
+    let touched = spans::hunks(&cx.repo.diff(base, true)?);
     let (mut texts, mut krates) = (BTreeMap::new(), BTreeMap::new());
     for path in touched.keys() {
-        if let Ok(text) = fs::read_to_string(cx.root.join(path)) {
+        if let Ok(text) = fs::read(&cx.root.join(path)) {
             texts.insert(path.clone(), text);
         }
-        krates.extend(
-            package(&cx.root, path)
-                .filter(|_| path.rsplit_once('.').is_some_and(|(_, x)| x == "rs")),
-        );
+        krates.extend(package(&cx.root, path));
     }
     Ok(spans::changed(&touched, &texts, &krates, &cx.config.tests))
 }
 
 fn soak(cx: &RunCtx, log: &mut File) -> BTreeMap<String, String> {
-    let files = runner::ok("git", &["ls-files", "-z"], &cx.root).unwrap_or_else(|e| {
+    let mut files = cx.repo.files(Files::Tracked).unwrap_or_else(|e| {
         writeln!(log, "soak files: {e}").ok();
-        String::new()
+        Vec::new()
     });
-    let mut out = BTreeMap::new();
-    let soaked = files
-        .split('\0')
-        .filter(|p| cx.config.tests.soak.iter().any(|g| g.matches(p)));
-    for path in soaked {
-        let krates: BTreeMap<String, String> = package(&cx.root, path).into_iter().collect();
-        let key = if path.rsplit_once('.').is_some_and(|(_, x)| x == "rs") {
-            spans::binary(path, &krates)
+    files.retain(|p| any(&cx.config.tests.soak, p));
+    let keyed = files.into_iter().filter_map(|path| {
+        let key = if fs::has_ext(Path::new(&path), "rs") {
+            let krates = package(&cx.root, &path).into_iter().collect();
+            spans::binary(&path, &krates)?
         } else {
-            Some(path.to_owned())
+            path.clone()
         };
-        out.extend(key.map(|k| (k, path.to_owned())));
-    }
-    out
+        Some((key, path))
+    });
+    keyed.collect()
 }
 
 fn again(
@@ -109,10 +97,6 @@ fn again(
     at: &Run,
     log: &mut File,
 ) -> std::result::Result<Vec<Case>, Failure> {
-    let failed = |e: Error, log: &mut File| {
-        writeln!(log, "{e}").ok();
-        Failure::Exit(1)
-    };
     let Some(Step::Run { run }) = at.gate.steps.first() else {
         return Err(Failure::Exit(1));
     };
@@ -123,18 +107,17 @@ fn again(
         Some(_) => rerun::files(tests, &timed.root),
         None => Vec::new(),
     };
-    let line = filled(run, at.gate, &vars, at.cx).map_err(|e| failed(e, log))?;
     let since = SystemTime::now();
-    match runner::shell(
-        &line,
-        (&at.cx.root, &at.cx.gate_env(), &files),
-        log,
-        at.deadline,
-    ) {
-        Ok(Exit::Timeout) => Err(Failure::Timeout),
-        Err(e) => Err(failed(e, log)),
-        Ok(Exit::Exit(_)) => fresh(at.cx, timed, since).map_err(|e| failed(e, log)),
-    }
+    let ran = filled(run, at.gate, &vars, at.cx).and_then(|line| {
+        let env = at.cx.gate_env();
+        let to = (&*at.cx.root, &env[..], &files[..]);
+        at.cx.programs.shell(&line, to, log, at.deadline)
+    });
+    let cases = match ran {
+        Ok(Exit::Timeout) => return Err(Failure::Timeout),
+        ran => ran.and_then(|_| fresh(at.cx, timed, since)),
+    };
+    cases.map_err(|e| said(log, e, Failure::Exit(1)))
 }
 
 fn listed(listed: &Baseline) -> BTreeSet<TestId> {
@@ -144,8 +127,7 @@ fn listed(listed: &Baseline) -> BTreeSet<TestId> {
 
 fn sightings(seen: Vec<(TestId, u8)>, at: &Run) -> Vec<Sighting> {
     let head = at.cx.facts.head.clone();
-    let sha = head.or_else(|| runner::ok("git", &["rev-parse", "HEAD"], &at.cx.root).ok());
-    let sha = sha.unwrap_or_default().trim().to_owned();
+    let sha = head.or_else(|| at.cx.repo.head().ok()).unwrap_or_default();
     let each = seen.into_iter().map(|(test, passed_on_rerun)| Sighting {
         test,
         sha: sha.clone(),
@@ -163,7 +145,7 @@ pub(crate) fn run(
     (log, slow, note, sighted): super::Out,
 ) -> std::result::Result<(), Failure> {
     let since = SystemTime::now()
-        .checked_sub(at.start.elapsed())
+        .checked_sub(at.cx.programs.since(at.start))
         .unwrap_or(SystemTime::UNIX_EPOCH);
     let first = match fresh(at.cx, timed, since) {
         Ok(first) => first,
@@ -200,20 +182,13 @@ pub(crate) fn run(
     }
     let verdict = judge::verdict(&Evidence { runs: &runs, ..e });
     slow.unlisted(verdict.kept.iter().map(|t| format!("{SLOW}{t}")).collect());
-    for line in [&verdict.summary]
-        .into_iter()
-        .chain(&verdict.findings)
-        .chain(&verdict.warnings)
-    {
+    let lines = [&verdict.summary].into_iter();
+    for line in lines.chain(&verdict.findings).chain(&verdict.warnings) {
         writeln!(log, "{line}").ok();
     }
     note.set(verdict.summary).ok();
     sighted.set(sightings(verdict.sighted, at)).ok();
-    if verdict.findings.is_empty() {
-        Ok(())
-    } else {
-        Err(Failure::Exit(1))
-    }
+    held(verdict.findings.is_empty())
 }
 
 pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<String>> {
@@ -221,15 +196,20 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
         return Err(Error(format!("{}: [timed] runs one line", gate.id)));
     };
     let line = filled(run, gate, &vec![("{only}", String::new())], cx)?;
-    fs::create_dir_all(&cx.out).map_err(|e| Error::at(&cx.out, e))?;
+    fs::dir(&cx.out)?;
     let path = cx.out.join(format!("{}.log", gate.id.file_stem()));
     let mut log = File::create(&path).map_err(|e| Error::at(&path, e))?;
-    let deadline = Instant::now() + Duration::from_secs(u64::from(gate.budget.0).max(1) * 5);
+    let deadline = cx.programs.now() + gate.budget.limit();
     let since = SystemTime::now();
-    runner::shell(&line, (&cx.root, &cx.gate_env(), &[]), &mut log, deadline)?;
+    let env = cx.gate_env();
+    let at = (&*cx.root, &env[..], &[][..]);
+    cx.programs.shell(&line, at, &mut log, deadline)?;
     let cases = fresh(cx, timed, since)
         .map_err(|e| Error(format!("{}: {e}, see {}", gate.id, path.display())))?;
     let slow = cases.iter().filter(|c| c.ended != Ended::Skipped);
     let slow = slow.filter(|c| judge::over(c.took, cx.config.tests.budget_secs));
     Ok(slow.map(|c| format!("{SLOW}{}", c.id())).collect())
 }
+
+#[cfg(test)]
+mod tests;

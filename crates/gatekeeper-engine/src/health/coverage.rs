@@ -1,8 +1,8 @@
+use crate::ratchet::trailer::asked;
 use crate::run::RunCtx;
-use crate::{Error, Result, config, scope};
+use crate::{Error, Result, fs};
 use gatekeeper_model::{Coverage, CoverageTool, GateId, Health, Tenths};
 use serde_json::Value;
-use std::fs;
 use std::path::Path;
 
 pub(crate) const DIR: &str = "ci/tests/coverage.d";
@@ -15,16 +15,9 @@ pub(crate) struct Judged {
 
 fn measured(root: &Path, cov: &Coverage) -> Result<Tenths> {
     let at = &cov.summary;
-    let path = root.join(at);
-    let text = fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?;
+    let text = fs::read(&root.join(at))?;
     let json: Value = serde_json::from_str(&text).map_err(|e| Error(format!("{at}: {e}")))?;
-    let (lines, count) = match cov.tool {
-        CoverageTool::LlvmCov => (json.pointer("/data/0/totals/lines"), "count"),
-        CoverageTool::Vitest => (json.pointer("/total/lines"), "total"),
-    };
-    let num = |k: &str| lines.and_then(|l| l.get(k)).and_then(Value::as_u64);
-    let tenths = num("covered").zip(num(count));
-    tenths.and_then(|(c, n)| Tenths::of(c, n)).ok_or_else(|| {
+    totals(cov.tool, &json).ok_or_else(|| {
         Error(format!(
             "{at}: no line totals: is it a {} summary of a run that counted lines?",
             match cov.tool {
@@ -35,45 +28,45 @@ fn measured(root: &Path, cov: &Coverage) -> Result<Tenths> {
     })
 }
 
-fn integration(cx: &RunCtx, gate: &GateId) -> Option<Tenths> {
-    let text = fs::read_to_string(cx.timings.as_ref()?.join("health.json")).ok()?;
-    let health: Health = serde_json::from_str(&text).ok()?;
-    health
-        .coverage
-        .into_iter()
-        .find(|c| c.gate == *gate)?
-        .lines
-        .into()
+pub(crate) fn totals(tool: CoverageTool, json: &Value) -> Option<Tenths> {
+    let (lines, count) = match tool {
+        CoverageTool::LlvmCov => (json.pointer("/data/0/totals/lines")?, "count"),
+        CoverageTool::Vitest => (json.pointer("/total/lines")?, "total"),
+    };
+    let num = |k: &str| lines.get(k)?.as_u64();
+    Tenths::of(num("covered")?, num(count)?)
 }
 
-fn trailer(line: &str) -> Option<Tenths> {
-    let num = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+fn integration(cx: &RunCtx, gate: &GateId) -> Option<Tenths> {
+    let health: Health = fs::json(&cx.timings.as_ref()?.join("health.json")).ok()?;
+    let mut coverage = health.coverage.into_iter();
+    Some(coverage.find(|c| c.gate == *gate)?.lines)
+}
+
+pub(crate) fn trailer(line: &str) -> Option<Tenths> {
     let (old, rest) = line.trim().strip_prefix("Coverage: ")?.split_once(" → ")?;
     let (new, refs) = rest.split_once(" (#")?;
-    let (issue, q) = refs.strip_suffix(')')?.split_once(", q")?;
+    asked(refs)?;
     old.parse::<Tenths>().ok()?;
-    (num(issue) && num(q)).then(|| new.parse().ok())?
+    new.parse().ok()
 }
 
 fn drops(cx: &RunCtx, base: &str, gate: &GateId) -> Result<(Option<Tenths>, Vec<String>)> {
     let (mut floor, mut findings) = (None::<Tenths>, Vec::new());
-    for (file, sha, body) in scope::added_by(&cx.root, base, DIR)? {
+    for (file, sha, body) in cx.repo.added(base, DIR)? {
         let path = cx.root.join(&file);
-        if path.extension().is_none_or(|x| x != "toml") || !path.exists() {
+        if !fs::has_ext(&path, "toml") || !path.exists() {
             continue;
         }
-        let table = config::read_toml(&path)?;
-        if table.get("gate").and_then(toml::Value::as_str) != Some(&gate.to_string()) {
+        let table = fs::toml(&path)?;
+        let text = |key: &str| table.get(key).and_then(Value::as_str);
+        if text("gate") != Some(&gate.to_string()) {
             continue;
         }
-        let why = table.get("why").and_then(toml::Value::as_str);
-        let value = table
-            .get("floor")
-            .map_or_else(String::new, ToString::to_string);
-        let parsed = value
-            .parse::<Tenths>()
-            .map_err(|e| Error(format!("{file}: floor {e}")));
-        let at = parsed?;
+        let why = text("why");
+        let value = table.get("floor").map(ToString::to_string);
+        let at: std::result::Result<Tenths, _> = value.unwrap_or_default().parse();
+        let at = at.map_err(|e| Error(format!("{file}: floor {e}")))?;
         if why.is_none_or(|w| w.trim().is_empty()) {
             findings.push(format!("{file}: a drop names its reason in `why`"));
         } else if !body.lines().any(|l| trailer(l) == Some(at)) {
@@ -89,40 +82,35 @@ fn drops(cx: &RunCtx, base: &str, gate: &GateId) -> Result<(Option<Tenths>, Vec<
 
 pub(crate) fn judge(id: &GateId, cov: &Coverage, cx: &RunCtx) -> Result<Judged> {
     let lines = measured(&cx.root, cov)?;
-    let said = |note: String, findings| {
-        Ok(Judged {
-            lines,
-            note,
-            findings,
-        })
+    let said = |note: String| Judged {
+        lines,
+        note: format!("line coverage {lines} %{note}"),
+        findings: Vec::new(),
     };
     let (Some(base), Some(_)) = (cx.base.as_deref(), cx.facts.head.as_deref()) else {
-        return said(
-            format!("line coverage {lines} %: not a pull request, nothing compared"),
-            Vec::new(),
-        );
+        return Ok(said(": not a pull request, nothing compared".into()));
     };
     let Some(was) = integration(cx, id) else {
-        return said(
-            format!(
-                "line coverage {lines} %: no integration number yet (a first run or an evicted entry), so it passes"
-            ),
-            Vec::new(),
-        );
+        return Ok(said(
+            ": no integration number yet (a first run or an evicted entry), so it passes".into(),
+        ));
     };
-    let (floor, mut findings) = drops(cx, base, id)?;
-    let note = format!("line coverage {lines} % (integration {was} %)");
-    if Tenths(lines.0 + Tenths::TOLERANCE.0) >= was {
-        return said(note, findings);
-    }
-    match floor {
-        Some(f) if lines >= f => said(format!("{note}: a deliberate drop to {f} %"), findings),
-        _ => {
-            findings.push(format!(
+    let (floor, findings) = drops(cx, base, id)?;
+    let mut out = said(format!(" (integration {was} %)"));
+    out.findings = findings;
+    if Tenths(lines.0 + Tenths::TOLERANCE.0) < was {
+        match floor {
+            Some(f) if lines >= f => {
+                (out.note).extend([": a deliberate drop to ", &f.to_string(), " %"]);
+            }
+            _ => out.findings.push(format!(
                 "line coverage {lines} % is more than {} under the integration branch's {was} %",
                 Tenths::TOLERANCE
-            ));
-            said(note, findings)
+            )),
         }
     }
+    Ok(out)
 }
+
+#[cfg(test)]
+mod tests;

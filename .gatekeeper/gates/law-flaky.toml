@@ -1,0 +1,9 @@
+about = "a test that failed in any run is a finding unless it is quarantined that day or, on the integration branch, passed a rerun, which is recorded as a sighting"
+fix = "Kani found runs judged wrongly: fix judged in crates/gatekeeper-engine/src/health/judge.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/health/flaky.rs", "crates/gatekeeper-engine/src/health/judge.rs", "crates/gatekeeper-engine/src/health/rerun.rs", "crates/gatekeeper-engine/tests/proofs/flaky.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani -Z stubbing --exact --harness health::judge::proofs::a_failed_test_is_a_finding_unless_quarantined_or_sighted"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/flaky.rs"]

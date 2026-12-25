@@ -29,8 +29,7 @@ impl Facts {
         Ok(Facts {
             names: var("DROVER_PRIVATE_NAMES").and_then(|t| PrivateNames::parse(&t)),
             head: given("GATEKEEPER_HEAD"),
-            head_ref: None,
-            today,
+            ..Facts::on(today)
         })
     }
 
@@ -43,5 +42,30 @@ impl Facts {
             head_ref: None,
             today,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn facts_are_read_trimmed_and_an_empty_one_is_not_set() {
+        let read = |today: &'static str| {
+            let var = move |name: &str| match name {
+                "GATEKEEPER_TODAY" => Some(today.to_owned()),
+                "GATEKEEPER_HEAD" => Some(" abc \n".to_owned()),
+                "DROVER_PRIVATE_NAMES" => Some("north\nsouth\n".to_owned()),
+                _ => None,
+            };
+            Facts::read(&var, SystemTime::UNIX_EPOCH)
+        };
+        let facts = read("2026-12-24").expect("facts");
+        assert_eq!(facts.today.to_string(), "2026-12-24");
+        assert_eq!(facts.head.as_deref(), Some("abc"));
+        assert_eq!(facts.names.map(|n| n.count()), Some(2));
+        assert_eq!(read(" ").expect("facts").today.to_string(), "1970-01-01");
+        let err = read("soon").expect_err("no day");
+        assert_eq!(err, "GATEKEEPER_TODAY: `soon` is no date (YYYY-MM-DD)");
     }
 }

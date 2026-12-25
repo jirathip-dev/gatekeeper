@@ -1,8 +1,9 @@
 use super::any;
 use super::frozen::Change;
 use super::pattern::Pattern;
-use super::scan::SLASHES;
-use crate::{Error, Result};
+use super::scan::source;
+use crate::text::is_comment;
+use crate::{Error, Result, fs, refuse};
 use gatekeeper_model::Glob;
 use serde::Deserialize;
 use std::path::Path;
@@ -22,6 +23,26 @@ pub(crate) struct Seam {
     shadow: bool,
 }
 
+impl Seam {
+    fn judges(&self, f: &str) -> bool {
+        let on = any(&self.paths, f) || self.paths.is_empty() && source(f);
+        on && !any(&self.owner, f)
+    }
+
+    fn found(&self, at: &str) -> String {
+        let owners: Vec<String> = self.owner.iter().map(ToString::to_string).collect();
+        let owner = if owners.is_empty() {
+            "no module".to_owned()
+        } else {
+            owners.join(", ")
+        };
+        let why = self.why.as_ref().map(|w| format!(": {w}"));
+        let why = why.unwrap_or_default();
+        format!("seam {}: {at}: use {owner}{why}", self.name)
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct Found {
     pub gate: Vec<String>,
     pub shadow: Vec<String>,
@@ -29,66 +50,24 @@ pub(crate) struct Found {
 
 type Rule<'a> = (&'a Seam, Pattern);
 
-fn source(f: &str) -> bool {
-    let ext = Path::new(f)
-        .extension()
-        .and_then(|x| x.to_str())
-        .unwrap_or_default();
-    ["rs", "ts", "tsx"].contains(&ext) || SLASHES.contains(&ext)
-}
-
-fn rules<'a>(seams: &'a [Seam], files: &[String]) -> Result<Vec<Rule<'a>>> {
-    seams
-        .iter()
-        .map(|s| {
-            let p = Pattern::new(&s.pattern, s.ignore_case).map_err(|e| {
-                Error(format!(
-                    "seam `{}`: bad pattern `{}`: {e}",
-                    s.name, s.pattern
-                ))
-            })?;
-            let none = |g: &&Glob| !files.iter().any(|f| g.matches(f));
-            if let Some(g) = s.owner.iter().find(none) {
-                return Err(Error(format!(
-                    "seam `{}`: owner `{g}` matches no file",
-                    s.name
-                )));
-            }
-            Ok((s, p))
-        })
-        .collect()
-}
-
-fn judged<'r, 'a>(rules: &'r [Rule<'a>], f: &str) -> Vec<&'r Rule<'a>> {
-    let on = |s: &Seam| {
-        if s.paths.is_empty() {
-            source(f)
-        } else {
-            any(&s.paths, f)
-        }
-    };
-    rules
-        .iter()
-        .filter(|(s, _)| on(s) && !any(&s.owner, f))
-        .collect()
+fn rule<'a>(s: &'a Seam, files: &[String]) -> Result<Rule<'a>> {
+    let (name, pattern) = (&s.name, &s.pattern);
+    let p = Pattern::new(pattern, s.ignore_case);
+    let p = p.map_err(|e| Error(format!("seam `{name}`: bad pattern `{pattern}`: {e}")))?;
+    let unmatched = |g: &&Glob| !files.iter().any(|f| g.matches(f));
+    let unmatched = s.owner.iter().find(unmatched);
+    refuse(unmatched, |g| {
+        format!("seam `{name}`: owner `{g}` matches no file")
+    })?;
+    Ok((s, p))
 }
 
 fn line(on: &[&Rule], (f, n, t): (&str, usize, &str), out: &mut Found) {
-    if source(f) && t.trim_start().starts_with("//") {
+    if is_comment(t) && source(f) {
         return;
     }
     for (s, _) in on.iter().filter(|(_, p)| p.hits(t)) {
-        let owner = if s.owner.is_empty() {
-            "no module".to_owned()
-        } else {
-            let names: Vec<String> = s.owner.iter().map(ToString::to_string).collect();
-            names.join(", ")
-        };
-        let why = s
-            .why
-            .as_deref()
-            .map_or_else(String::new, |w| format!(": {w}"));
-        let found = format!("seam {}: {f}:{n}: use {owner}{why}", s.name);
+        let found = s.found(&format!("{f}:{n}"));
         if s.shadow {
             out.shadow.push(format!("shadow {found}"));
         } else {
@@ -103,30 +82,30 @@ pub(crate) fn findings(
     files: &[String],
     added: Option<&[Change]>,
 ) -> Result<Found> {
-    let rules = rules(seams, files)?;
-    let mut out = Found {
-        gate: vec![],
-        shadow: vec![],
-    };
+    let rules: Vec<Rule> = seams
+        .iter()
+        .map(|s| rule(s, files))
+        .collect::<Result<_>>()?;
+    let judged = |f: &str| -> Vec<&Rule> { rules.iter().filter(|(s, _)| s.judges(f)).collect() };
+    let mut out = Found::default();
     if let Some(diff) = added {
         for c in diff.iter().filter(|c| c.added) {
-            line(
-                &judged(&rules, &c.file),
-                (&c.file, c.line, &c.text),
-                &mut out,
-            );
+            line(&judged(&c.file), (&c.file, c.line, &c.text), &mut out);
         }
         return Ok(out);
     }
     for f in files {
-        let on = judged(&rules, f);
+        let on = judged(f);
         if on.is_empty() {
             continue;
         }
-        let src = std::fs::read_to_string(root.join(f)).unwrap_or_default();
-        for (i, t) in src.lines().enumerate() {
-            line(&on, (f, i + 1, t), &mut out);
+        let src = fs::text(&root.join(f));
+        for (t, n) in src.lines().zip(1..) {
+            line(&on, (f, n, t), &mut out);
         }
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests;

@@ -115,6 +115,17 @@ fn a_true_harness_is_green_a_false_one_red_with_its_counterexample_and_a_missing
         gone.contains("Failed to match the following harness(es):"),
         "{gone}"
     );
+    let report = crate::support::report(&root);
+    assert!(report["proofs"]["head"].is_null());
+    let gates = &report["jobs"][0]["gates"];
+    assert_eq!(gates[0]["proof"]["status"], "failed");
+    assert_eq!(gates[1]["proof"]["status"], "failed");
+    assert_eq!(gates[2]["proof"]["status"], "verified");
+    assert_eq!(
+        gates[2]["proof"]["harnesses"],
+        serde_json::json!(["proofs::never_above_100"])
+    );
+    assert_eq!(gates[2]["proof"]["law"], false);
     let (again, second, out) = rows(&root);
     assert_eq!((again, second), (code, first), "{out}");
     assert_eq!(cargo_bin(), before);

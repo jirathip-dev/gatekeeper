@@ -1,0 +1,10 @@
+about = "git and the repo in memory that the tests use answer every question alike, for each fixture case of the checks that only read the repo"
+fix = "make crates/gatekeeper-engine/src/repo/memory.rs (or diff.rs, ignore.rs) answer what git answers for the case the log names"
+budget_secs = 600
+setup = ["rust"]
+paths = ["crates/gatekeeper-engine/src/repo.rs", "crates/gatekeeper-engine/src/repo/**", "crates/gatekeeper-engine/src/runner.rs", "crates/gatekeeper-engine/src/fs.rs", "crates/gatekeeper-engine/src/fetch.rs", "crates/gatekeeper-engine/src/selftest.rs", "crates/gatekeeper-engine/src/text.rs", "crates/gatekeeper-model/src/glob.rs", "crates/gatekeeper-engine/tests/engine/alike.rs", "packs/*/fixtures/**"]
+run = "{tool:cargo-nextest} nextest run -p gatekeeper-engine --test engine --locked --profile alike --run-ignored only -E 'test(/^alike::/)' {only}"
+
+[timed]
+runner = "nextest"
+junit = "target/nextest/alike/junit.xml"

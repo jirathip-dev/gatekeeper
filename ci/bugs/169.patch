@@ -1,0 +1,10 @@
+#169 without its fix: a listed head no longer skips the watched-key check
+Run: -p gatekeeper-engine --lib
+
+--- a/crates/gatekeeper-engine/src/check/docs.rs
++++ b/crates/gatekeeper-engine/src/check/docs.rs
+@@ -27,3 +27,3 @@
+     let skip = skips.iter().find(|g| !head.is_empty() && g.matches(head));
+-    let watched = skip.is_none() && body.is_some_and(|b| !b.contains("no doc:"));
++    let watched = body.is_some_and(|b| !b.contains("no doc:"));
+     if let Some(base) = base.filter(|_| watched) {

@@ -157,3 +157,7 @@ pub fn verdict(e: &Evidence) -> Verdict {
     );
     out
 }
+
+#[cfg(kani)]
+#[path = "../../tests/proofs/flaky.rs"]
+mod proofs;

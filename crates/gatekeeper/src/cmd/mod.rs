@@ -3,31 +3,24 @@ pub mod check;
 pub mod fixture;
 pub mod list;
 pub mod pin;
-pub mod replay;
 pub mod selftest;
 pub mod setup;
 pub mod skill;
 pub mod supabase;
 
-use std::process::ExitCode;
+use crate::Caller;
+use gatekeeper_engine::Result;
 
-pub const VERBS: &[&str] = &[
-    "baseline", "check", "fixture", "list", "pin", "replay", "selftest", "setup", "skill",
-    "supabase",
+type Verb = fn(&[String], &Caller) -> Result<u8>;
+
+pub(crate) const RUN: &[(&str, Verb)] = &[
+    ("baseline", baseline::run),
+    ("check", check::run),
+    ("fixture", fixture::run),
+    ("list", list::run),
+    ("pin", pin::run),
+    ("selftest", selftest::run),
+    ("setup", setup::run),
+    ("skill", skill::run),
+    ("supabase", supabase::run),
 ];
-
-pub fn run(name: &str, args: &[String]) -> Option<ExitCode> {
-    match name {
-        "baseline" => Some(baseline::run(args)),
-        "check" => Some(check::run(args)),
-        "fixture" => Some(fixture::run(args)),
-        "list" => Some(list::run(args)),
-        "pin" => Some(pin::run(args)),
-        "replay" => Some(replay::run(args)),
-        "selftest" => Some(selftest::run(args)),
-        "setup" => Some(setup::run(args)),
-        "skill" => Some(skill::run(args)),
-        "supabase" => Some(supabase::run(args)),
-        _ => None,
-    }
-}

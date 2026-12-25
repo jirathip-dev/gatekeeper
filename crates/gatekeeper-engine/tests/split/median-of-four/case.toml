@@ -1,0 +1,10 @@
+about = "a file with no time counts as the median of the timed ones, here the upper of the middle two"
+shards = 2
+files = ["a.test.ts", "b.test.ts", "c.test.ts", "d.test.ts", "new.test.ts"]
+slices = [["a.test.ts", "new.test.ts"], ["b.test.ts", "c.test.ts", "d.test.ts"]]
+
+[timings]
+"a.test.ts" = 8
+"b.test.ts" = 1
+"c.test.ts" = 1
+"d.test.ts" = 8

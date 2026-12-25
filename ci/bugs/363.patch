@@ -1,0 +1,13 @@
+#363 without its fix: a release is signed and staged without its linux binary
+Run: -p gatekeeper --test check
+
+--- a/scripts/release.sh
++++ b/scripts/release.sh
+@@ -81,3 +81,2 @@
+ sign)
+-  need_linux
+   : "${MACOS_CERT_P12:?}" "${MACOS_CERT_PASSWORD:?}" "${ASC_API_KEY_P8:?}" "${ASC_API_KEY_ID:?}" "${ASC_API_ISSUER_ID:?}" "${RELEASE_SIGNING_KEY:?}"
+@@ -109,3 +108,2 @@
+   fi
+-  need_linux
+   verify

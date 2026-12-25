@@ -1,4 +1,5 @@
-use crate::support::{CONFIG, gk, repo};
+use crate::common;
+use crate::support::{CONFIG, OK, Root, git, gk, real_gk, repo, report, write};
 use std::fs;
 
 const LAW: &str =
@@ -40,4 +41,95 @@ fn a_law_with_empty_holds_or_an_entry_matching_no_file_is_a_config_error() {
         assert_eq!(code, 2, "{name}: {out}");
         assert!(out.contains(says), "{name}: {out}");
     }
+}
+
+fn init(root: &Root) {
+    fs::write(root.join(".gitignore"), "target/\ncache/\n").expect("ignore");
+    fs::write(root.join("proof.rs"), "").expect("proof");
+    git(root, &["init", "-q"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "fixture"]);
+}
+
+#[test]
+fn law_evidence_uses_a_clean_checkout_and_the_actual_gate_outcome() {
+    let config = format!("{CONFIG}\n[off]\n\"local/off\" = \"retired\"\n");
+    let law = format!("{LAW}holds = [\"proof.rs\"]\n");
+    let skip = format!("paths = [\"proof.rs\"]\n{law}");
+    let root = repo(
+        "law-report",
+        &config,
+        &[("a", &law), ("off", &law), ("skip", &skip), ("unit", OK)],
+    );
+    init(&root);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let run = || {
+        let (code, out) = gk(
+            &root,
+            &["check", "--base", "HEAD"],
+            &[("GATEKEEPER_HEAD", "fake")],
+        );
+        assert_eq!(code, 0, "{out}");
+        report(&root)
+    };
+    let json = run();
+    assert_eq!(json["proofs"]["schema"], 1);
+    assert_eq!(json["proofs"]["head"], head);
+    let gates = &json["jobs"][0]["gates"];
+    assert_eq!(gates[0]["proof"]["status"], "passed");
+    assert_eq!(gates[0]["proof"]["law"], true);
+    assert_eq!(gates[0]["proof"]["kani"], false);
+    assert_eq!(gates[1]["proof"]["status"], "disabled");
+    assert_eq!(gates[2]["proof"]["status"], "skipped");
+    assert!(gates[3].get("proof").is_none());
+    let mut old = json;
+    old.as_object_mut().expect("object").remove("proofs");
+    for row in old["jobs"][0]["gates"].as_array_mut().expect("rows") {
+        row.as_object_mut().expect("row").remove("proof");
+    }
+    let legacy: gatekeeper_model::Report = serde_json::from_value(old).expect("old report");
+    assert!(legacy.proofs.is_none());
+    assert!(legacy.jobs[0].gates.iter().all(|g| g.proof.is_none()));
+    fs::write(root.join("other"), "dirty").expect("dirty");
+    assert!(run()["proofs"]["head"].is_null());
+    git(&root, &["add", "other"]);
+    assert!(run()["proofs"]["head"].is_null());
+}
+
+#[test]
+fn a_gate_that_changes_the_checkout_cannot_claim_its_start_commit() {
+    let law = format!(
+        "{}holds = [\"proof.rs\"]\n",
+        LAW.replace("true", "echo changed >> proof.rs")
+    );
+    let root = repo("law-report-moved", CONFIG, &[("a", &law)]);
+    init(&root);
+    let (code, out) = gk(&root, &["check"], &[]);
+    assert_eq!(code, 0, "{out}");
+    let json = report(&root);
+    assert_eq!(json["proofs"]["schema"], 1);
+    assert!(json["proofs"]["head"].is_null());
+}
+
+#[test]
+fn a_clean_commit_switch_during_a_run_cannot_bind_evidence() {
+    let change = "git -c user.name=t -c user.email=t@localhost -c commit.gpgsign=false commit -qm next --allow-empty";
+    let law = format!("{}holds = [\"proof.rs\"]\n", LAW.replace("true", change));
+    let root = repo("law-head-switch", CONFIG, &[("a", &law)]);
+    let git = |args: &[&str]| common::git(&root, args);
+    write(&root, ".gitignore", "target/\ncache/\n");
+    write(&root, "proof.rs", "");
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-qm", "fixture"],
+    ] {
+        git(args);
+    }
+    let before = git(&["rev-parse", "HEAD"]);
+    let (code, out) = real_gk(&root, &["check"], &[]);
+    assert_eq!(code, 0, "{out}");
+    assert_ne!(git(&["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&["status", "--porcelain"]), "");
+    assert!(report(&root)["proofs"]["head"].is_null());
 }

@@ -1,8 +1,7 @@
-use crate::{Error, Result, VERSION, packs};
+use crate::{Result, VERSION, fs, packs};
 use example::example_md;
 use gatekeeper_model::{Gate, PackId};
 use pack::pack_md;
-use std::fs;
 use std::path::Path;
 use tools::tools_md;
 
@@ -11,7 +10,7 @@ mod pack;
 mod tools;
 
 mod embedded {
-    include!(concat!(env!("OUT_DIR"), "/topics.rs"));
+    pub(crate) static TOPICS: &[(&str, &str)] = include!("embedded/topics.in");
 }
 
 /// One file of the skill: its path under the skills folder and its text.
@@ -82,16 +81,10 @@ pub fn files() -> Result<Vec<SkillFile>> {
 /// # Errors
 pub fn write(to: &Path) -> Result<Vec<SkillFile>> {
     let root = to.join("gatekeeper");
-    if root.exists() {
-        fs::remove_dir_all(&root).map_err(|e| Error::at(&root, e))?;
-    }
+    fs::remove_dir(&root)?;
     let files = files()?;
     for f in &files {
-        let path = root.join(&f.path);
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| Error::at(dir, e))?;
-        }
-        fs::write(&path, &f.text).map_err(|e| Error::at(&path, e))?;
+        fs::write(&root.join(&f.path), &f.text)?;
     }
     Ok(files)
 }

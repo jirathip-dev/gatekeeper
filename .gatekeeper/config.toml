@@ -2,6 +2,25 @@ packs = ["core", "rust", "ts"]
 integration = "staging"
 pin = "checkout"
 
+[rust.proptest]
+paths = ["Cargo.lock", "crates/gatekeeper-engine/**", "crates/gatekeeper-model/**"]
+
+[rust.own_process]
+perf = "asserts wall-clock limits, so no other test may run beside it"
+
+[rust.mutants]
+cap_secs = 3300
+paths = [
+    "crates/gatekeeper-engine/src/cache/mode.rs",
+    "crates/gatekeeper-engine/src/health/judge.rs",
+    "crates/gatekeeper-engine/src/health/rerun.rs",
+    "crates/gatekeeper-engine/src/health/spans.rs",
+    "crates/gatekeeper-engine/src/ratchet/judge.rs",
+    "crates/gatekeeper-engine/src/ratchet/trailer.rs",
+    "crates/gatekeeper-engine/src/select/rules.rs",
+    "crates/gatekeeper-engine/src/select/split.rs",
+]
+
 [ts]
 projects = ["packs/supabase/scripts"]
 install = "npm ci --no-audit --no-fund --loglevel=error"

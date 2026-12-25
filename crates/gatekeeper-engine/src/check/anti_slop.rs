@@ -1,29 +1,17 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, runner};
+use crate::{Result, runner};
 
 /// The prebuilt anti-slop-swift over `[swift] sources`, with the `[swift] extra` rules on; each violation is a finding.
 pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let swift = cx.swift()?;
-    let bin = cx.tool("anti-slop-swift")?;
     let enable = format!("--enable={}", swift.extra.join(","));
-    let mut args: Vec<&str> = Vec::new();
-    if !swift.extra.is_empty() {
-        args.push(&enable);
-    }
-    args.extend(swift.sources.iter().map(String::as_str));
-    let out = runner::capture(&bin.to_string_lossy(), &args, cx.root)?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let findings: Vec<String> = text
-        .lines()
-        .filter(|l| l.contains(": error: ["))
-        .map(str::to_owned)
+    let extra = (!swift.extra.is_empty()).then_some(enable.as_str());
+    let args: Vec<&str> = extra
+        .into_iter()
+        .chain(swift.sources.iter().map(String::as_str))
         .collect();
-    if findings.is_empty() && !out.status.success() {
-        return Err(Error(format!(
-            "anti-slop exited {}: {}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
-    }
-    Ok(findings)
+    let out = cx.capture("anti-slop-swift", &args)?;
+    let text = runner::stdout(&out);
+    let findings = text.lines().filter(|l| l.contains(": error: ["));
+    runner::found("anti-slop", &out, findings.map(str::to_owned).collect())
 }

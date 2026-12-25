@@ -1,0 +1,9 @@
+about = "the first trusted record is a cache hit, or a rerun when the key is picked for a recheck; with no trusted record the gate runs, and a record that is there is named as refused, for 3 tiers"
+fix = "Kani found a lookup that trusts too much or too little: fix choose in crates/gatekeeper-engine/src/cache/lookup.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/cache/**", "crates/gatekeeper-engine/tests/proofs/choose.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani --exact --harness cache::lookup::choice::a_lookup_hits_only_on_the_first_trusted_record_and_not_on_a_recheck"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/choose.rs"]

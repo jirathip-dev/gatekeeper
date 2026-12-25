@@ -1,29 +1,30 @@
-use gatekeeper_engine::Error;
-use gatekeeper_engine::cache::{self, Ident, Results};
+use gatekeeper_engine::cache::{self, Ident, Results, inputs::Inputs};
+use gatekeeper_engine::programs::Programs;
+use gatekeeper_engine::repo::Repo;
+use gatekeeper_engine::run::{self, RunCtx};
+use gatekeeper_engine::{Error, config};
 use gatekeeper_model::{
     CacheMode, Config, Event, Facts, Filter, GateId, Host, Off, PackId, Shard, Trigger, When,
 };
 use std::env;
-use std::io::Write as _;
+use std::ffi::OsString;
+use std::fmt::Display;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-pub fn say(line: &str) {
-    writeln!(std::io::stdout(), "{line}").ok();
+/// Who calls the command: the folder, its repo, what starts a program, the environment, where a line of each stream goes.
+pub struct Caller<'a> {
+    pub root: PathBuf,
+    pub repo: Arc<dyn Repo>,
+    pub programs: Arc<dyn Programs>,
+    pub var: &'a dyn Fn(&str) -> Option<OsString>,
+    pub out: &'a dyn Fn(&str),
+    pub err: &'a dyn Fn(&str),
 }
 
-pub fn usage_error(e: &impl std::fmt::Display) -> ExitCode {
-    writeln!(std::io::stderr(), "gatekeeper: {e}").ok();
-    ExitCode::from(2)
-}
-
-pub fn exit(failed: bool) -> ExitCode {
-    if failed {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
+pub fn exit(failed: bool) -> u8 {
+    u8::from(failed)
 }
 
 /// Parsed `--flag value` pairs and bare `--switch`es; anything else is a usage error.
@@ -55,11 +56,13 @@ impl Args {
     }
 
     pub fn value(&self, flag: &str) -> Option<&str> {
-        self.values
-            .iter()
-            .rev()
-            .find(|(f, _)| f == flag)
-            .map(|(_, v)| v.as_str())
+        let last = self.values.iter().rev().find(|(f, _)| f == flag);
+        last.map(|(_, v)| v.as_str())
+    }
+
+    pub fn need(&self, verb: &str, flag: &str, value: &str) -> Result<&str, Error> {
+        self.value(flag)
+            .ok_or_else(|| Error(format!("{verb} needs {flag}{value}")))
     }
 
     pub fn values<'a>(&'a self, flag: &'a str) -> impl Iterator<Item = &'a str> {
@@ -73,24 +76,19 @@ impl Args {
         self.switches.iter().any(|s| s == switch)
     }
 
-    pub fn filter(&self) -> Result<Filter, Error> {
+    pub fn filter(&self, caller: &Caller) -> Result<Filter, Error> {
         let packs = self
             .values("--pack")
             .flat_map(str::split_whitespace)
             .map(|p| PackId::parse(p).ok_or_else(|| Error(format!("--pack {p}: no such pack"))))
             .collect::<Result<_, _>>()?;
-        let gate = self
-            .value("--gate")
-            .map(|g| GateId::try_from(g.to_owned()).map_err(Error))
-            .transpose()?;
-        let shard = self
-            .value("--shard")
-            .map(|s| Shard::try_from(s.to_owned()).map_err(Error))
-            .transpose()?;
+        let own = |flag: &str| self.value(flag).map(str::to_owned);
+        let gate = own("--gate").map(GateId::try_from).transpose()?;
+        let shard = own("--shard").map(Shard::try_from).transpose()?;
         Ok(Filter {
             packs,
             gate,
-            leg: self.value("--leg").map(str::to_owned),
+            leg: own("--leg"),
             shard,
             trigger: Trigger::default(),
             when: if self.has("--nightly") {
@@ -98,7 +96,7 @@ impl Args {
             } else {
                 When::Always
             },
-            today: Some(read_facts()?.today),
+            today: Some(caller.read_facts()?.today),
         })
     }
 
@@ -106,7 +104,7 @@ impl Args {
     pub fn host(&self, root: &Path) -> Host {
         if self.has("--ci") {
             Host::Ci {
-                warm_cache: gatekeeper_engine::run::out_dir(root).is_dir(),
+                warm_cache: run::out_dir(root).is_dir(),
             }
         } else {
             Host::Lane
@@ -132,44 +130,66 @@ impl Args {
     }
 }
 
-pub fn root() -> Result<PathBuf, Error> {
-    env::current_dir().map_err(|e| Error(format!("current directory: {e}")))
-}
+impl Caller<'_> {
+    pub(crate) fn say(&self, line: &str) {
+        (self.out)(line);
+    }
 
-fn var(name: &str) -> String {
-    env::var(name).unwrap_or_default()
-}
+    pub(crate) fn say_gate(&self, word: &str, id: &GateId, rest: impl Display) {
+        self.say(&format!("{:<24} {rest}", format!("{word:<5} {id}")));
+    }
 
-/// What the process environment says, read once, and the checked-out branch from git.
-pub fn facts(root: &Path) -> Result<Facts, Error> {
-    let mut facts = read_facts()?;
-    facts.head_ref = gatekeeper_engine::run::head_ref(root);
-    Ok(facts)
-}
+    pub(crate) fn usage_error(&self, e: &impl Display) -> u8 {
+        (self.err)(&format!("gatekeeper: {e}"));
+        2
+    }
 
-fn read_facts() -> Result<Facts, Error> {
-    Facts::read(&|name| env::var(name).ok(), SystemTime::now()).map_err(Error)
-}
+    fn text(&self, name: &str) -> Option<String> {
+        (self.var)(name)?.into_string().ok()
+    }
 
-/// When the job started: `GATEKEEPER_JOB_START`, epoch seconds, stamped by the job's first step or the wrapper.
-pub fn job_start() -> Option<SystemTime> {
-    let secs = var("GATEKEEPER_JOB_START").trim().parse().ok()?;
-    SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(secs))
-}
+    fn read_facts(&self) -> Result<Facts, Error> {
+        Facts::read(&|name| self.text(name), SystemTime::now()).map_err(Error)
+    }
 
-pub fn cache() -> PathBuf {
-    let base = env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(env::temp_dir);
-    base.join("gatekeeper")
+    pub(crate) fn lane(&self, config: Config) -> Result<RunCtx, Error> {
+        let mut cx = RunCtx::lane(&self.root, &self.cache());
+        cx.repo = Arc::clone(&self.repo);
+        cx.programs = Arc::clone(&self.programs);
+        cx.facts = self.read_facts()?;
+        cx.facts.head_ref = self.repo.branch();
+        cx.tools = config::tools(&config, &self.root);
+        cx.config = config;
+        Ok(cx)
+    }
+
+    pub(crate) fn job_start(&self) -> Option<SystemTime> {
+        let secs = self.text("GATEKEEPER_JOB_START")?.trim().parse().ok()?;
+        SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(secs))
+    }
+
+    pub(crate) fn cache(&self) -> PathBuf {
+        let base = (self.var)("XDG_CACHE_HOME").map(PathBuf::from);
+        let home = || Some(PathBuf::from((self.var)("HOME")?).join(".cache"));
+        let base = base.or_else(home).unwrap_or_else(env::temp_dir);
+        base.join("gatekeeper")
+    }
+
+    pub(crate) fn ident(&self, config: &Config, inputs: &Inputs) -> Result<Ident, Error> {
+        let real = |p: &Path| p.canonicalize().ok();
+        let built = (self.var)("GATEKEEPER_CHECKOUT").and_then(|p| real(Path::new(&p)));
+        let here = built.is_some() && built == real(&self.root);
+        let source = here.then(|| inputs.source(&self.root)).transpose()?;
+        let own = config::tools(config, &self.root);
+        Ident::current(&self.root, &own, source, &*self.programs)
+    }
 }
 
 /// The run's cache mode, and with it on, where records live and what proves a pass: `--results` in CI, the host folder on a lane.
 pub fn results(
     config: &Config,
     args: &Args,
-    root: &Path,
+    caller: &Caller,
 ) -> Result<(CacheMode, Option<Results>), Error> {
     let event = args.event()?;
     let (full, off) = (args.has("--all"), args.has("--no-cache"));
@@ -181,13 +201,15 @@ pub fn results(
         &config.integration,
     );
     let store = match (args.value("--results"), &event) {
-        (Some(dir), _) => PathBuf::from(dir),
-        (None, Event::Lane) => self::cache().join("results"),
+        (Some(dir), _) => caller.root.join(dir),
+        (None, Event::Lane) => caller.cache().join("results"),
         (None, _) => return Ok((CacheMode::Off(Off::NotConfigured), None)),
     };
     let (CacheMode::Use { read, write }, Some(cfg)) = (&mode, &config.cache) else {
         return Ok((mode, None));
     };
+    let inputs = cache::inputs::read(&caller.root, &*caller.repo)?;
+    let ident = caller.ident(config, &inputs)?;
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let now = now.map_or(0, |d| d.as_secs());
     let results = Results {
@@ -197,8 +219,8 @@ pub fn results(
         config: cfg.clone(),
         now,
         salt: (now / 60).to_string(),
-        ident: Ident::current(root, &gatekeeper_engine::config::tools(config, root)),
-        inputs: cache::inputs::read(root)?,
+        ident,
+        inputs,
     };
     Ok((mode, Some(results)))
 }

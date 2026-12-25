@@ -14,23 +14,18 @@ pub(crate) struct Doc {
     pub class: Class,
 }
 
-fn globs(fixed: &[&str]) -> Vec<Glob> {
-    let all = fixed.iter().map(|g| Glob::try_from((*g).to_owned()));
-    all.filter_map(Result::ok).collect()
+fn globs<'a>(fixed: &[&str], own: impl IntoIterator<Item = &'a Glob>) -> Vec<Glob> {
+    let fixed = fixed.iter().map(|g| Glob::try_from((*g).to_owned()));
+    let fixed = fixed.filter_map(Result::ok);
+    fixed.chain(own.into_iter().cloned()).collect()
 }
 
 pub(crate) fn docs(root: &Path, d: &DocsConfig) -> Vec<Doc> {
-    let mut paths = globs(&DOCS);
-    paths.extend(d.also.iter().chain(&d.generated).cloned());
-    let mut records = globs(&RECORDS);
-    records.extend(d.records.0.iter().cloned());
-    let mut agent = globs(&AGENT_TEXT);
-    agent.extend(d.generated.iter().cloned());
+    let paths = globs(&DOCS, d.also.iter().chain(&d.generated));
+    let records = globs(&RECORDS, &d.records.0);
+    let agent = globs(&AGENT_TEXT, &d.generated);
     let named: Vec<String> = paths.iter().map(ToString::to_string).collect();
-    let mut files = Vec::new();
-    walk(root, "", &named, &mut files);
-    files.sort();
-    let docs = files.into_iter().filter(|f| any(&paths, f));
+    let docs = walk(root, &named).into_iter().filter(|f| any(&paths, f));
     docs.map(|path| {
         let class = if any(&records, &path) {
             Class::Record
@@ -44,6 +39,14 @@ pub(crate) fn docs(root: &Path, d: &DocsConfig) -> Vec<Doc> {
     .collect()
 }
 
+pub(crate) fn unlisted(docs: &[Doc], listed: &[Glob]) -> Vec<String> {
+    let agent = docs.iter().filter(|d| d.class == Class::AgentText);
+    let unlisted = agent.filter(|d| !any(listed, &d.path));
+    unlisted
+        .map(|d| format!("{}: agent text is not listed as generated", d.path))
+        .collect()
+}
+
 pub(crate) fn unmatched(d: &DocsConfig, docs: &[Doc]) -> Vec<String> {
     let records = d.records.0.iter().map(|g| ("records", g));
     let excuses = records.chain(d.written.0.iter().map(|g| ("written", g)));
@@ -51,3 +54,6 @@ pub(crate) fn unmatched(d: &DocsConfig, docs: &[Doc]) -> Vec<String> {
     none.map(|(table, g)| format!("[docs.{table}] `{g}` matches no file"))
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

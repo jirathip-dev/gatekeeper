@@ -1,5 +1,5 @@
 use crate::ci;
-use crate::support::{CONFIG, gk, repo, report};
+use crate::support::{CONFIG, git, gk, repo, report};
 use std::fs;
 use std::path::Path;
 
@@ -93,7 +93,7 @@ fn a_pinned_tools_version_and_sha256_are_in_its_gates_cache_key() {
         &["add", "-A"],
         &["commit", "-q", "-m", "base"],
     ] {
-        crate::common::git(&root, args);
+        git(&root, args);
     }
     let (code, out) = gk(&root, &["check"], &[]);
     assert_eq!(code, 0, "{out}");

@@ -1,6 +1,5 @@
 use crate::run::CheckCx as Cx;
-use crate::{Error, Result, runner};
-use std::fs;
+use crate::{Result, fs, runner};
 use std::process::Output;
 
 const FLAG: &str = "GATEKEEPER_STRICT";
@@ -19,17 +18,13 @@ fn errors(what: &str, out: &Output) -> Vec<String> {
     if out.status.success() {
         return Vec::new();
     }
-    let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
-    let lines: Vec<String> = text
-        .lines()
-        .filter(|l| l.contains("error:"))
-        .map(|l| format!("{what}: {}", l.trim()))
-        .collect();
+    let text = runner::said(out);
+    let lines = text.lines().filter(|l| l.contains("error:"));
+    let mut lines: Vec<String> = lines.map(|l| format!("{what}: {}", l.trim())).collect();
     if lines.is_empty() {
-        vec![format!("{what}: exited {}", out.status)]
-    } else {
-        lines
+        lines.push(format!("{what}: exited {}", out.status));
     }
+    lines
 }
 
 /// Each `[swift]` package holds the strict flag and builds with its tests under it; each Xcode project builds with warnings as errors.
@@ -38,18 +33,10 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let mut findings = Vec::new();
     for package in &swift.packages {
         let path = cx.root.join(package).join("Package.swift");
-        let manifest = fs::read_to_string(&path).map_err(|e| Error::at(&path, e))?;
-        findings.extend(floor(package, &manifest));
-        let flag = format!("{FLAG}=1");
-        let args = [
-            flag.as_str(),
-            "swift",
-            "build",
-            "--build-tests",
-            "--package-path",
-            package,
-        ];
-        let out = runner::capture("env", &args, cx.root)?;
+        findings.extend(floor(package, &fs::read(&path)?));
+        let line = format!("{FLAG}=1 swift build --build-tests --package-path");
+        let args: Vec<&str> = line.split(' ').chain([package.as_str()]).collect();
+        let out = cx.output("env", &args)?;
         findings.extend(errors(&args.join(" "), &out));
     }
     for project in &swift.projects {
@@ -63,7 +50,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
             "SWIFT_TREAT_WARNINGS_AS_ERRORS=YES",
             "GCC_TREAT_WARNINGS_AS_ERRORS=YES",
         ]);
-        let out = runner::capture("xcodebuild", &args, cx.root)?;
+        let out = cx.output("xcodebuild", &args)?;
         findings.extend(errors(&format!("xcodebuild {}", project.path), &out));
     }
     Ok(findings)

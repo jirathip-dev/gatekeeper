@@ -1,0 +1,9 @@
+about = "only a pass that ran is recorded, a failed recheck deletes its record, no record is left after a run that failed, and a gate is cached only when every project hit, for 2 projects and 3 runs"
+fix = "Kani found a wrong step of a record's life: fix act, all_hit or mismatch in crates/gatekeeper-engine/src/cache/mod.rs, not the proof; changing the law is the owner's decision (Law: trailer)"
+budget_secs = 300
+setup = ["rust"]
+paths = ["Cargo.lock", "Cargo.toml", "crates/gatekeeper-engine/Cargo.toml", "crates/gatekeeper-model/Cargo.toml", "crates/gatekeeper-model/src/**", "crates/gatekeeper-engine/src/cache/**", "crates/gatekeeper-engine/tests/proofs/lifecycle.rs"]
+run = "{tool:kani} kani -p gatekeeper-engine --target-dir target/kani --exact --harness cache::proofs::only_a_pass_is_recorded_and_a_failed_recheck_deletes_its_record --harness cache::proofs::a_gate_is_cached_only_when_every_project_hit --harness cache::proofs::a_record_outlives_no_run_that_failed"
+
+[law]
+holds = ["crates/gatekeeper-engine/tests/proofs/lifecycle.rs"]
