@@ -2,6 +2,305 @@
 
 Each case is one change on the pack's fixture repo. `gatekeeper selftest` runs every case and fails unless the gate fails on it printing the line shown, so these examples cannot go stale.
 
+## behind-a-changed-held-file
+
+After the branch left it, the base writes `laws/sample.txt`:
+
+```
+the sample law's proof, reworded with the owner's yes
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    old_flag: bool,
+}
+// edited
+```
+
+Commits with the message:
+
+```
+cli: a change of its own
+```
+
+The gate passes.
+
+## behind-a-changed-law
+
+After the branch left it, the base writes `.gatekeeper/gates/law-sample.toml`:
+
+```
+about = "L1: the sample never changes"
+fix = "keep the sample as it is"
+budget_secs = 5
+run = "true"
+
+[law]
+holds = ["laws/*.txt", "docs/*.md"]
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    old_flag: bool,
+}
+// edited
+```
+
+Commits with the message:
+
+```
+cli: a change of its own
+```
+
+The gate passes.
+
+## behind-a-law-turned-on
+
+On the base, writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[off]
+"local/law-sample" = "too slow"
+```
+
+After the branch left it, the base writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    old_flag: bool,
+}
+// edited
+```
+
+Commits with the message:
+
+```
+cli: a change of its own
+```
+
+The gate passes.
+
+## behind-a-moved-pin-list-grew
+
+Writes `.gatekeeper/baseline/rust-dead-code.txt`:
+
+```
+crates/core/src/hosts.rs: pub fn held_slots: no other crate names it
+```
+
+After the branch left it, the base writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "1.0.0"
+```
+
+Commits with the message:
+
+```
+core: list what the branch adds
+```
+
+The gate fails and its log prints `.gatekeeper/baseline/rust-dead-code.txt: 1 line added`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## behind-a-new-law-that-holds-the-file
+
+After the branch left it, the base writes `.gatekeeper/gates/law-new.toml`:
+
+```
+about = "L2: a new law"
+fix = "keep it"
+budget_secs = 5
+run = "true"
+
+[law]
+holds = ["lib/cli.rs"]
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    old_flag: bool,
+}
+// edited
+```
+
+Commits with the message:
+
+```
+cli: edit what the base now holds
+```
+
+The gate fails and its log prints `lib/cli.rs: held by law local/law-new`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## behind-and-held-file-edited
+
+After the branch left it, the base writes `laws/sample.txt`:
+
+```
+the sample law's proof, reworded with the owner's yes
+```
+
+Writes `laws/sample.txt`:
+
+```
+the branch's own proof
+```
+
+Commits with the message:
+
+```
+laws: reword the proof
+```
+
+The gate fails and its log prints `laws/sample.txt: held by law local/law-sample`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## behind-and-law-edited
+
+Writes `.gatekeeper/gates/law-sample.toml`:
+
+```
+about = "L1: the sample never changes"
+fix = "keep the sample as it is"
+budget_secs = 5
+run = "true"
+
+[law]
+holds = ["laws/s*.txt"]
+```
+
+After the branch left it, the base writes `lib/cli.rs`:
+
+```
+struct Args {
+    old_flag: bool,
+}
+// edited
+```
+
+Commits with the message:
+
+```
+laws: hold less
+```
+
+The gate fails and its log prints `.gatekeeper/gates/law-sample.toml: a law changed`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## behind-and-law-turned-off
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[off]
+"local/law-sample" = "too slow"
+```
+
+After the branch left it, the base writes `lib/cli.rs`:
+
+```
+struct Args {
+    old_flag: bool,
+}
+// edited
+```
+
+Commits with the message:
+
+```
+laws: turn the sample law off
+```
+
+The gate fails and its log prints `.gatekeeper/config.toml: [off] names law local/law-sample`.
+
+Fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/ratchet`
+
+## behind-lower-ratchets
+
+On the base, writes `.gatekeeper/baseline/rust-dead-code.txt`:
+
+```
+crates/core/src/hosts.rs: pub fn held_slots: no other crate names it
+crates/core/src/hosts.rs: pub fn free_slots: no other crate names it
+```
+
+After the branch left it, the base writes `.gatekeeper/baseline/rust-dead-code.txt`:
+
+```
+crates/core/src/hosts.rs: pub fn held_slots: no other crate names it
+```
+
+After the branch left it, the base writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[[shrink.list]]
+name = "legacy-css"
+globs = ["web/**/*.css"]
+list = "ci/legacy-css.txt"
+```
+
+After the branch left it, the base writes `ci/legacy-css.txt`:
+
+```
+
+```
+
+After the branch left it, the base writes `ci/ratchet/surface-verb.d/2026-11-27-1.toml`:
+
+```
+ceiling = 1
+```
+
+Writes `lib/cli.rs`:
+
+```
+struct Args {
+    old_flag: bool,
+}
+// edited
+```
+
+Commits with the message:
+
+```
+cli: a change of its own
+```
+
+The gate passes.
+
 ## ceiling-deleted
 
 Commits with the message:

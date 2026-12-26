@@ -133,3 +133,64 @@ fn a_clean_commit_switch_during_a_run_cannot_bind_evidence() {
     assert_eq!(git(&["status", "--porcelain"]), "");
     assert!(report(&root)["proofs"]["head"].is_null());
 }
+
+const RATCHET: &str =
+    "about = \"ratchet\"\nfix = \"fix it\"\nbudget_secs = 5\n\n[[step]]\ncheck = \"ratchet\"\n";
+
+fn behind_a_new_law(name: &str, edits: &str) -> Root {
+    let root = repo(name, CONFIG, &[("ratchet", RATCHET)]);
+    write(&root, ".gitignore", "target/\ncache/\n");
+    write(&root, "proof.rs", "");
+    git(&root, &["init", "-q", "-b", "feature"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "fork"]);
+    let fork = git(&root, &["rev-parse", "HEAD"]);
+    let law = ".gatekeeper/gates/law-new.toml";
+    write(&root, law, &format!("{LAW}holds = [\"proof.rs\"]\n"));
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "a new law on the base"]);
+    let tip = git(&root, &["rev-parse", "HEAD"]);
+    git(&root, &["update-ref", "refs/remotes/origin/staging", &tip]);
+    git(&root, &["update-ref", "refs/heads/feature", &fork]);
+    fs::remove_file(root.join(law)).expect("not on the branch");
+    write(&root, edits, "edited\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "edit"]);
+    root
+}
+
+#[test]
+fn a_law_new_on_the_base_holds_its_files_with_and_without_a_named_base() {
+    let args = ["check", "--gate", "local/ratchet"];
+    let named = [&args[..], &["--base", "origin/staging"]].concat();
+    let held = behind_a_new_law("law-new-on-base", "proof.rs");
+    let free = behind_a_new_law("law-new-on-base-free", "other.rs");
+    for args in [&args[..], &named] {
+        let (code, out) = gk(&held, args, &[]);
+        assert_eq!(code, 1, "{args:?}: {out}");
+        assert!(
+            out.contains("proof.rs: held by law local/law-new"),
+            "{args:?}: {out}"
+        );
+        let (code, out) = gk(&free, args, &[]);
+        assert_eq!(code, 0, "{args:?}: {out}");
+    }
+}
+
+#[test]
+fn a_named_base_is_judged_alike_by_its_branch_and_by_its_sha() {
+    let root = behind_a_new_law("law-named-base", "proof.rs");
+    let left = |revs: &[&str]| root.repo.merge_base(revs).expect("a merge base");
+    let fork = left(&["origin/staging", "HEAD"]);
+    let tip = left(&["origin/staging", "origin/staging"]);
+    git(&root, &["update-ref", "refs/heads/release", &fork]);
+    let judged = |base: &str| {
+        let args = ["check", "--gate", "local/ratchet", "--base", base];
+        let (code, out) = gk(&root, &args, &[]);
+        let held = out.contains("proof.rs: held by law local/law-new");
+        assert_eq!(code == 1, held, "{base}: {out}");
+        code
+    };
+    assert_eq!([judged("release"), judged(&fork)], [0, 0]);
+    assert_eq!([judged("origin/staging"), judged(&tip)], [1, 1]);
+}

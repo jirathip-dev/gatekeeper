@@ -64,6 +64,44 @@ The gate fails and its log prints `over the ceiling 1.30 (ci/tests/ratio.d/2026-
 
 Fix: delete tests or test code; a ratio a whole step under its ceiling turns the ratchet: ./.gatekeeper/run baseline core/test-health adds a lower file. A ceiling file is never edited or deleted; a raise is the owner's decision: a new file with `ceiling = <new>` and `raise = <n>` (1 for the first raise, then 2), and a commit that carries `Ratchet: test-health <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/test-health`
 
+## behind-a-lower-ceiling
+
+After the branch left it, the base writes `ci/tests/ratio.d/2026-11-26-115.toml`:
+
+```
+ceiling = 1.15
+```
+
+Writes `docs/b.md`:
+
+```
+words
+```
+
+The gate passes.
+
+## behind-the-same-quarantine
+
+After the branch left it, the base writes `ci/tests/flaky.d/demo-app-tests-adds.toml`:
+
+```
+test = "demo-app tests::adds"
+since = "2026-11-26"
+sha = "b2e8033"
+issue = 8
+```
+
+Writes `ci/tests/flaky.d/adds.toml`:
+
+```
+test = "demo-app tests::adds"
+since = "2026-11-26"
+sha = "b2e8033"
+issue = 8
+```
+
+The gate passes.
+
 ## ceiling-edited
 
 Writes `ci/tests/ratio.d/2026-11-25-120.toml`:

@@ -27,9 +27,12 @@ fn case_change(prefix: &str) -> String {
                 gone.flat_map(|gone| ["Removes `", gone, "`.\n\n"]).collect()
             }
             _ => {
-                let wrote = match rel.strip_prefix("_base/") {
-                    Some(path) => format!("On the base, writes `{path}`"),
-                    None => format!("Writes `{rel}`"),
+                let wrote = match rel.split_once('/') {
+                    Some(("_base", path)) => format!("On the base, writes `{path}`"),
+                    Some(("_theirs", path)) => {
+                        format!("After the branch left it, the base writes `{path}`")
+                    }
+                    _ => format!("Writes `{rel}`"),
                 };
                 if text.is_some_and(|t| t.lines().count() <= SHOWN_LINES) {
                     fenced(&wrote, "")

@@ -23,13 +23,13 @@ fn ratio(lines: Lines) -> String {
 
 fn renewed(
     cx: &Cx,
-    base: &str,
+    fork: &str,
     now: &[(String, std::result::Result<Flaky, String>)],
 ) -> Result<Vec<String>> {
-    let changes = cx.repo.changes(base, Side::Head, flaky::DIR)?;
+    let changes = cx.repo.changes(fork, Side::Head, flaky::DIR)?;
     let gone = changes.iter().filter(|(status, _)| status == "D");
     let was = |p: &str| {
-        let entry = toml::from_str::<Flaky>(&cx.repo.show(base, p)?);
+        let entry = toml::from_str::<Flaky>(&cx.repo.show(fork, p)?);
         Some(entry.ok()?.test)
     };
     let tests: Vec<TestId> = gone.filter_map(|(_, p)| was(p)).collect();
@@ -42,10 +42,10 @@ fn renewed(
         .collect())
 }
 
-fn flaky(cx: &Cx) -> Result<Vec<String>> {
+fn flaky(cx: &Cx, fork: Option<&str>) -> Result<Vec<String>> {
     let entries = flaky::read(cx.root);
-    let mut out = match cx.base {
-        Some(base) => renewed(cx, base, &entries)?,
+    let mut out = match fork {
+        Some(fork) => renewed(cx, fork, &entries)?,
         None => Vec::new(),
     };
     for (at, entry) in entries {
@@ -87,8 +87,10 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
     let lines = lines(cx)?;
     let files = ratchet::read(cx.root)?;
     let mut out = Vec::new();
-    if let Some(base) = cx.base {
-        let changes = cx.repo.changes(base, Side::Head, ratchet::DIR)?;
+    let fork = cx.base.map(|b| change::fork(cx, b)).transpose()?;
+    let fork = fork.as_deref();
+    if let (Some(base), Some(fork)) = (cx.base, fork) {
+        let changes = cx.repo.changes(fork, Side::Head, ratchet::DIR)?;
         let bodies = if changes.is_empty() {
             String::new()
         } else {
@@ -97,7 +99,7 @@ pub fn run(cx: &Cx) -> Result<Vec<String>> {
         let broken = ratchet::broken(&files, &changes, &bodies);
         out.extend(broken.into_iter().map(|(p, why)| format!("{p}: {why}")));
     }
-    out.extend(flaky(cx)?);
+    out.extend(flaky(cx, fork)?);
     let (now, lowest) = (ratio(lines), folder::lowest(&files));
     out.extend(match lowest {
         None => Some(format!(

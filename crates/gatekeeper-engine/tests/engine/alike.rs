@@ -115,6 +115,8 @@ fn since(repo: &dyn Repo, base: &str, all: bool) -> Answers {
 
 fn answers(repo: &dyn Repo, base: &str, all: bool) -> Answers {
     let mut names = vec![(base.to_owned(), "BASE".to_owned())];
+    let fork = repo.merge_base(&[base, "HEAD"]).into_iter();
+    names.extend(fork.map(|sha| (sha, "FORK".to_owned())));
     let log = repo.log(base).unwrap_or_default().into_iter().enumerate();
     names.extend(log.map(|(i, c)| (c.sha, format!("C{i}"))));
     let mut said = [now(repo, all), since(repo, base, all)].concat();

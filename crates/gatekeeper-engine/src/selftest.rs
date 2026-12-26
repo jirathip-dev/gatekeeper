@@ -1,3 +1,5 @@
+mod theirs;
+
 use crate::programs::Programs;
 use crate::repo::{Checkout, Git, Memory};
 use crate::run::{self, RunCtx};
@@ -114,7 +116,9 @@ fn lay_case(prefix: &str, dir: &Path) -> Result<()> {
                 let path = dir.join(path);
                 std::fs::remove_file(&path).map_err(|e| Error::at(&path, e))?;
             }
-        } else if !CASE_META.contains(&rel) && !rel.starts_with("_base/") {
+        } else if !CASE_META.contains(&rel)
+            && !["_base/", "_theirs/"].iter().any(|d| rel.starts_with(d))
+        {
             packs::lay(&dir.join(rel), bytes)?;
         }
     }
@@ -142,15 +146,17 @@ fn prepare_base(
     for rel in fs::walk(&base.dir, "", &|_, _| true) {
         fs::copy(&base.dir.join(&rel), &dir.join(&rel))?;
     }
+    let mut fork = base.sha.clone();
     let Some(case) = case else {
-        return Ok(base.sha.clone());
+        return Ok(fork);
     };
     let before = format!("{}{case}/_base/", fixtures(gate));
-    if packs::under(&before).next().is_none() {
-        return Ok(base.sha.clone());
+    if packs::under(&before).next().is_some() {
+        packs::materialize(&before, dir)?;
+        fork = commit(repo, "base", true)?;
     }
-    packs::materialize(&before, dir)?;
-    commit(repo, "base", true)
+    let later = format!("{}{case}/_theirs/", fixtures(gate));
+    theirs::moved_on(&later, fork, dir, repo)
 }
 
 fn case_dir(gate: &Gate, case: &str, out: &Path) -> PathBuf {

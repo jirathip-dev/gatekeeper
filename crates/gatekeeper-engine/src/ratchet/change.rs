@@ -40,6 +40,10 @@ impl Touched {
     }
 }
 
+pub(crate) fn fork(cx: &Cx, base: &str) -> Result<String> {
+    cx.repo.merge_base(&[base, "HEAD"])
+}
+
 fn shrink_at(cx: &Cx, rev: &str) -> Result<ShrinkConfig> {
     let text = cx.repo.blob(rev, config::PATH)?.unwrap_or_default();
     let at = format!("{rev}:{}", config::PATH);
@@ -59,7 +63,7 @@ fn loosened(was: &[Glob], now: &[Glob]) -> bool {
 
 fn shrink_list_touched(
     cx: &Cx,
-    base: &str,
+    fork: &str,
     was: &ShrinkList,
     head: &[ShrinkList],
 ) -> Result<Vec<Touched>> {
@@ -74,7 +78,7 @@ fn shrink_list_touched(
     let narrowed = loosened(&was.globs, &now.globs).then(|| named("narrowed globs"));
     let widened = loosened(&now.exclude, &was.exclude).then(|| named("widened exclude"));
     let mut out: Vec<Touched> = narrowed.into_iter().chain(widened).collect();
-    if let Some(before) = cx.repo.blob(base, &was.list)? {
+    if let Some(before) = cx.repo.blob(fork, &was.list)? {
         let after = fs::read_opt(&cx.root.join(&now.list))?.unwrap_or_default();
         let entries = |text: &str| judge::parse_shrink_list(text).entries;
         let added = entries(&after).difference(&entries(&before)).count();
@@ -95,27 +99,27 @@ pub(crate) fn shrink_count_touched(was: &ShrinkCount, head: &[ShrinkCount]) -> O
     Some(Touched::new(config::PATH, format!("shrink-{name}"), why))
 }
 
-pub(crate) fn shrink_touched(cx: &Cx, base: &str) -> Result<Vec<Touched>> {
+pub(crate) fn shrink_touched(cx: &Cx, fork: &str) -> Result<Vec<Touched>> {
     let head = &cx.config.shrink;
-    let was = shrink_at(cx, base)?;
+    let was = shrink_at(cx, fork)?;
     let mut out = Vec::new();
     for list in &was.list {
-        out.extend(shrink_list_touched(cx, base, list, &head.list)?);
+        out.extend(shrink_list_touched(cx, fork, list, &head.list)?);
     }
     let counts = was.count.iter();
     out.extend(counts.filter_map(|c| shrink_count_touched(c, &head.count)));
     Ok(out)
 }
 
-pub(crate) fn grown(cx: &Cx, base: &str) -> Result<Vec<Grown>> {
-    let changes = cx.repo.changes(base, Side::Worktree, LISTS)?;
+pub(crate) fn grown(cx: &Cx, fork: &str) -> Result<Vec<Grown>> {
+    let changes = cx.repo.changes(fork, Side::Worktree, LISTS)?;
     let each = changes.into_iter().filter_map(|(_, list)| {
         let stem = Path::new(&list).file_stem()?.to_str()?;
         let (pack, name) = stem.split_once('-')?;
         if pack == "local" || !fs::has_ext(Path::new(&list), "txt") {
             return None;
         }
-        let before = cx.repo.show(base, &list).unwrap_or_default();
+        let before = cx.repo.show(fork, &list).unwrap_or_default();
         let after = fs::text(&cx.root.join(&list));
         let added = judge::added(&before, &after).len();
         let gate = format!("{pack}/{name}");
@@ -124,9 +128,9 @@ pub(crate) fn grown(cx: &Cx, base: &str) -> Result<Vec<Grown>> {
     Ok(each.collect())
 }
 
-pub(crate) fn pin_moved(cx: &Cx, base: &str) -> bool {
+pub(crate) fn pin_moved(cx: &Cx, fork: &str) -> bool {
     let pin = |t: &str| toml::from_str::<Value>(t).ok()?.get("pin").cloned();
-    let before = cx.repo.show(base, config::PATH).unwrap_or_default();
+    let before = cx.repo.show(fork, config::PATH).unwrap_or_default();
     pin(&before) != pin(&fs::text(&cx.root.join(config::PATH)))
 }
 
@@ -196,15 +200,17 @@ fn off(cx: &Cx, rev: &str) -> BTreeSet<String> {
     off.into_iter().flat_map(|t| t.keys().cloned()).collect()
 }
 
-pub(crate) fn laws(cx: &Cx, base: &str) -> Result<Vec<Changed>> {
+pub(crate) fn laws(cx: &Cx, base: &str, fork: &str) -> Result<Vec<Changed>> {
     let mut laws = Laws::new();
-    laws_at(cx, base, &mut laws)?;
-    laws_at(cx, "HEAD", &mut laws)?;
+    let tip = cx.facts.tip.as_deref().unwrap_or(base);
+    for rev in [fork, tip, "HEAD"] {
+        laws_at(cx, rev, &mut laws)?;
+    }
     if laws.is_empty() {
         return Ok(Vec::new());
     }
-    let entries = cx.repo.changes(base, Side::Head, "")?;
-    let off = (&off(cx, base), &off(cx, "HEAD"));
+    let entries = cx.repo.changes(fork, Side::Head, "")?;
+    let off = (&off(cx, fork), &off(cx, "HEAD"));
     Ok(law_changes(&laws, &entries, off))
 }
 

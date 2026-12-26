@@ -100,7 +100,7 @@ the repo's PR-head gates stay fast (no cargo release build, no second toolchain,
 
 ## core/ratchet
 
-against the base, no pack gate's baseline list grew (an entry that moved with its function to another file is no growth), unless a commit carries its Ratchet: trailer or the change moves [pin]; no law gate, file it holds or [off] entry for it changed, unless a commit carries its Law: trailer
+since the branch left its base, no pack gate's baseline list grew (an entry that moved with its function to another file is no growth), unless a commit carries its Ratchet: trailer or the change moves [pin]; no law gate, file it holds or [off] entry for it changed, unless a commit carries its Law: trailer
 
 - fix: fix the new finding instead of listing it; a raise is the owner's decision, its commit carries `Ratchet: <pack/gate> <old> → <new> (#issue, q<N>)`; a law changes with the owner's decision, its commit carries `Law: <pack>/<gate> (#issue, q<N>)`
 - budget: 5s
