@@ -1,4 +1,5 @@
 use super::{RunCtx, out_dir};
+use crate::health::{place::JUNIT, rerun::quoted};
 use crate::{Result, fetch, packs, runner};
 use gatekeeper_model::{Gate, PackId};
 use std::path::{Path, PathBuf};
@@ -46,7 +47,10 @@ pub(crate) fn filled(run: &str, gate: &Gate, vars: &Vars, cx: &RunCtx) -> Result
         ),
     ];
     for (var, value) in vars.iter().chain(&own) {
-        line = line.replace(var, value);
+        line = match *var {
+            JUNIT => line.replace(var, &quoted(value)),
+            var => line.replace(var, value),
+        };
     }
     for dir in ["files", "scripts"] {
         let to = pack_dir(gate.id.pack, dir, &cx.out)?;

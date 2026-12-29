@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 /// More tests than this in the rerun set run the whole line again.
 pub const MOST: usize = 200;
 
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 

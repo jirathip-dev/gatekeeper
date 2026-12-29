@@ -20,19 +20,22 @@ fn job(leg: &str, after: Option<&str>, gates: Vec<(Gate, Decision)>) -> Job {
     }
 }
 
-fn ran(jobs: Vec<Job>, cx: &RunCtx) -> Report {
-    let plan = Plan {
+fn plan(jobs: Vec<Job>) -> Plan {
+    Plan {
         affected: None,
         workspace: Workspace::default(),
         trigger: Trigger::default(),
         jobs,
-    };
+    }
+}
+
+fn ran(jobs: Vec<Job>, cx: &RunCtx) -> Report {
     let mut seen = Vec::new();
     let mut see = |gate: &Gate, done: &GateReport| {
         assert_eq!(gate.id, done.id);
         seen.push(done.id.to_string());
     };
-    let report = run(&plan, cx, &mut see).expect("ran");
+    let report = run(&plan(jobs), cx, &mut see).expect("ran");
     let gates = report.jobs.iter().flat_map(|j| &j.gates);
     assert_eq!(seen, gates.map(|g| g.id.to_string()).collect::<Vec<_>>());
     report
@@ -118,4 +121,41 @@ fn a_law_s_run_is_proof_at_a_clean_commit() {
     assert_eq!(report.proofs.and_then(|p| p.head), Some(head));
     let status = report.jobs[0].gates[0].proof.as_ref().map(|p| p.status);
     assert_eq!(status, Some(ProofStatus::Passed));
+}
+
+#[test]
+fn overlapping_timed_gates_each_read_and_show_their_own_run_and_count_no_wait() {
+    let dir = Dir::of("run-overlap", &[]);
+    dir.repo.init("main").expect("init");
+    let check = |who: &str, id: &str, at: &str| {
+        let case = format!("<testcase classname=\"{who}\" name=\"adds\" time=\"9\"/>");
+        let case = format!("<testsuites uuid=\"{who}\">{case}</testsuites>");
+        dir.write(&format!("{who}.xml"), &case);
+        let timed = format!("[timed]\nrunner = \"nextest\"\njunit = \"{at}\"\n");
+        let gate = gate_of(id, &format!("run = \"sh run.sh {{only}}\"\n{timed}"));
+        let plan = plan(vec![job("any", None, vec![(gate, Decision::Run)])]);
+        let mut cx = lane(&dir);
+        cx.env = vec![("WHO".into(), who.into()), ("AT".into(), at.into())];
+        let shown = run(&plan, &cx, &mut |_, done| {
+            let own = format!(
+                "$ sh -c sh run.sh  sh\nNextest run ID {who} with nextest profile: ci\n1 tests · 0 run 3 times · 0 over 2 s listed\nwarn: over 2 s, not listed: {who} adds 9.0 s\n"
+            );
+            assert_eq!(dir.read(&done.log), Some(own));
+            assert!(done.took.0 < 20_000, "{who} counts its wait");
+            assert!(fs::unheld(dir.path()).is_none(), "{who} has no turn");
+        });
+        shown.expect("ran");
+    };
+    for (first, last) in [("sleep 10", ""), ("true", "$(sleep 0.1)")] {
+        let ran = format!("Nextest run ID $WHO{last} with nextest profile: ci");
+        dir.write(
+            "run.sh",
+            &format!("{first}; cp $WHO.xml $AT; echo \"{ran}\"\n"),
+        );
+        std::thread::scope(|s| {
+            s.spawn(|| check("a", "rust/tests", "out.xml"));
+            s.spawn(|| check("b", "rust/tests", "out.xml"));
+            s.spawn(|| check("c", "local/other", "OUT.xml"));
+        });
+    }
 }

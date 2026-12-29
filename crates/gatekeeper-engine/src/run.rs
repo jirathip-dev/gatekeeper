@@ -1,5 +1,5 @@
 use crate::select;
-use crate::{Result, VERSION, cache, fs, kept};
+use crate::{Result, VERSION, cache, fs, health, kept};
 use gatekeeper_model::{
     Decision, Gate, GateReport, Job, JobReport, Millis, Outcome, Plan, Planned, Report, Skip,
 };
@@ -62,6 +62,8 @@ pub fn run(plan: &Plan, cx: &RunCtx, seen: &mut dyn FnMut(&Gate, &GateReport)) -
         let waited = after_passed(job, &report.jobs, cx)?;
         let mut gates = Vec::new();
         for planned in &job.gates {
+            let runs = waited && matches!(planned.decision, Decision::Run);
+            let turn = runs.then(|| health::turn(&planned.gate, cx)).transpose()?;
             let unrun = |outcome| GateReport::unrun(&planned.gate, outcome);
             let mut done = match &planned.decision {
                 Decision::Run if !waited => unrun(Outcome::Skipped(Skip::AfterFailed)),
@@ -71,6 +73,7 @@ pub fn run(plan: &Plan, cx: &RunCtx, seen: &mut dyn FnMut(&Gate, &GateReport)) -
             };
             done.proof = evidence::observe(&planned.gate, &done, &cx.root);
             seen(&planned.gate, &done);
+            drop(turn);
             gates.push(done);
         }
         report.jobs.push(JobReport {

@@ -1,4 +1,5 @@
-use crate::{Coverage, GateId, Glob, Secs, Select, Shards, Timed, Weekday, When};
+use crate::{Coverage, GateId, Glob, NO_JUNIT, NO_ONLY, Runner, Secs, Select, Shards};
+use crate::{Timed, Weekday, When};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -163,10 +164,11 @@ impl GateFile {
         self.run.iter().chain(steps).map(String::as_str)
     }
 
-    fn refusals(&self) -> [(bool, &'static str); 13] {
+    fn refusals(&self) -> [(bool, &'static str); 14] {
         let line = self.run.as_deref().filter(|_| self.step.is_empty());
         let lacks = |word: &str| !line.is_some_and(|l| l.contains(word));
         let (select, timed) = (self.select.is_some(), self.timed.is_some());
+        let vitest = (self.timed.as_ref()).is_some_and(|t| t.runner == Runner::Vitest);
         let (covers, sharded) = (self.coverage.is_some(), self.shards != Shards::default());
         [
             (
@@ -197,10 +199,8 @@ impl GateFile {
                 timed && line.is_none(),
                 "[timed] runs one `run` line, not `[[step]]`",
             ),
-            (
-                timed && !select && lacks("{only}"),
-                "[timed] needs `{only}` in `run`: the tests to run again go there",
-            ),
+            (timed && !select && lacks("{only}"), NO_ONLY),
+            (vitest && lacks("{junit}"), NO_JUNIT),
             (
                 self.lines().any(reads_ci),
                 "`run` reads `CI` or `GITHUB_ACTIONS` to skip itself on a lane's host: give the gate `needs = [\"quiet-host\"]` instead, or read the host kind from `GATEKEEPER_HOST`: `lane` or `ci`",

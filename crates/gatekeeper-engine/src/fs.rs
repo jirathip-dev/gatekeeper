@@ -3,6 +3,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::fs::{self, DirEntry, File};
+use std::hash::{BuildHasher as _, Hasher as _, RandomState};
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,11 @@ pub(crate) fn text(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_default()
 }
 
+pub(crate) fn lossy(path: &Path) -> Result<String> {
+    let bytes = fs::read(path).map_err(|e| Error::at(path, e))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 pub(crate) fn toml(path: &Path) -> Result<Value> {
     toml::from_str(&read(path)?).map_err(|e| Error::at(path, e))
 }
@@ -37,6 +43,11 @@ pub(crate) fn json<T: DeserializeOwned>(path: &Path) -> Result<T> {
 
 pub(crate) fn dir(path: &Path) -> Result<()> {
     fs::create_dir_all(path).map_err(|e| Error::at(path, e))
+}
+
+pub(crate) fn new_dir(path: &Path) -> Result<()> {
+    path.parent().map_or(Ok(()), dir)?;
+    fs::create_dir(path).map_err(|e| Error::at(path, e))
 }
 
 /// # Errors
@@ -91,6 +102,20 @@ pub(crate) fn lock(path: &Path) -> Result<File> {
     let file = File::open(path).map_err(|e| Error::at(path, e))?;
     file.lock().map_err(|e| Error::at(path, e))?;
     Ok(file)
+}
+
+pub(crate) fn new_file(path: &Path) -> Result<File> {
+    loop {
+        remove_file(path)?;
+        match File::create_new(path) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            file => return file.map_err(|e| Error::at(path, e)),
+        }
+    }
+}
+
+pub(crate) fn token() -> String {
+    format!("{:016x}", RandomState::new().build_hasher().finish())
 }
 
 pub(crate) fn unheld(path: &Path) -> Option<File> {

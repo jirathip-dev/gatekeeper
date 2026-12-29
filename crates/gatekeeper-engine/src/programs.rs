@@ -14,7 +14,7 @@ pub struct Call<'a> {
     pub args: &'a [String],
     pub cwd: &'a Path,
     pub env: &'a Env,
-    /// Whether a timeout stops its children too.
+    /// Whether its children are a group that ends with it, at its exit, its deadline or the end of this process.
     pub group: bool,
 }
 
@@ -53,7 +53,7 @@ impl dyn Programs + '_ {
     pub(crate) fn logged(
         &self,
         (program, args): (&str, &[String]),
-        (cwd, env): (&Path, &Env),
+        (cwd, env, group): (&Path, &Env, bool),
         log: &mut File,
         deadline: Instant,
     ) -> Result<Ended> {
@@ -64,7 +64,7 @@ impl dyn Programs + '_ {
             args,
             cwd,
             env,
-            group: false,
+            group,
         };
         let ended = self.start(&call, log, deadline)?;
         if ended == Ended::Timeout {
@@ -76,11 +76,16 @@ impl dyn Programs + '_ {
     pub(crate) fn shell(
         &self,
         line: &str,
-        (cwd, env, args): (&Path, &Env, &[String]),
+        (cwd, env, args, group): (&Path, &Env, &[String], bool),
         log: &mut File,
         deadline: Instant,
     ) -> Result<Ended> {
-        self.logged(("sh", &script(line, args)), (cwd, env), log, deadline)
+        self.logged(
+            ("sh", &script(line, args)),
+            (cwd, env, group),
+            log,
+            deadline,
+        )
     }
 
     pub(crate) fn capture(

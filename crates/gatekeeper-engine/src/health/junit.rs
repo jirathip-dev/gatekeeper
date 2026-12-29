@@ -1,5 +1,6 @@
 use crate::{Error, Result};
-use gatekeeper_model::{Case, Ended, Millis, number};
+use gatekeeper_model::{Case, Ended, Millis, Runner, number};
+use std::path::Path;
 
 fn unescape(text: &str) -> String {
     let named = [
@@ -43,6 +44,40 @@ fn case(tag: &str, body: &str) -> Result<Case> {
         took: millis(&time).ok_or_else(|| Error(format!("a testcase's time `{time}`")))?,
         ended,
     })
+}
+
+fn plain(line: &str) -> String {
+    let mut parts = line.split('\u{1b}');
+    let first = parts.next().unwrap_or_default().to_owned();
+    let rest = parts.filter_map(|p| p.split_once(|c: char| c.is_ascii_alphabetic()));
+    rest.fold(first, |line, (_, text)| line + text)
+}
+
+fn is_id(line: &str, id: &str) -> bool {
+    let line = plain(line);
+    let ran = line.trim_start().strip_prefix("Nextest run ID ");
+    let ran = ran.and_then(|r| r.split_once(" with nextest profile: "));
+    ran.is_some_and(|(ran, _)| ran == id)
+}
+
+fn is_file(line: &str, path: &Path) -> bool {
+    let line = plain(line);
+    let to = line.trim().strip_prefix("JUNIT report written to ");
+    to.is_some_and(|to| Path::new(to) == path)
+}
+
+/// Whether the run that `printed` this wrote `junit` at `path`: nextest's line names the id its report carries, vitest's the file it wrote.
+#[must_use]
+pub fn is_of(runner: Runner, (junit, path): (&str, &Path), printed: &str) -> bool {
+    match runner {
+        Runner::Nextest => {
+            let tag = junit.split_once("<testsuites").map_or("", |(_, rest)| rest);
+            let tag = tag.split_once('>').map_or("", |(tag, _)| tag);
+            let id = attr(tag, "uuid").filter(|id| !id.is_empty());
+            id.is_some_and(|id| printed.lines().any(|line| is_id(line, &id)))
+        }
+        Runner::Vitest => printed.lines().any(|line| is_file(line, path)),
+    }
 }
 
 /// # Errors

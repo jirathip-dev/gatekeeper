@@ -117,7 +117,7 @@ fn gather(
     let ts = cx.config.ts.as_ref();
     let ts = ts.ok_or_else(|| Error("[select] needs [ts]".into()))?;
     let (root, base, env) = (&*cx.root, cx.base.as_deref(), cx.gate_env());
-    match (cx.programs).shell(&ts.install, (root, &env, &[]), log, deadline)? {
+    match (cx.programs).shell(&ts.install, (root, &env, &[], false), log, deadline)? {
         Ended::Exit(0) => {}
         ended => return Err(Error(format!("[ts] install `{}`: {ended:?}", ts.install))),
     }

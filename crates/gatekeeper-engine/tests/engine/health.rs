@@ -4,18 +4,19 @@ use gatekeeper_engine::run::{self, RunCtx};
 use gatekeeper_engine::selftest::each;
 use gatekeeper_engine::{baseline, ci, plan};
 use gatekeeper_model::{
-    Case, Changed, Config, Date, Ended, Filter, Flaky, Glob, Host, Millis, Plan, Report, RunKind,
-    Runner, Secs, Sighting, TestId, TestsConfig, artifact,
+    Case, Changed, Date, Ended, Filter, Flaky, Glob, Host, Millis, Plan, Report, RunKind, Runner,
+    Secs, Sighting, TestId, TestsConfig, artifact,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crate::repo::{Root, git};
 use crate::rng;
-use crate::shell::Shell;
+use crate::shell::{Fake, Shell};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -421,6 +422,27 @@ fn junit_files_of_both_runners_read_every_case() {
     assert!(junit::read("<html></html>").is_err());
 }
 
+#[test]
+fn a_report_is_of_the_run_that_printed_its_id_or_that_it_wrote_this_file() {
+    let (at, one) = (Path::new("/a/j.xml"), "<testsuites uuid=\"1a\">");
+    let of = |runner, junit: &str, said: &str| junit::is_of(runner, (junit, at), said);
+    let wrote = "JUNIT report written to /a/j.xml";
+    let echoed = format!("$ sh -c : Nextest run ID 1a with nextest profile: ci; {wrote}");
+    assert!(of(Runner::Nextest, one, &announced("1a")) && of(Runner::Vitest, one, wrote));
+    assert!(!of(Runner::Nextest, &one.replace("1a", ""), &announced("")));
+    let other = "JUNIT report written to /j.xml";
+    for said in ["", "1a", &echoed, &announced("1ab"), other] {
+        let by = [Runner::Nextest, Runner::Vitest].map(|runner| of(runner, one, said));
+        assert_eq!(by, [false, false], "{said}");
+    }
+}
+
+fn announced(id: &str) -> String {
+    format!(
+        "\u{1b}[32;1m Nextest run\u{1b}[0m ID \u{1b}[1m{id}\u{1b}[0m with nextest profile: \u{1b}[1mci\u{1b}[0m\n"
+    )
+}
+
 fn lay_out(root: &Path, files: &BTreeMap<String, String>) {
     for (path, text) in files {
         let path = root.join(path);
@@ -491,28 +513,42 @@ fn written_by_done(
 
 #[test]
 fn a_timed_gate_runs_through_a_stand_in_runner_as_its_folder_expects() {
-    let config: Config =
-        toml::from_str("packs = []\nintegration = \"staging\"\npin = \"checkout\"\n")
-            .expect("config");
     let cases = cases::<Run>(true);
-    each(&cases, |(name, case)| timed_case(&config, name, case));
-    assert_eq!(cases.len(), 10);
+    each(&cases, |(name, case)| timed_case(name, case, runner));
+    assert_eq!(cases.len(), 12);
+}
+
+#[test]
+fn bug_481_a_report_the_file_clock_dates_before_its_run_is_read() {
+    each(&cases::<Run>(true), |(name, case)| {
+        timed_case(&format!("early-{name}"), case, early);
+    });
+}
+
+fn early(args: &[String], cwd: &Path, env: &BTreeMap<String, String>) -> (i32, String) {
+    let ran = runner(args, cwd, env);
+    let junit = fs::File::open(cwd.join("target/nextest/ci/junit.xml")).expect("junit");
+    junit.set_modified(SystemTime::UNIX_EPOCH).expect("mtime");
+    ran
 }
 
 fn runner(args: &[String], cwd: &Path, _: &BTreeMap<String, String>) -> (i32, String) {
     let calls = fs::read_to_string(cwd.join("calls")).unwrap_or_default();
     let calls = calls + &args.join(" ") + "\n";
     fs::write(cwd.join("calls"), &calls).expect("calls");
+    assert!(fs::File::open(cwd).expect("turn").try_lock().is_err());
     let run = cwd.join(format!("run{}.xml", calls.lines().count()));
     let to = cwd.join("target/nextest/ci");
     fs::create_dir_all(&to).expect("dir");
     let said = fs::read_to_string(run).expect("run");
     fs::write(to.join("junit.xml"), &said).expect("junit");
     let failed = said.contains("<failure");
-    (if failed { 100 } else { 0 }, String::new())
+    let id = said.split('"').skip_while(|p| !p.ends_with("uuid=")).nth(1);
+    let id = id.expect("nextest's report has an id");
+    (if failed { 100 } else { 0 }, announced(id))
 }
 
-fn lane_ctx(root: &Root, cache: &Path) -> RunCtx {
+fn lane_ctx(root: &Root, cache: &Path, runner: Fake) -> RunCtx {
     let mut cx = RunCtx::lane(root, cache);
     cx.repo = root.repo.clone();
     cx.programs = Arc::new(Shell {
@@ -522,9 +558,11 @@ fn lane_ctx(root: &Root, cache: &Path) -> RunCtx {
     cx
 }
 
-fn timed_case(config: &Config, name: &str, case: &Run) {
+fn timed_case(name: &str, case: &Run, runner: Fake) {
     let (root, sha) = repo(name, case);
-    let plan = plan::repo(config, &root, &|_| Host::Lane, &Filter::default());
+    let config = toml::from_str("packs = []\nintegration = \"staging\"\npin = \"checkout\"\n");
+    let config = config.expect("config");
+    let plan = plan::repo(&config, &root, &|_| Host::Lane, &Filter::default());
     if let Some(want) = &case.refused {
         let got = plan.err().map_or_else(String::new, |e| e.0);
         assert!(got.contains(want.as_str()), "{name}: refused with {got}");
@@ -534,14 +572,14 @@ fn timed_case(config: &Config, name: &str, case: &Run) {
     let cache = root.join("cache");
     if let Some(want) = &case.baseline {
         let gate = &plan.jobs[0].gates[0].gate;
-        let mut cx = lane_ctx(&root, &cache);
+        let mut cx = lane_ctx(&root, &cache, runner);
         cx.facts.today = "2026-11-25".parse().expect("date");
         baseline::write(gate, &cx).expect("baseline");
         let got = fs::read_to_string(baseline::path(&root, &gate.id)).expect("slow list");
         assert_eq!(&got, want, "{name}");
         return;
     }
-    let mut cx = lane_ctx(&root, &cache);
+    let mut cx = lane_ctx(&root, &cache, runner);
     cx.facts.today = today().parse().expect("today");
     cx.config.tests.soak.clone_from(&case.soak);
     match case.trigger {

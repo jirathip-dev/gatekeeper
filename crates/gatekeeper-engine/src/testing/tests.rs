@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 #[path = "../../tests/support/shell.rs"]
 mod shell;
+pub(crate) use shell::Shell;
 
 static MADE: AtomicU32 = AtomicU32::new(0);
 

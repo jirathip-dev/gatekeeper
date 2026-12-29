@@ -1,0 +1,16 @@
+about = "a [timed] junit path that climbs out of the repo fails its gate before anything is deleted or run"
+gate = """
+about = "the tests, timed"
+fix = "fix the test the log names"
+budget_secs = 30
+run = "sh runner.sh {only}"
+
+[timed]
+runner = "nextest"
+junit = "demo/../../stand-in-elsewhere/junit.xml"
+"""
+trigger = "integration"
+runs = ["nextest-rerun-adds.xml"]
+calls = []
+fails = true
+log = ["junit names no file in the repo"]
