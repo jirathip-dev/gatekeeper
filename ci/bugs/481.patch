@@ -10,19 +10,19 @@ index 2520900..b63a2b4 100644
 -    fs::remove_file(&kept)?;
      Ok(Place { kept, own })
 diff --git a/crates/gatekeeper-engine/src/health/timed.rs b/crates/gatekeeper-engine/src/health/timed.rs
-index 83bccb4..dee5288 100644
+index b039404..5596847 100644
 --- a/crates/gatekeeper-engine/src/health/timed.rs
 +++ b/crates/gatekeeper-engine/src/health/timed.rs
-@@ -18,3 +18,3 @@ use std::io::Write as _;
+@@ -20,3 +20,3 @@ use std::io::Write as _;
  use std::path::{Path, PathBuf};
 -use std::time::Instant;
 +use std::time::{Instant, SystemTime};
  
-@@ -26,2 +26,3 @@ pub(crate) struct Run<'a> {
+@@ -28,2 +28,3 @@ pub(crate) struct Run<'a> {
      pub projects: &'a [String],
 +    pub start: Instant,
      pub deadline: Instant,
-@@ -37,3 +38,7 @@ pub(crate) fn turn(cx: &RunCtx) -> Result<File> {
+@@ -39,3 +40,7 @@ pub(crate) fn turn(cx: &RunCtx) -> Result<File> {
  
 -fn report(cx: &RunCtx, timed: &Timed, (at, printed): (&Place, &Path)) -> Result<Vec<Case>> {
 +fn report(
@@ -31,7 +31,7 @@ index 83bccb4..dee5288 100644
 +    (at, printed, since): (&Place, &Path, SystemTime),
 +) -> Result<Vec<Case>> {
      let bad = |e: &dyn Display| Error(format!("{}: {e}", timed.junit));
-@@ -43,4 +48,8 @@ fn report(cx: &RunCtx, timed: &Timed, (at, printed): (&Place, &Path)) -> Result<
+@@ -45,4 +50,8 @@ fn report(cx: &RunCtx, timed: &Timed, (at, printed): (&Place, &Path)) -> Result<
      }
 -    let text = fs::read_opt(own)?;
 -    let text = text.ok_or_else(|| bad(&"not written by this run"))?;
@@ -42,16 +42,16 @@ index 83bccb4..dee5288 100644
 +    }
 +    let text = fs::read(own)?;
      if !junit::is_of(timed.runner, (&text, own), &fs::lossy(printed)?) {
-@@ -131,2 +140,3 @@ fn again(
-         .join(format!("{}.rerun.log", at.gate.id.file_stem()));
+@@ -140,2 +149,3 @@ fn call(
+     let own = at.cx.out.join(own);
 +    let since = SystemTime::now();
-     let ran = filled(run, at.gate, &vars, at.cx).and_then(|line| {
-@@ -142,3 +152,3 @@ fn again(
-         Ok((Exit::Timeout, _)) => return Err(Failure::Timeout),
--        ran => ran.and_then(|(_, cleared)| report(at.cx, timed, (&cleared, &own))),
-+        ran => ran.and_then(|(_, cleared)| report(at.cx, timed, (&cleared, &own, since))),
-     };
-@@ -172,3 +182,6 @@ pub(crate) fn run(
+     let ran = filled(&run, at.gate, &vars, at.cx).and_then(|line| {
+@@ -152,3 +162,3 @@ fn call(
+         Ok((Exit::Exit(code), cleared)) => {
+-            report(at.cx, timed, (&cleared, &own)).map(|cases| (code, cases))
++            report(at.cx, timed, (&cleared, &own, since)).map(|cases| (code, cases))
+         }
+@@ -234,3 +244,6 @@ pub(crate) fn run(
      let printed = printed(at.gate, at.cx);
 -    let first = match report(at.cx, timed, (cleared, &printed)) {
 +    let since = SystemTime::now()
@@ -59,17 +59,17 @@ index 83bccb4..dee5288 100644
 +        .unwrap_or(SystemTime::UNIX_EPOCH);
 +    let first = match report(at.cx, timed, (cleared, &printed, since)) {
          Ok(first) => first,
-@@ -228,2 +241,3 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
+@@ -287,2 +300,3 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
      let deadline = cx.programs.now() + gate.budget.limit();
 +    let since = SystemTime::now();
      let env = cx.gate_env();
-@@ -231,3 +245,3 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
+@@ -290,3 +304,3 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
      cx.programs.shell(&line, at, &mut log, deadline)?;
 -    let cases = report(cx, timed, (&cleared, &path))
 +    let cases = report(cx, timed, (&cleared, &path, since))
          .map_err(|e| Error(format!("{}: {e}, see {}", gate.id, path.display())))?;
 diff --git a/crates/gatekeeper-engine/src/run/gate.rs b/crates/gatekeeper-engine/src/run/gate.rs
-index 3c45d3f..3ad9db5 100644
+index 10ae3af..31ceb5d 100644
 --- a/crates/gatekeeper-engine/src/run/gate.rs
 +++ b/crates/gatekeeper-engine/src/run/gate.rs
 @@ -121,2 +121,3 @@ pub(crate) fn gate(

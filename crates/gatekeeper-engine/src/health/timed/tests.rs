@@ -126,6 +126,22 @@ fn on_the_integration_branch_a_failed_test_that_passes_again_is_a_sighting() {
 }
 
 #[test]
+fn a_rerun_s_unnamed_failure_or_unexplained_exit_fails_the_gate() {
+    let after = ("demo::it", "after", "0.1", "<failure/>");
+    let unnamed = "1 tests · 1 run 3 times · 0 over 2 s listed\nfailed: demo::it after in pass 2, a rerun that did not name it\nwarn: flaky: demo::it adds passed 2 of 3 runs: a sighting\n";
+    let exited = "a rerun exited 7, and its JUnit file has no failed test\n";
+    for (second, exit, log) in [(&[ADDS, after][..], 1, unnamed), (&[ADDS], 7, exited)] {
+        let dir = repo("timed-unnamed", &[&[FAILS], second, &[ADDS]].map(junit));
+        dir.write("2.code", &exit.to_string());
+        let mut cx = lane(&dir);
+        cx.host = Host::Ci { warm_cache: false };
+        let ran = ran(&dir, &cx);
+        let red = Outcome::Failed(Failure::Exit(exit));
+        assert_eq!((ran.outcome, ran.log.as_str()), (red, log));
+    }
+}
+
+#[test]
 fn a_listed_slow_test_is_named_so_and_a_soak_file_may_not_run_here() {
     let slow = ("demo::it", "adds", "3.0", "");
     let new = ("demo::it", "takes", "3.0", "");

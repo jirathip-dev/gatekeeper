@@ -1,3 +1,4 @@
+use gatekeeper_engine::health::rerun;
 use gatekeeper_engine::programs::Host;
 use gatekeeper_engine::select::{self, vitest};
 use gatekeeper_engine::selftest::each;
@@ -242,6 +243,36 @@ fn each_case_lists_its_closure_and_its_tests_under_a_real_vitest() {
     });
     let wrong: Vec<String> = wrong.into_iter().flatten().collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+#[ignore = "the gate select-vitest runs it, after it installs _base's pinned vitest"]
+fn a_rerun_s_files_and_excludes_list_only_those_files_under_a_real_vitest() {
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/select-vitest");
+    let modules = modules.join("node_modules").canonicalize();
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rerun-vitest a+b (c)");
+    fs::remove_dir_all(&root).ok();
+    let named = ["src/a.test.ts", "src/[id]/+(b)/{c}.test.ts"].map(str::to_owned);
+    let twins = named
+        .iter()
+        .flat_map(|f| ["z", "[z]", "!z", "z!"].map(|z| format!("{z}/{f}")));
+    let all: BTreeSet<String> = named.iter().cloned().chain(twins).collect();
+    lay_out(
+        &root,
+        &all.iter().map(|f| (f.clone(), String::new())).collect(),
+    );
+    std::os::unix::fs::symlink(modules.expect("npm ci it"), root.join("node_modules"))
+        .expect("link");
+    let root = root.canonicalize().expect("root");
+    let excludes = rerun::excludes(&named, &all, &root.to_string_lossy());
+    let out = Command::new(root.join("node_modules/.bin/vitest"))
+        .args(["list", "--filesOnly"])
+        .args(named.iter().chain(&excludes))
+        .current_dir(&root)
+        .output();
+    let out = String::from_utf8(out.expect("vitest").stdout).expect("text");
+    let listed: BTreeSet<String> = out.lines().map(str::to_owned).collect();
+    assert_eq!(listed, BTreeSet::from(named));
 }
 
 fn real_vitest(

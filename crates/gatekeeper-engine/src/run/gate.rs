@@ -123,7 +123,7 @@ pub(crate) fn gate(
     };
     let summary = picked.map_or_else(OnceCell::new, |p| OnceCell::from(p.note.clone()));
     let mut covered = None;
-    let sighted = OnceCell::new();
+    let (told, sighted) = (OnceCell::new(), OnceCell::new());
     let ready = here(gate, cx, &mut log).and_then(|()| health::before(gate, (cx, &vars), &mut log));
     let result = ready.and_then(|cleared| {
         let mut steps = gate.steps.iter();
@@ -131,10 +131,10 @@ pub(crate) fn gate(
         health::after(
             (steps, cleared.as_ref()),
             &at,
-            (&mut log, &mut listed, &summary, &sighted),
+            (&mut log, &mut listed, &told, &sighted),
         )?;
         stale(gate, &listed, &mut log, projects)?;
-        health::coverage(gate, cx, &mut log, (&summary, &mut covered))
+        health::coverage(gate, cx, &mut log, (&told, &mut covered))
     });
     let took = cx.programs.now().duration_since(start).into();
     let mut report = GateReport::unrun(gate, judge(result, took, gate.budget, cx.host));
@@ -145,7 +145,8 @@ pub(crate) fn gate(
     report.projects = projects.to_vec();
     let n = listed.listed().count();
     let listed = (n > 0).then(|| format!("{n} listed"));
-    let notes: Vec<String> = summary.into_inner().into_iter().chain(listed).collect();
+    let notes = [summary.into_inner(), told.into_inner(), listed];
+    let notes: Vec<String> = notes.into_iter().flatten().collect();
     report.note = (!notes.is_empty()).then(|| notes.join("; "));
     report.coverage = covered;
     report.flaky = sighted.into_inner().unwrap_or_default();

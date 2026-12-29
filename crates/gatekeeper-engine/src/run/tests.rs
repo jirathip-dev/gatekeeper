@@ -159,3 +159,44 @@ fn overlapping_timed_gates_each_read_and_show_their_own_run_and_count_no_wait() 
         });
     }
 }
+
+const SELECT: &str = "run = \"echo {files} {only} > {report}; [ ! -f ran ] || [ ! -f slow ] || sleep 999; touch ran; cat 1.xml > {junit}; echo JUNIT report written to {junit}\"
+[select]\nvitest = \"v\"\nfull = []\n[timed]\nrunner = \"vitest\"\njunit = \"out.xml\"\n";
+const SELECTED: &str = "universe = 9\nselected = 2\nslice = 2\ndigest = \"\"\ntook = 0\n[by]\n";
+
+#[test]
+fn a_selected_gate_keeps_its_note_and_its_first_report_through_the_reruns() {
+    let files = ["web/a.test.ts", "web/b.test.ts"];
+    let first = files.map(|f| format!("<testcase classname=\"{f}\" name=\"adds\" time=\"0.1\"/>"));
+    let first = format!("<testsuites>{}</testsuites>", first.concat());
+    let done = "2 tests · 1 run 3 times · 0 over 2 s listed";
+    let killed = "killed in pass 2 of 3, a rerun of 1 of the tests: no test had failed in the calls that finished";
+    for (speed, want) in [("fast", done), ("slow", killed)] {
+        let dir = Dir::of("run-select", &[("1.xml", &first), (files[0], "")]);
+        dir.write("z/web/A.test.ts", "");
+        let mut cx = lane(&dir);
+        cx.base = Some(dir.commit("base"));
+        dir.write(files[0], "test()\n");
+        dir.write(speed, "");
+        fs::dir(&cx.out).expect("out");
+        let picked = select::Picked {
+            files: files.map(str::to_owned).to_vec(),
+            digest: String::new(),
+            note: "selected 2 of 9".to_owned(),
+            start: cx.programs.now(),
+            report: cx.out.join("unit.json"),
+            selected: toml::from_str(SELECTED).expect("selected"),
+        };
+        let gate = gate_of("local/unit", SELECT);
+        let done = gate::gate(&gate, (Shard::ONE, Some(&picked)), &[], &cx).expect("ran");
+        let timeout = Outcome::Failed(gatekeeper_model::Failure::Timeout);
+        assert_eq!(done.outcome == timeout, speed == "slow");
+        assert_eq!(done.note, Some(format!("selected 2 of 9; {want}")));
+        let timed = fs::read(&picked.report).expect("report");
+        assert_eq!(timed, "web/a.test.ts web/b.test.ts\n");
+        let root = dir.path().canonicalize().expect("root");
+        let only = format!("web/a.test.ts --exclude={}/z/web/A.test.ts", root.display());
+        let again = fs::read(&cx.out.join("unit.json.rerun")).expect("rerun");
+        assert_eq!(again, format!("{only} {only}\n"));
+    }
+}
