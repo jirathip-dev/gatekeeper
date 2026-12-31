@@ -20,19 +20,22 @@ fn job(leg: &str, after: Option<&str>, gates: Vec<(Gate, Decision)>) -> Job {
     }
 }
 
-fn ran(jobs: Vec<Job>, cx: &RunCtx) -> Report {
-    let plan = Plan {
+fn plan(jobs: Vec<Job>) -> Plan {
+    Plan {
         affected: None,
         workspace: Workspace::default(),
         trigger: Trigger::default(),
         jobs,
-    };
+    }
+}
+
+fn ran(jobs: Vec<Job>, cx: &RunCtx) -> Report {
     let mut seen = Vec::new();
     let mut see = |gate: &Gate, done: &GateReport| {
         assert_eq!(gate.id, done.id);
         seen.push(done.id.to_string());
     };
-    let report = run(&plan, cx, &mut see).expect("ran");
+    let report = run(&plan(jobs), cx, &mut see).expect("ran");
     let gates = report.jobs.iter().flat_map(|j| &j.gates);
     assert_eq!(seen, gates.map(|g| g.id.to_string()).collect::<Vec<_>>());
     report
@@ -118,4 +121,82 @@ fn a_law_s_run_is_proof_at_a_clean_commit() {
     assert_eq!(report.proofs.and_then(|p| p.head), Some(head));
     let status = report.jobs[0].gates[0].proof.as_ref().map(|p| p.status);
     assert_eq!(status, Some(ProofStatus::Passed));
+}
+
+#[test]
+fn overlapping_timed_gates_each_read_and_show_their_own_run_and_count_no_wait() {
+    let dir = Dir::of("run-overlap", &[]);
+    dir.repo.init("main").expect("init");
+    let check = |who: &str, id: &str, at: &str| {
+        let case = format!("<testcase classname=\"{who}\" name=\"adds\" time=\"9\"/>");
+        let case = format!("<testsuites uuid=\"{who}\">{case}</testsuites>");
+        dir.write(&format!("{who}.xml"), &case);
+        let timed = format!("[timed]\nrunner = \"nextest\"\njunit = \"{at}\"\n");
+        let gate = gate_of(id, &format!("run = \"sh run.sh {{only}}\"\n{timed}"));
+        let plan = plan(vec![job("any", None, vec![(gate, Decision::Run)])]);
+        let mut cx = lane(&dir);
+        cx.env = vec![("WHO".into(), who.into()), ("AT".into(), at.into())];
+        let shown = run(&plan, &cx, &mut |_, done| {
+            let own = format!(
+                "$ sh -c sh run.sh  sh\nNextest run ID {who} with nextest profile: ci\n1 tests · 0 run 3 times · 0 over 2 s listed\nwarn: over 2 s, not listed: {who} adds 9.0 s\n"
+            );
+            assert_eq!(dir.read(&done.log), Some(own));
+            assert!(done.took.0 < 20_000, "{who} counts its wait");
+            assert!(fs::unheld(dir.path()).is_none(), "{who} has no turn");
+        });
+        shown.expect("ran");
+    };
+    for (first, last) in [("sleep 10", ""), ("true", "$(sleep 0.1)")] {
+        let ran = format!("Nextest run ID $WHO{last} with nextest profile: ci");
+        dir.write(
+            "run.sh",
+            &format!("{first}; cp $WHO.xml $AT; echo \"{ran}\"\n"),
+        );
+        std::thread::scope(|s| {
+            s.spawn(|| check("a", "rust/tests", "out.xml"));
+            s.spawn(|| check("b", "rust/tests", "out.xml"));
+            s.spawn(|| check("c", "local/other", "OUT.xml"));
+        });
+    }
+}
+
+const SELECT: &str = "run = \"echo {files} {only} > {report}; [ ! -f ran ] || [ ! -f slow ] || sleep 999; touch ran; cat 1.xml > {junit}; echo JUNIT report written to {junit}\"
+[select]\nvitest = \"v\"\nfull = []\n[timed]\nrunner = \"vitest\"\njunit = \"out.xml\"\n";
+const SELECTED: &str = "universe = 9\nselected = 2\nslice = 2\ndigest = \"\"\ntook = 0\n[by]\n";
+
+#[test]
+fn a_selected_gate_keeps_its_note_and_its_first_report_through_the_reruns() {
+    let files = ["web/a.test.ts", "web/b.test.ts"];
+    let first = files.map(|f| format!("<testcase classname=\"{f}\" name=\"adds\" time=\"0.1\"/>"));
+    let first = format!("<testsuites>{}</testsuites>", first.concat());
+    let done = "2 tests · 1 run 3 times · 0 over 2 s listed";
+    let killed = "killed in pass 2 of 3, a rerun of 1 of the tests: no test had failed in the calls that finished";
+    for (speed, want) in [("fast", done), ("slow", killed)] {
+        let dir = Dir::of("run-select", &[("1.xml", &first), (files[0], "")]);
+        dir.write("z/web/A.test.ts", "");
+        let mut cx = lane(&dir);
+        cx.base = Some(dir.commit("base"));
+        dir.write(files[0], "test()\n");
+        dir.write(speed, "");
+        fs::dir(&cx.out).expect("out");
+        let picked = select::Picked {
+            files: files.map(str::to_owned).to_vec(),
+            digest: String::new(),
+            note: "selected 2 of 9".to_owned(),
+            start: cx.programs.now(),
+            report: cx.out.join("unit.json"),
+            selected: toml::from_str(SELECTED).expect("selected"),
+        };
+        let gate = gate_of("local/unit", SELECT);
+        let done = gate::gate(&gate, (Shard::ONE, Some(&picked)), &[], &cx).expect("ran");
+        let timeout = Outcome::Failed(gatekeeper_model::Failure::Timeout);
+        assert_eq!(done.outcome == timeout, speed == "slow");
+        assert_eq!(done.note, Some(format!("selected 2 of 9; {want}")));
+        let timed = fs::read(&picked.report).expect("report");
+        assert_eq!(timed, "web/a.test.ts web/b.test.ts\n");
+        let root = dir.path().canonicalize().expect("root");
+        let only = format!("web/a.test.ts --exclude={}/z/web/A.test.ts", root.display());
+        let again = fs::read(&cx.out.join("unit.json.rerun")).expect("rerun");
+        assert_eq!(again, format!("{only} {only}\n"));
+    }
 }

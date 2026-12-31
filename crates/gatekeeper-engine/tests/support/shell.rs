@@ -22,6 +22,8 @@ pub struct Shell {
     pub fakes: Vec<(&'static str, Fake)>,
     pub env: Vec<(String, String)>,
     pub slept: Arc<AtomicU64>,
+    /// The longest a line runs on the host.
+    pub cap: Option<Duration>,
 }
 
 /// The code of a [`Fake`] that runs into its deadline.
@@ -616,7 +618,8 @@ impl Programs for Shell {
             ..*call
         };
         let Some(said) = self.run(call, deadline) else {
-            return Host.start(call, log, deadline);
+            let cap = self.cap.map(|cap| Host.now() + cap);
+            return Host.start(call, log, cap.unwrap_or(deadline));
         };
         log.write_all(said.both.as_bytes()).expect("the log");
         Ok(said.ended)

@@ -315,36 +315,35 @@ fn the_rust_mutants_gate_passes_every_case_and_leaves_no_child_at_the_cap() {
     );
 }
 
-#[test]
-fn the_core_arch_gate_passes_every_case_seams_included() {
-    let (out, bench) = out("selftest-arch");
+fn every_case_passes(name: &str) {
+    let (out, bench) = out(&format!("selftest-{name}"));
     let config = toml::from_str("packs = [\"core\"]\nintegration = \"main\"\npin = \"checkout\"\n");
     fs::create_dir_all(&out).expect("out");
     let gates =
         gatekeeper_engine::packs::configured(&config.expect("config"), &out).expect("gates");
-    let arch = gates
-        .iter()
-        .find(|g| g.id.name() == "arch")
-        .expect("core/arch");
-    let result = selftest::gate(arch, &out, &bench).expect("selftest");
+    let gate = gates.iter().find(|g| g.id.name() == name).expect("gate");
+    let result = selftest::gate(gate, &out, &bench).expect("selftest");
     assert!(result.problems.is_empty(), "{:?}", result.problems);
-    let (cases, _) = fixture_cases("arch");
+    let (cases, _) = fixture_cases(name);
     assert_eq!(result.cases, cases);
 }
 
 #[test]
+fn the_core_arch_gate_passes_every_case_seams_included() {
+    every_case_passes("arch");
+}
+
+#[test]
 fn the_core_shrink_list_gate_passes_every_case() {
-    let (out, bench) = out("selftest-shrink-list");
-    let config = toml::from_str("packs = [\"core\"]\nintegration = \"main\"\npin = \"checkout\"\n");
-    fs::create_dir_all(&out).expect("out");
-    let gates =
-        gatekeeper_engine::packs::configured(&config.expect("config"), &out).expect("gates");
-    let gate = gates
-        .iter()
-        .find(|g| g.id.name() == "shrink-list")
-        .expect("core/shrink-list");
-    let result = selftest::gate(gate, &out, &bench).expect("selftest");
-    assert!(result.problems.is_empty(), "{:?}", result.problems);
-    let (cases, _) = fixture_cases("shrink-list");
-    assert_eq!(result.cases, cases);
+    every_case_passes("shrink-list");
+}
+
+#[test]
+fn bug_468_the_core_ratchet_gate_passes_every_case_a_branch_behind_its_base_included() {
+    every_case_passes("ratchet");
+}
+
+#[test]
+fn bug_468_the_core_test_health_gate_passes_every_case_a_branch_behind_its_base_included() {
+    every_case_passes("test-health");
 }

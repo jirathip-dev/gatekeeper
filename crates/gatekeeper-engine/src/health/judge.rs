@@ -1,5 +1,5 @@
 use super::flaky::quarantined;
-use super::rerun::under;
+use super::rerun::{PASSES, under};
 use gatekeeper_model::{Case, Changed, Date, Ended, Flaky, Millis, RunKind, Secs, TestId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -74,6 +74,12 @@ pub fn rerun_set<'a>(first: &'a [Case], e: &Evidence) -> Vec<&'a Case> {
     ran.filter(|c| is_changed(c, e)).collect()
 }
 
+fn tolerated(f: &Flaky, line: &str) -> String {
+    let issue = f.issue.map(|i| format!("#{i}"));
+    let issue = issue.unwrap_or_else(|| "no issue".to_owned());
+    format!("warn: quarantined until {} ({issue}): {line}", f.until())
+}
+
 fn judged(case: &Case, runs: &[&Case], e: &Evidence, out: &mut Verdict) {
     let id = case.id();
     if let Some(file) = soak_file(case, e) {
@@ -93,12 +99,7 @@ fn judged(case: &Case, runs: &[&Case], e: &Evidence, out: &mut Verdict) {
     let held = quarantined(e.flaky, &id, e.today);
     match (line, held) {
         (None, _) => {}
-        (Some(line), Some(f)) => out.warnings.push(format!(
-            "warn: quarantined until {} ({}): {line}",
-            f.until(),
-            f.issue
-                .map_or_else(|| "no issue".to_owned(), |i| format!("#{i}"))
-        )),
+        (Some(line), Some(f)) => out.warnings.push(tolerated(f, &line)),
         (Some(line), None) if passed > 0 && e.kind == RunKind::Integration => {
             out.warnings.push(format!("warn: {line}: a sighting"));
             out.sighted
@@ -130,29 +131,105 @@ fn judged(case: &Case, runs: &[&Case], e: &Evidence, out: &mut Verdict) {
     }
 }
 
+fn done(c: &Case) -> bool {
+    c.ended != Ended::Skipped
+}
+
+type Pass<'a> = BTreeMap<TestId, Vec<&'a Case>>;
+
+fn by_id(run: &[Case]) -> Pass<'_> {
+    let mut each = Pass::new();
+    for case in run {
+        each.entry(case.id()).or_default().push(case);
+    }
+    each
+}
+
+fn results(pass: &Pass, id: &TestId) -> usize {
+    let got = pass.get(id).into_iter().flatten();
+    got.filter(|c| done(c)).count()
+}
+
+fn missing(want: usize, pass: &Pass, id: &TestId) -> Option<String> {
+    match results(pass, id) {
+        n if n >= want => None,
+        0 if !pass.contains_key(id) => Some("is not in the JUnit file of".to_owned()),
+        0 => Some("was skipped in".to_owned()),
+        n => Some(format!("has {n} of its {want} results in")),
+    }
+}
+
+fn worst(pass: &Pass, id: &TestId) -> Option<Case> {
+    let ran = || pass.get(id).into_iter().flatten().filter(|c| done(c));
+    let one = ran().find(|c| c.ended == Ended::Failed);
+    let one = one.or_else(|| ran().next())?;
+    Some(Case {
+        took: ran().map(|c| c.took).max().unwrap_or_default(),
+        ..Case::clone(one)
+    })
+}
+
+fn owed(again: &BTreeSet<TestId>, passes: &[Pass], out: &mut Verdict) -> String {
+    let (mut tests, mut had) = (0, 0);
+    for id in again {
+        let want = passes.first().map_or(0, |first| results(first, id));
+        tests += want;
+        for (pass, n) in passes.iter().zip(1..) {
+            had += want.min(results(pass, id));
+            if let Some(why) = missing(want, pass, id) {
+                out.findings.push(format!(
+                    "no result: {id} {why} pass {n}, a rerun that named it"
+                ));
+            }
+        }
+    }
+    match tests * PASSES {
+        due if had < due => format!("{tests} due {PASSES} runs, {had} of {due} results"),
+        _ => format!("{tests} run {PASSES} times"),
+    }
+}
+
+fn unnamed(again: &BTreeSet<TestId>, passes: &[Pass], e: &Evidence, out: &mut Verdict) {
+    for (pass, n) in passes.iter().zip(1..).skip(1) {
+        for (id, got) in pass.iter().filter(|(id, _)| !again.contains(id)) {
+            if got.iter().all(|c| c.ended != Ended::Failed) {
+                continue;
+            }
+            let line = format!("failed: {id} in pass {n}, a rerun that did not name it");
+            match quarantined(e.flaky, id, e.today) {
+                Some(f) => out.warnings.push(tolerated(f, &line)),
+                None => out.findings.push(line),
+            }
+        }
+    }
+}
+
 /// The verdict of a timed gate's runs: the first is the whole line, the others its rerun set.
 #[must_use]
 pub fn verdict(e: &Evidence) -> Verdict {
-    let Some((first, reruns)) = e.runs.split_first() else {
+    let Some(first) = e.runs.first() else {
         return Verdict::default();
     };
     let again: BTreeSet<TestId> = rerun_set(first, e).iter().map(|c| c.id()).collect();
-    let mut later = BTreeMap::<TestId, Vec<&Case>>::new();
-    for case in reruns.iter().flatten().filter(|c| again.contains(&c.id())) {
-        later.entry(case.id()).or_default().push(case);
-    }
+    let passes: Vec<Pass> = e.runs.iter().map(|r| by_id(r)).collect();
     let mut out = Verdict::default();
-    let ran: Vec<&Case> = first.iter().filter(|c| c.ended != Ended::Skipped).collect();
+    let owed = owed(&again, &passes, &mut out);
+    unnamed(&again, &passes, e, &mut out);
+    let ran: Vec<&Case> = first.iter().filter(|c| done(c)).collect();
+    let mut seen = BTreeSet::new();
     for case in &ran {
-        let mut runs = vec![*case];
-        runs.extend(later.remove(&case.id()).unwrap_or_default());
-        judged(case, &runs, e, &mut out);
+        let id = case.id();
+        let own = if again.contains(&id) { passes.len() } else { 1 };
+        let runs = passes.iter().take(own).filter_map(|p| worst(p, &id));
+        let runs: Vec<Case> = runs.collect();
+        if seen.insert(id) {
+            judged(case, &runs.iter().collect::<Vec<_>>(), e, &mut out);
+        }
     }
     let listed = e.slow.iter().filter(|t| out.kept.contains(*t)).count();
     out.summary = format!(
-        "{} tests · {} run 3 times · {listed} over {} s listed",
+        "{} tests · {owed} · {listed} over {} s listed",
         ran.len(),
-        again.len(),
         e.budget.0
     );
     out

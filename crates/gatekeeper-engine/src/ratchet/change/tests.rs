@@ -206,7 +206,7 @@ fn a_law_holds_itself_its_files_and_its_place_in_the_config() {
     );
     let base = dir.commit("base");
     let now = || {
-        let got = plain(&dir, |cx| laws(cx, &base)).expect("laws");
+        let got = plain(&dir, |cx| laws(cx, &base, &base)).expect("laws");
         got.into_iter()
             .map(|c| (c.file, c.why, c.law))
             .collect::<Vec<_>>()

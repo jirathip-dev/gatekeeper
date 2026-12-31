@@ -1,0 +1,78 @@
+#481 without its fix: a JUnit file is this run's only when its time is not before the run's start by the system clock
+Run: -p gatekeeper-engine --test engine
+
+diff --git a/crates/gatekeeper-engine/src/health/place.rs b/crates/gatekeeper-engine/src/health/place.rs
+index 2520900..b63a2b4 100644
+--- a/crates/gatekeeper-engine/src/health/place.rs
++++ b/crates/gatekeeper-engine/src/health/place.rs
+@@ -94,3 +94,2 @@ pub(crate) fn clear(cx: &RunCtx, timed: &Timed, vars: &Vars) -> Result<Place> {
+     let own = own.map(|(_, file)| Own::made(&cx.root, file)).transpose()?;
+-    fs::remove_file(&kept)?;
+     Ok(Place { kept, own })
+diff --git a/crates/gatekeeper-engine/src/health/timed.rs b/crates/gatekeeper-engine/src/health/timed.rs
+index b039404..5596847 100644
+--- a/crates/gatekeeper-engine/src/health/timed.rs
++++ b/crates/gatekeeper-engine/src/health/timed.rs
+@@ -20,3 +20,3 @@ use std::io::Write as _;
+ use std::path::{Path, PathBuf};
+-use std::time::Instant;
++use std::time::{Instant, SystemTime};
+ 
+@@ -28,2 +28,3 @@ pub(crate) struct Run<'a> {
+     pub projects: &'a [String],
++    pub start: Instant,
+     pub deadline: Instant,
+@@ -39,3 +40,7 @@ pub(crate) fn turn(cx: &RunCtx) -> Result<File> {
+ 
+-fn report(cx: &RunCtx, timed: &Timed, (at, printed): (&Place, &Path)) -> Result<Vec<Case>> {
++fn report(
++    cx: &RunCtx,
++    timed: &Timed,
++    (at, printed, since): (&Place, &Path, SystemTime),
++) -> Result<Vec<Case>> {
+     let bad = |e: &dyn Display| Error(format!("{}: {e}", timed.junit));
+@@ -45,4 +50,8 @@ fn report(cx: &RunCtx, timed: &Timed, (at, printed): (&Place, &Path)) -> Result<
+     }
+-    let text = fs::read_opt(own)?;
+-    let text = text.ok_or_else(|| bad(&"not written by this run"))?;
++    match own.metadata().and_then(|m| m.modified()) {
++        Ok(at) if at >= since => {}
++        Ok(_) => return Err(bad(&"not written by this run")),
++        Err(e) => return Err(bad(&format!("no JUnit file: {e}"))),
++    }
++    let text = fs::read(own)?;
+     if !junit::is_of(timed.runner, (&text, own), &fs::lossy(printed)?) {
+@@ -140,2 +149,3 @@ fn call(
+     let own = at.cx.out.join(own);
++    let since = SystemTime::now();
+     let ran = filled(&run, at.gate, &vars, at.cx).and_then(|line| {
+@@ -152,3 +162,3 @@ fn call(
+         Ok((Exit::Exit(code), cleared)) => {
+-            report(at.cx, timed, (&cleared, &own)).map(|cases| (code, cases))
++            report(at.cx, timed, (&cleared, &own, since)).map(|cases| (code, cases))
+         }
+@@ -234,3 +244,6 @@ pub(crate) fn run(
+     let printed = printed(at.gate, at.cx);
+-    let first = match report(at.cx, timed, (cleared, &printed)) {
++    let since = SystemTime::now()
++        .checked_sub(at.cx.programs.since(at.start))
++        .unwrap_or(SystemTime::UNIX_EPOCH);
++    let first = match report(at.cx, timed, (cleared, &printed, since)) {
+         Ok(first) => first,
+@@ -287,2 +300,3 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
+     let deadline = cx.programs.now() + gate.budget.limit();
++    let since = SystemTime::now();
+     let env = cx.gate_env();
+@@ -290,3 +304,3 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
+     cx.programs.shell(&line, at, &mut log, deadline)?;
+-    let cases = report(cx, timed, (&cleared, &path))
++    let cases = report(cx, timed, (&cleared, &path, since))
+         .map_err(|e| Error(format!("{}: {e}, see {}", gate.id, path.display())))?;
+diff --git a/crates/gatekeeper-engine/src/run/gate.rs b/crates/gatekeeper-engine/src/run/gate.rs
+index 10ae3af..31ceb5d 100644
+--- a/crates/gatekeeper-engine/src/run/gate.rs
++++ b/crates/gatekeeper-engine/src/run/gate.rs
+@@ -121,2 +121,3 @@ pub(crate) fn gate(
+         projects,
++        start,
+         deadline: start + gate.budget.limit(),

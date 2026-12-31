@@ -1,0 +1,2 @@
+crates/core/src/hosts.rs: pub fn held_slots: no other crate names it
+crates/core/src/hosts.rs: pub fn free_slots: no other crate names it

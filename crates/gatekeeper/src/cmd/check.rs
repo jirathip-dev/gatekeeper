@@ -107,10 +107,10 @@ fn prepare(args: &Args, caller: &Caller) -> Result<(Plan, RunCtx, CacheMode)> {
     let host = args.host(root);
     let given = args.value("--base").map(str::to_owned);
     let pushed = host != Host::Lane && given.is_none();
-    let base = given.or_else(|| {
-        let branch = format!("origin/{}", config.integration);
-        caller.repo.merge_base(&[&branch, "HEAD"]).ok()
-    });
+    let tip = given
+        .is_none()
+        .then(|| format!("origin/{}", config.integration));
+    let base = given.or_else(|| caller.repo.merge_base(&[tip.as_deref()?, "HEAD"]).ok());
     let mut filter = args.filter(caller)?;
     filter.trigger = match &base {
         _ if args.has("--all") => Trigger::Everything(Widened::Forced),
@@ -122,6 +122,7 @@ fn prepare(args: &Args, caller: &Caller) -> Result<(Plan, RunCtx, CacheMode)> {
     let (mode, results) = cli::results(&config, args, caller)?;
     let mut cx = caller.lane(config)?;
     cx.base = base;
+    cx.facts.tip = tip;
     cx.pr_body = args.value("--pr-body").map(PathBuf::from);
     cx.after_reports = args.value("--after-reports").map(|d| root.join(d));
     cx.timings = args.value("--timings").map(|d| root.join(d));

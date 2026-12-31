@@ -1,0 +1,15 @@
+#480 without its fix: over 200 touched tests, each rerun is the whole line again
+Run: -p gatekeeper-engine --test engine
+
+--- a/crates/gatekeeper-engine/src/health/rerun.rs
++++ b/crates/gatekeeper-engine/src/health/rerun.rs
+@@ -32,3 +32,3 @@
+     match runner {
+-        Runner::Nextest => again.chunks(MOST).map(<[_]>::to_vec).collect(),
++        Runner::Nextest => vec![again.to_vec()],
+         Runner::Vitest => {
+@@ -60,3 +60,3 @@
+ pub fn only(runner: Runner, again: &[&Case]) -> String {
+-    if again.is_empty() {
++    if again.is_empty() || again.len() > MOST {
+         return String::new();

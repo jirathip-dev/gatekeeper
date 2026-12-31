@@ -1,0 +1,10 @@
+#468 without its fix: the branch answers for what only its base changed
+Run: -p gatekeeper-engine --test engine
+
+--- a/crates/gatekeeper-engine/src/ratchet/change.rs
++++ b/crates/gatekeeper-engine/src/ratchet/change.rs
+@@ -43,3 +43,3 @@
+ pub(crate) fn fork(cx: &Cx, base: &str) -> Result<String> {
+-    cx.repo.merge_base(&[base, "HEAD"])
++    cx.repo.merge_base(&[base, base])
+ }

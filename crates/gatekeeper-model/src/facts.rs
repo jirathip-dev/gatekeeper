@@ -11,6 +11,8 @@ pub struct Facts {
     pub head: Option<String>,
     /// The checked-out branch, from git; `None` on a detached head.
     pub head_ref: Option<String>,
+    /// The integration branch, from git, when the run names no `--base`: its laws hold too.
+    pub tip: Option<String>,
     /// `GATEKEEPER_TODAY`, else the day of `now`, in UTC.
     pub today: Date,
 }
@@ -40,6 +42,7 @@ impl Facts {
             names: None,
             head: None,
             head_ref: None,
+            tip: None,
             today,
         }
     }

@@ -1,0 +1,18 @@
+about = "a suite of 500 tests; the change touches the 450 of tests/big.rs"
+gate = """
+about = "the tests, timed"
+fix = "fix the test the log names"
+budget_secs = 30
+run = "sh suite.sh {only}"
+
+[timed]
+runner = "nextest"
+junit = "junit.xml"
+"""
+
+[base]
+"Cargo.toml" = "[package]\nname = \"app\"\n"
+"tests/big.rs" = "const N: u32 = 1;\n"
+
+[head]
+"tests/big.rs" = "const N: u32 = 2;\n"

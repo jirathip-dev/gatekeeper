@@ -128,6 +128,9 @@ fn a_timed_gate_is_refused_without_its_rerun_place_or_with_steps_or_at_night() {
         f
     };
     refused(with("nextest", &|_| ()), "[timed] needs `{only}`");
+    let vitest = |f: &mut GateFile| f.timed.as_mut().expect("timed").runner = Runner::Vitest;
+    refused(with("v {only}", &vitest), "needs `{junit}`");
+    gate(with("v {junit} {only}", &vitest)).expect("its own report");
     let steps = with("n {only}", &|f| f.step = vec![step()]);
     refused(steps, "[timed] runs one");
     let nightly = with("n {only}", &|f| f.when = When::Nightly);

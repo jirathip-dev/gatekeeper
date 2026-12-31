@@ -294,6 +294,9 @@ pub struct Sighting {
     pub passed_on_rerun: u8,
 }
 
+pub(crate) const NO_ONLY: &str = "[timed] needs `{only}` in `run`: the tests to run again go there";
+pub(crate) const NO_JUNIT: &str = "[timed] with `runner = \"vitest\"` needs `{junit}` in `run`, the file this run alone writes: `--reporter=default --reporter=junit --outputFile.junit={junit}`";
+
 /// `[timed]`: the gate's line runs tests and leaves a `JUnit` file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

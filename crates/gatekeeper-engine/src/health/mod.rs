@@ -4,6 +4,7 @@ pub(crate) mod entry;
 pub mod flaky;
 pub mod judge;
 pub mod junit;
+pub(crate) mod place;
 pub(crate) mod ratchet;
 pub mod rerun;
 pub mod spans;
@@ -11,7 +12,7 @@ pub(crate) mod timed;
 
 use crate::baseline::Baseline;
 use crate::fs;
-use crate::run::{RunCtx, held, said};
+use crate::run::{RunCtx, Vars, held, said};
 use gatekeeper_model::{Failure, Gate, Lines, Sighting, Tenths, TestsConfig};
 use std::cell::OnceCell;
 use std::fs::File;
@@ -54,9 +55,29 @@ pub(crate) type Out<'a> = (
     &'a OnceCell<Vec<Sighting>>,
 );
 
-pub(crate) fn after(steps: Result<(), Failure>, at: &timed::Run, out: Out) -> Result<(), Failure> {
-    match (&at.gate.timed, steps) {
-        (Some(t), steps @ (Ok(()) | Err(Failure::Exit(_)))) => timed::run(t, steps, at, out),
+pub(crate) fn turn(gate: &Gate, cx: &RunCtx) -> crate::Result<Option<File>> {
+    gate.timed.as_ref().map(|_| timed::turn(cx)).transpose()
+}
+
+pub(crate) fn before(
+    gate: &Gate,
+    (cx, vars): (&RunCtx, &Vars),
+    log: &mut File,
+) -> Result<Option<place::Place>, Failure> {
+    let cleared = gate.timed.as_ref().map(|t| place::clear(cx, t, vars));
+    let cleared = cleared.transpose();
+    cleared.map_err(|e| said(log, e, Failure::Exit(1)))
+}
+
+pub(crate) fn after(
+    (steps, cleared): (Result<(), Failure>, Option<&place::Place>),
+    at: &timed::Run,
+    out: Out,
+) -> Result<(), Failure> {
+    match (at.gate.timed.as_ref().zip(cleared), steps) {
+        (Some(timed), steps @ (Ok(()) | Err(Failure::Exit(_)))) => {
+            timed::run(timed, steps, at, out)
+        }
         (_, steps) => steps,
     }
 }

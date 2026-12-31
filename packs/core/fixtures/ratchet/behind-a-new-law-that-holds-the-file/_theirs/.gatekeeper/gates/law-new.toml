@@ -1,0 +1,7 @@
+about = "L2: a new law"
+fix = "keep it"
+budget_secs = 5
+run = "true"
+
+[law]
+holds = ["lib/cli.rs"]

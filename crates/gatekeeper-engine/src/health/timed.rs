@@ -1,4 +1,5 @@
 use super::judge::{self, Evidence, SLOW};
+use super::place::{self, JUNIT, Place, clear};
 use super::{flaky, junit, rerun, spans};
 use crate::arch::any;
 use crate::baseline::Baseline;
@@ -8,14 +9,16 @@ use crate::repo::Files;
 use crate::run::{RunCtx, Vars, filled, held, said};
 use crate::{Error, Result, fs};
 use gatekeeper_model::{
-    Case, Changed, Ended, Failure, Gate, Host, RunKind, Sighting, Step, TestId, Timed,
+    Case, Changed, Ended, Failure, Gate, Host, RunKind, Runner, Shard, Sighting, Step, TestId,
+    Timed,
 };
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 use std::fs::File;
 use std::io::Write as _;
-use std::path::Path;
-use std::time::{Instant, SystemTime};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 pub(crate) struct Run<'a> {
     pub gate: &'a Gate,
@@ -23,19 +26,37 @@ pub(crate) struct Run<'a> {
     pub vars: &'a Vars,
     pub files: &'a [String],
     pub projects: &'a [String],
-    pub start: Instant,
     pub deadline: Instant,
 }
 
-fn fresh(cx: &RunCtx, timed: &Timed, since: SystemTime) -> Result<Vec<Case>> {
-    let path = cx.root.join(&timed.junit);
+pub(crate) fn vars(only: String, cx: &RunCtx) -> Vars {
+    vec![("{only}", only), (JUNIT, place::own(cx))]
+}
+
+pub(crate) fn turn(cx: &RunCtx) -> Result<File> {
+    fs::lock(&cx.root)
+}
+
+fn report(cx: &RunCtx, timed: &Timed, (at, printed): (&Place, &Path)) -> Result<Vec<Case>> {
     let bad = |e: &dyn Display| Error(format!("{}: {e}", timed.junit));
-    match path.metadata().and_then(|m| m.modified()) {
-        Ok(at) if at >= since => {}
-        Ok(_) => return Err(bad(&"not written by this run")),
-        Err(e) => return Err(bad(&format!("no JUnit file: {e}"))),
+    let own = at.file(cx, timed)?;
+    if own.symlink_metadata().is_ok_and(|m| !m.is_file()) {
+        return Err(bad(&"not a regular file"));
     }
-    junit::read(&fs::read(&path)?).map_err(|e| bad(&e))
+    let text = fs::read_opt(own)?;
+    let text = text.ok_or_else(|| bad(&"not written by this run"))?;
+    if !junit::is_of(timed.runner, (&text, own), &fs::lossy(printed)?) {
+        return Err(bad(&"written by another run"));
+    }
+    if own != at.kept {
+        fs::remove_file(&at.kept)?;
+        fs::write(&at.kept, &text)?;
+    }
+    junit::read(&text).map_err(|e| bad(&e))
+}
+
+pub(crate) fn printed(gate: &Gate, cx: &RunCtx) -> PathBuf {
+    cx.out.join(format!("{}.log", gate.id.file_stem()))
 }
 
 fn kind(cx: &RunCtx) -> RunKind {
@@ -91,9 +112,9 @@ fn soak(cx: &RunCtx, log: &mut File) -> BTreeMap<String, String> {
     keyed.collect()
 }
 
-fn again(
+fn call(
     timed: &Timed,
-    tests: &[&Case],
+    (tests, excludes): (&[&Case], &[String]),
     at: &Run,
     log: &mut File,
 ) -> std::result::Result<Vec<Case>, Failure> {
@@ -101,23 +122,89 @@ fn again(
         return Err(Failure::Exit(1));
     };
     let mut vars = at.vars.clone();
-    vars.retain(|(k, _)| *k != "{only}");
-    vars.push(("{only}", rerun::only(timed.runner, tests)));
+    for (var, value) in &mut vars {
+        match *var {
+            "{only}" => *value = rerun::without(rerun::only(timed.runner, tests), excludes),
+            JUNIT => *value = place::own(at.cx),
+            "{shard}" => *value = Shard::ONE.to_string(),
+            "{report}" => value.push_str(".rerun"),
+            _ => {}
+        }
+    }
+    let run = rerun::narrowed(timed.runner, run);
     let files = match at.gate.select {
-        Some(_) => rerun::files(tests, &timed.root),
+        Some(_) => [&rerun::files(tests, &timed.root), excludes].concat(),
         None => Vec::new(),
     };
-    let since = SystemTime::now();
-    let ran = filled(run, at.gate, &vars, at.cx).and_then(|line| {
+    let own = format!("{}.rerun.log", at.gate.id.file_stem());
+    let own = at.cx.out.join(own);
+    let ran = filled(&run, at.gate, &vars, at.cx).and_then(|line| {
+        let cleared = clear(at.cx, timed, &vars)?;
         let env = at.cx.gate_env();
-        let to = (&*at.cx.root, &env[..], &files[..]);
-        at.cx.programs.shell(&line, to, log, at.deadline)
+        let to = (&*at.cx.root, &env[..], &files[..], true);
+        let mut to_own = fs::new_file(&own)?;
+        let ended = (at.cx.programs).shell(&line, to, &mut to_own, at.deadline);
+        write!(log, "{}", fs::lossy(&own)?).ok();
+        Ok((ended?, cleared))
     });
     let cases = match ran {
-        Ok(Exit::Timeout) => return Err(Failure::Timeout),
-        ran => ran.and_then(|_| fresh(at.cx, timed, since)),
+        Ok((Exit::Timeout, _)) => return Err(Failure::Timeout),
+        Ok((Exit::Exit(code), cleared)) => {
+            report(at.cx, timed, (&cleared, &own)).map(|cases| (code, cases))
+        }
+        Err(e) => Err(e),
     };
-    cases.map_err(|e| said(log, e, Failure::Exit(1)))
+    let (code, cases) = cases.map_err(|e| said(log, e, Failure::Exit(1)))?;
+    rerun::kept(tests, cases, code).map_err(|e| said(log, e, Failure::Exit(code)))
+}
+
+fn known(timed: &Timed, first: &[Case], cx: &RunCtx) -> Result<(String, BTreeSet<String>)> {
+    let root = cx.root.canonicalize().map_err(|e| Error::at(&cx.root, e))?;
+    let mut files = BTreeSet::new();
+    if timed.runner == Runner::Vitest {
+        files.extend(cx.repo.files(Files::Both)?);
+        files.extend(first.iter().map(|c| rerun::under(&timed.root, &c.class)));
+    }
+    Ok((root.to_string_lossy().into_owned(), files))
+}
+
+fn passes(
+    timed: &Timed,
+    first: &[Case],
+    tests: &[&Case],
+    at: &Run,
+    (log, note): (&mut File, &OnceCell<String>),
+) -> std::result::Result<Vec<Vec<Case>>, Failure> {
+    let mut runs = vec![first.to_vec()];
+    if tests.is_empty() {
+        return Ok(runs);
+    }
+    let known = known(timed, first, at.cx);
+    let (root, files) = known.map_err(|e| said(log, e, Failure::Exit(1)))?;
+    let calls = rerun::calls(timed.runner, tests).into_iter().map(|part| {
+        let named = rerun::files(&part, &timed.root);
+        let excludes = rerun::excludes(&named, &files, &root);
+        (part, excludes)
+    });
+    let calls: Vec<_> = calls.collect();
+    for pass in 2..=rerun::PASSES {
+        let mut ran = Vec::new();
+        for (part, excludes) in &calls {
+            match call(timed, (part, excludes), at, log) {
+                Ok(cases) => ran.extend(cases),
+                Err(Failure::Timeout) => {
+                    runs.push(ran);
+                    let line = rerun::killed(pass, tests.len(), &runs);
+                    writeln!(log, "{line}").ok();
+                    note.set(line).ok();
+                    return Err(Failure::Timeout);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        runs.push(ran);
+    }
+    Ok(runs)
 }
 
 fn listed(listed: &Baseline) -> BTreeSet<TestId> {
@@ -139,15 +226,13 @@ fn sightings(seen: Vec<(TestId, u8)>, at: &Run) -> Vec<Sighting> {
 }
 
 pub(crate) fn run(
-    timed: &Timed,
+    (timed, cleared): (&Timed, &Place),
     steps: std::result::Result<(), Failure>,
     at: &Run,
     (log, slow, note, sighted): super::Out,
 ) -> std::result::Result<(), Failure> {
-    let since = SystemTime::now()
-        .checked_sub(at.cx.programs.since(at.start))
-        .unwrap_or(SystemTime::UNIX_EPOCH);
-    let first = match fresh(at.cx, timed, since) {
+    let printed = printed(at.gate, at.cx);
+    let first = match report(at.cx, timed, (cleared, &printed)) {
         Ok(first) => first,
         Err(e) => {
             writeln!(log, "{e}").ok();
@@ -176,10 +261,7 @@ pub(crate) fn run(
         today: at.cx.facts.today,
     };
     let tests = judge::rerun_set(&first, &e);
-    let mut runs = vec![first.clone()];
-    for _ in [1, 2].iter().filter(|_| !tests.is_empty()) {
-        runs.push(again(timed, &tests, at, log)?);
-    }
+    let runs = passes(timed, &first, &tests, at, (log, note))?;
     let verdict = judge::verdict(&Evidence { runs: &runs, ..e });
     slow.unlisted(verdict.kept.iter().map(|t| format!("{SLOW}{t}")).collect());
     let lines = [&verdict.summary].into_iter();
@@ -195,16 +277,18 @@ pub(crate) fn slow(gate: &Gate, timed: &Timed, cx: &RunCtx) -> Result<BTreeSet<S
     let Some(Step::Run { run }) = gate.steps.first() else {
         return Err(Error(format!("{}: [timed] runs one line", gate.id)));
     };
-    let line = filled(run, gate, &vec![("{only}", String::new())], cx)?;
+    let vars = vars(String::new(), cx);
+    let line = filled(run, gate, &vars, cx)?;
+    let _turn = turn(cx)?;
+    let cleared = clear(cx, timed, &vars)?;
     fs::dir(&cx.out)?;
-    let path = cx.out.join(format!("{}.log", gate.id.file_stem()));
-    let mut log = File::create(&path).map_err(|e| Error::at(&path, e))?;
+    let path = printed(gate, cx);
+    let mut log = fs::new_file(&path)?;
     let deadline = cx.programs.now() + gate.budget.limit();
-    let since = SystemTime::now();
     let env = cx.gate_env();
-    let at = (&*cx.root, &env[..], &[][..]);
+    let at = (&*cx.root, &env[..], &[][..], true);
     cx.programs.shell(&line, at, &mut log, deadline)?;
-    let cases = fresh(cx, timed, since)
+    let cases = report(cx, timed, (&cleared, &path))
         .map_err(|e| Error(format!("{}: {e}, see {}", gate.id, path.display())))?;
     let slow = cases.iter().filter(|c| c.ended != Ended::Skipped);
     let slow = slow.filter(|c| judge::over(c.took, cx.config.tests.budget_secs));

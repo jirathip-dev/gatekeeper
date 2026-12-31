@@ -1,0 +1,19 @@
+about = "a folder where the JUnit file goes fails only its gate, whose line does not run; the check goes on to its report"
+gate = """
+about = "the tests, timed"
+fix = "fix the test the log names"
+budget_secs = 30
+run = "sh runner.sh {only}"
+
+[timed]
+runner = "nextest"
+junit = "target/nextest/ci/junit.xml"
+"""
+trigger = "integration"
+runs = ["nextest-rerun-adds.xml"]
+calls = []
+fails = true
+log = ["target/nextest/ci/junit.xml: "]
+
+[base]
+"target/nextest/ci/junit.xml/keep" = "kept\n"

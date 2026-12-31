@@ -5,7 +5,7 @@ use crate::graph::cargo;
 use crate::health::{self, timed::Run};
 use crate::programs::Ended;
 use crate::select::Picked;
-use crate::{Error, Result, kept};
+use crate::{Result, fs, kept};
 use gatekeeper_model::{Failure, Gate, GateReport, Platform, Shard, Step, judge};
 use std::cell::OnceCell;
 use std::fmt::Display;
@@ -33,11 +33,11 @@ fn step(
     at: &Run,
     (log, listed, note): (&mut File, &mut Baseline, &OnceCell<String>),
 ) -> Done {
-    let (cx, env) = (at.cx, at.cx.gate_env());
+    let (cx, env, group) = (at.cx, at.cx.gate_env(), at.gate.timed.is_some());
     match step {
         Step::Run { run } => {
             let line = filled(run, at.gate, at.vars, cx);
-            let to = (&*cx.root, &env[..], at.files);
+            let to = (&*cx.root, &env[..], at.files, group);
             let ran = line.and_then(|l| cx.programs.shell(&l, to, log, at.deadline));
             ended(ran, log)
         }
@@ -47,7 +47,7 @@ fn step(
             let args = expand(args, cx);
             let ran = cx.programs.logged(
                 (&bin.to_string_lossy(), &args),
-                (&cx.root, &env),
+                (&cx.root, &env, group),
                 log,
                 at.deadline,
             );
@@ -97,8 +97,8 @@ fn vars(picked: Option<&Picked>, shard: Shard, projects: &[String], cx: &RunCtx)
         ("{shard}", shard.to_string()),
         ("{projects}", projects.join(" ")),
         ("{cargo-packages}", packages),
-        ("{only}", String::new()),
     ]);
+    vars.extend(health::timed::vars(String::new(), cx));
     Ok(vars)
 }
 
@@ -108,8 +108,8 @@ pub(crate) fn gate(
     projects: &[String],
     cx: &RunCtx,
 ) -> Result<GateReport> {
-    let path = cx.out.join(format!("{}.log", gate.id.file_stem()));
-    let mut log = File::create(&path).map_err(|e| Error::at(&path, e))?;
+    let path = health::timed::printed(gate, cx);
+    let mut log = fs::new_file(&path)?;
     let start = picked.map_or_else(|| cx.programs.now(), |p| p.start);
     let mut listed = Baseline::load(&cx.root, &gate.id)?;
     let vars = vars(picked, shard, projects, cx)?;
@@ -119,20 +119,23 @@ pub(crate) fn gate(
         vars: &vars,
         files: picked.map_or(&[][..], |p| &p.files[..]),
         projects,
-        start,
         deadline: start + gate.budget.limit(),
     };
     let summary = picked.map_or_else(OnceCell::new, |p| OnceCell::from(p.note.clone()));
     let mut covered = None;
-    let steps = here(gate, cx, &mut log).and_then(|()| {
+    let (told, sighted) = (OnceCell::new(), OnceCell::new());
+    let ready = here(gate, cx, &mut log).and_then(|()| health::before(gate, (cx, &vars), &mut log));
+    let result = ready.and_then(|cleared| {
         let mut steps = gate.steps.iter();
-        steps.try_for_each(|s| step(s, &at, (&mut log, &mut listed, &summary)))
+        let steps = steps.try_for_each(|s| step(s, &at, (&mut log, &mut listed, &summary)));
+        health::after(
+            (steps, cleared.as_ref()),
+            &at,
+            (&mut log, &mut listed, &told, &sighted),
+        )?;
+        stale(gate, &listed, &mut log, projects)?;
+        health::coverage(gate, cx, &mut log, (&told, &mut covered))
     });
-    let sighted = OnceCell::new();
-    let out = (&mut log, &mut listed, &summary, &sighted);
-    let result = health::after(steps, &at, out)
-        .and_then(|()| stale(gate, &listed, &mut log, projects))
-        .and_then(|()| health::coverage(gate, cx, &mut log, (&summary, &mut covered)));
     let took = cx.programs.now().duration_since(start).into();
     let mut report = GateReport::unrun(gate, judge(result, took, gate.budget, cx.host));
     report.took = took;
@@ -142,7 +145,8 @@ pub(crate) fn gate(
     report.projects = projects.to_vec();
     let n = listed.listed().count();
     let listed = (n > 0).then(|| format!("{n} listed"));
-    let notes: Vec<String> = summary.into_inner().into_iter().chain(listed).collect();
+    let notes = [summary.into_inner(), told.into_inner(), listed];
+    let notes: Vec<String> = notes.into_iter().flatten().collect();
     report.note = (!notes.is_empty()).then(|| notes.join("; "));
     report.coverage = covered;
     report.flaky = sighted.into_inner().unwrap_or_default();
