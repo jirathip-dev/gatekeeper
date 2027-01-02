@@ -1,0 +1,10 @@
+#487 without its fix: a file that is not Rust, TypeScript or Swift never counts, named or not
+Run: -p gatekeeper-engine --lib
+
+--- a/crates/gatekeeper-engine/src/health/count.rs
++++ b/crates/gatekeeper-engine/src/health/count.rs
+@@ -45,3 +45,3 @@ fn named(path: &str, config: &TestsConfig) -> Option<Side> {
+ pub(crate) fn counted(path: &str, config: &TestsConfig) -> Option<Side> {
+-    named(path, config).or_else(|| side(path, config))
++    side(path, config)
+ }
