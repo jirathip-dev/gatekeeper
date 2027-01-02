@@ -5,7 +5,7 @@ fn config(toml: &str) -> TestsConfig {
 }
 
 fn named(path: &str, config: &TestsConfig) -> &'static str {
-    match side(path, config) {
+    match counted(path, config) {
         None => "none",
         Some(Side::Test) => "test",
         Some(Side::Src) => "src",
@@ -48,6 +48,22 @@ fn the_config_moves_a_file_to_a_side_or_out() {
     assert_eq!(named("stand/a.rs", &config), "test");
     assert_eq!(named("kit/tests/gen.rs", &config), "none");
     assert_eq!(named("other/a.rs", &config), "tail");
+}
+
+#[test]
+fn bug_487_a_named_file_of_any_kind_counts_and_is_never_read_as_code() {
+    let config = config("src = [\"gpu/**/*.wgsl\"]\ntest = [\"t/*\"]\nexclude = [\"gpu/gen/*\"]\n");
+    let each = [
+        ("gpu/src/blur.wgsl", "src"),
+        ("t/blur.wgsl", "test"),
+        ("t/web.d.ts", "test"),
+        ("other/blur.wgsl", "none"),
+        ("gpu/gen/blur.wgsl", "none"),
+    ];
+    for (path, want) in each {
+        assert_eq!(named(path, &config), want, "{path}");
+        assert!(side(path, &config).is_none(), "{path}");
+    }
 }
 
 #[test]

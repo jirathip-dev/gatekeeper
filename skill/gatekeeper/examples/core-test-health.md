@@ -297,6 +297,34 @@ The gate fails and its log prints `ci/tests/ratio.d/2026-11-26-130.toml: a raise
 
 Fix: delete tests or test code; a ratio a whole step under its ceiling turns the ratchet: ./.gatekeeper/run baseline core/test-health adds a lower file. A ceiling file is never edited or deleted; a raise is the owner's decision: a new file with `ceiling = <new>` and `raise = <n>` (1 for the first raise, then 2), and a commit that carries `Ratchet: test-health <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/test-health`
 
+## src-names-a-shader
+
+Writes `.gatekeeper/config.toml`:
+
+```
+packs = ["core"]
+integration = "main"
+pin = "checkout"
+
+[tests]
+src = ["crates/*/src/**/*.wgsl"]
+```
+
+Writes `crates/low/src/fill.wgsl`:
+
+```
+@fragment
+fn fill() -> @location(0) vec4f {
+    let red = 1.0;
+    let blue = 0.5;
+    return vec4f(red, 0.0, blue, 1.0);
+}
+```
+
+The gate fails and its log prints `ratio 0.93 is a step under the ceiling 1.20: lower it`.
+
+Fix: delete tests or test code; a ratio a whole step under its ceiling turns the ratchet: ./.gatekeeper/run baseline core/test-health adds a lower file. A ceiling file is never edited or deleted; a raise is the owner's decision: a new file with `ceiling = <new>` and `raise = <n>` (1 for the first raise, then 2), and a commit that carries `Ratchet: test-health <old> → <new> (#issue, q<N>)`. Rerun: `./.gatekeeper/run check --gate core/test-health`
+
 ## src-override
 
 Writes `.gatekeeper/config.toml`:

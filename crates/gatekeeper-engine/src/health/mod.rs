@@ -43,7 +43,7 @@ pub(crate) fn totals<'a>(
     files: impl Iterator<Item = &'a str>,
     tests: &TestsConfig,
 ) -> Lines {
-    let counted = files.filter_map(|p| Some((p, count::side(p, tests)?)));
+    let counted = files.filter_map(|p| Some((p, count::counted(p, tests)?)));
     let each = counted.map(|(p, side)| count::lines(side, &fs::text(&root.join(p))));
     each.fold(Lines::default(), |sum, l| sum + l)
 }

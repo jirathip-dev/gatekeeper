@@ -616,7 +616,8 @@ fn a_changed_ts_test_file_counts_and_a_ts_source_or_swift_test_does_not() {
     let at = |path: &str| {
         let touched = BTreeMap::from([(path.to_owned(), BTreeSet::from([1]))]);
         let texts = BTreeMap::from([(path.to_owned(), "line\n".to_owned())]);
-        spans::changed(&touched, &texts, &BTreeMap::new(), &TestsConfig::default())
+        let config = toml::from_str("test = [\"gpu/*\"]").expect("tests");
+        spans::changed(&touched, &texts, &BTreeMap::new(), &config)
     };
     assert_eq!(
         at("src/a.test.ts"),
@@ -624,6 +625,7 @@ fn a_changed_ts_test_file_counts_and_a_ts_source_or_swift_test_does_not() {
     );
     assert_eq!(at("src/a.ts"), BTreeSet::new());
     assert_eq!(at("Tests/AppTests/ATests.swift"), BTreeSet::new());
+    assert_eq!(at("gpu/a.wgsl"), BTreeSet::new());
 }
 
 #[test]

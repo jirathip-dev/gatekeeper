@@ -25,12 +25,25 @@ pub(crate) fn side(path: &str, config: &TestsConfig) -> Option<Side> {
     if any(&config.exclude, path) {
         return None;
     }
-    Some(match () {
-        () if any(&config.src, path) => Side::Src,
-        () if test || any(&config.test, path) => Side::Test,
+    Some(named(path, config).unwrap_or(match () {
+        () if test => Side::Test,
         () if ext(path) == "rs" => Side::SrcThenTestTail,
         () => Side::Src,
-    })
+    }))
+}
+
+fn named(path: &str, config: &TestsConfig) -> Option<Side> {
+    if any(&config.exclude, path) {
+        None
+    } else if any(&config.src, path) {
+        Some(Side::Src)
+    } else {
+        any(&config.test, path).then_some(Side::Test)
+    }
+}
+
+pub(crate) fn counted(path: &str, config: &TestsConfig) -> Option<Side> {
+    named(path, config).or_else(|| side(path, config))
 }
 
 pub(crate) fn tagged(side: Side, text: &str) -> impl Iterator<Item = (bool, &str)> {
